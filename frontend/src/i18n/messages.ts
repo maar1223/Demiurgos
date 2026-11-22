@@ -708,6 +708,7 @@ export const messages = {
     "guided.field.progress": "Campo {index} de {total}",
     "guided.field.skipAction": "Saltar campo",
     "guided.field.skipPrompt": "Saltar este campo",
+    "guided.correctedFields": "Ajustado: {fields}",
     "guided.create.action": "Crear la ficha",
     "guided.create.hint":
       "Nada se escribe hasta que apruebes el diff.",
@@ -3091,6 +3092,7 @@ export const messages = {
     "guided.field.progress": "Field {index} of {total}",
     "guided.field.skipAction": "Skip field",
     "guided.field.skipPrompt": "Skip this field",
+    "guided.correctedFields": "Updated: {fields}",
     "guided.create.action": "Create the sheet",
     "guided.create.hint":
       "Nothing is written until you approve the diff. Review it first.",

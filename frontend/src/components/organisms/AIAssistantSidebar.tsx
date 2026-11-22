@@ -776,6 +776,9 @@ function ChatScreen({
       guidedTargetPreview.toLowerCase() === `${section}/${filePath}`.toLowerCase(),
   );
   const guidedFieldProgress = activeSession?.guided?.field_progress ?? null;
+  // The server reports the already-settled plan fields the last committed turn
+  // corrected (S4). Server-owned plain strings: rendered as text, never Markdown.
+  const guidedCorrectedFields = activeSession?.guided?.corrected_fields ?? [];
   const guidedFieldActive = Boolean(
     activeSession?.guided?.path === "fields" &&
       activeSession.guided.pending_kind !== "level" &&
@@ -1047,6 +1050,14 @@ function ChatScreen({
                  {t("guided.field.skipAction")}
                </button>
              </div>
+           )}
+
+           {guidedCorrectedFields.length > 0 && !isSending && (
+             <p className="mb-2 rounded-lg border border-edge bg-surface px-3 py-2 text-xs text-muted">
+               {t("guided.correctedFields", {
+                 fields: guidedCorrectedFields.map((field) => field.label).join(", "),
+               })}
+             </p>
            )}
 
            {guidedTargetPreview && !guidedQuestionnaireOpen && !guidedTargetIsCurrentFile && !isSending && onGuidedReview && requestGuidedReview && (

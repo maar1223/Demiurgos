@@ -757,6 +757,9 @@ export interface GuidedCharacterSession {
     slot: string;
     complete: boolean;
   } | null;
+  /** Already-settled plan fields the last committed turn corrected (S4).
+   *  Additive: absent entirely when the turn applied no correction. */
+  corrected_fields?: { key: string; label: string }[];
   index_status?: GuidedCharacterIndexStatus;
   retryable?: boolean;
   message?: string;

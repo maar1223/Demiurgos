@@ -1025,6 +1025,242 @@ describe("AIAssistantSidebar single conversation", () => {
     expect(screen.queryByText("¿Pregunta vieja?")).not.toBeInTheDocument();
   });
 
+  it("reports the server-owned corrected fields of the last guided turn", () => {
+    useAppLanguageMock.mockReturnValue(lang("es"));
+    useSessionsMock.mockReturnValue(createSessionsState({
+      activeSession: {
+        id: "session-42",
+        title: "Create a character",
+        messages: [{ role: "user", content: "edita eso como fortalezas" }],
+        createdAt: 1,
+        guided: {
+          protocol_version: "guided-character-v1",
+          session_id: "guided-42",
+          world: "Vibrantes",
+          phase: "conversation",
+          mode: "full",
+          depth: "standard",
+          revision: 4,
+          path: "fields",
+          pending_question: "¿Y sus debilidades?",
+          messages: [],
+          candidate: {
+            accepted_canon: { identidad: { value: { nombre: "Ganic" } } },
+            proposals: { fortalezas: "repara Dvins", debilidades: "no confía" },
+            unresolved_references: [],
+            conflicts: [],
+          },
+          proposal: null,
+          field_progress: {
+            nivel: "2º",
+            index: 5,
+            total: 21,
+            key: "debilidades",
+            label: "Debilidades",
+            hint: null,
+            examples: [],
+            optional: false,
+            covered: ["nombre", "fortalezas"],
+            skipped: [],
+            complete: false,
+          },
+          corrected_fields: [
+            { key: "fortalezas", label: "Fortalezas" },
+          ],
+        },
+      },
+    }));
+
+    render(<AIAssistantSidebar mundo="Vibrantes" />);
+
+    expect(screen.getByText("Ajustado: Fortalezas")).toBeInTheDocument();
+  });
+
+  it("joins several corrected field labels in one server-owned line", () => {
+    useAppLanguageMock.mockReturnValue(lang("es"));
+    useSessionsMock.mockReturnValue(createSessionsState({
+      activeSession: {
+        id: "session-42",
+        title: "Create a character",
+        messages: [],
+        createdAt: 1,
+        guided: {
+          protocol_version: "guided-character-v1",
+          session_id: "guided-42",
+          world: "Vibrantes",
+          phase: "conversation",
+          mode: "full",
+          depth: "standard",
+          revision: 4,
+          path: "fields",
+          pending_question: null,
+          messages: [],
+          candidate: {
+            accepted_canon: {},
+            proposals: {},
+            unresolved_references: [],
+            conflicts: [],
+          },
+          proposal: null,
+          corrected_fields: [
+            { key: "fortalezas", label: "Fortalezas" },
+            { key: "debilidades", label: "Debilidades" },
+          ],
+        },
+      },
+    }));
+
+    render(<AIAssistantSidebar mundo="Vibrantes" />);
+
+    expect(screen.getByText("Ajustado: Fortalezas, Debilidades")).toBeInTheDocument();
+  });
+
+  it("localizes the corrected fields line in English", () => {
+    useAppLanguageMock.mockReturnValue(lang("en"));
+    useSessionsMock.mockReturnValue(createSessionsState({
+      activeSession: {
+        id: "session-42",
+        title: "Create a character",
+        messages: [],
+        createdAt: 1,
+        guided: {
+          protocol_version: "guided-character-v1",
+          session_id: "guided-42",
+          world: "Vibrantes",
+          phase: "conversation",
+          mode: "full",
+          depth: "standard",
+          revision: 4,
+          path: "fields",
+          pending_question: null,
+          messages: [],
+          candidate: {
+            accepted_canon: {},
+            proposals: {},
+            unresolved_references: [],
+            conflicts: [],
+          },
+          proposal: null,
+          corrected_fields: [{ key: "fortalezas", label: "Fortalezas" }],
+        },
+      },
+    }));
+
+    render(<AIAssistantSidebar mundo="Vibrantes" />);
+
+    expect(screen.getByText("Updated: Fortalezas")).toBeInTheDocument();
+  });
+
+  it("renders no corrected fields line when the guided session carries none", () => {
+    useAppLanguageMock.mockReturnValue(lang("es"));
+    useSessionsMock.mockReturnValue(createSessionsState({
+      activeSession: {
+        id: "session-42",
+        title: "Create a character",
+        messages: [],
+        createdAt: 1,
+        guided: {
+          protocol_version: "guided-character-v1",
+          session_id: "guided-42",
+          world: "Vibrantes",
+          phase: "conversation",
+          mode: "full",
+          depth: "standard",
+          revision: 4,
+          path: "fields",
+          pending_question: null,
+          messages: [],
+          candidate: {
+            accepted_canon: {},
+            proposals: {},
+            unresolved_references: [],
+            conflicts: [],
+          },
+          proposal: null,
+        },
+      },
+    }));
+
+    render(<AIAssistantSidebar mundo="Vibrantes" />);
+
+    expect(screen.queryByText(/^Ajustado:/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Updated:/)).not.toBeInTheDocument();
+  });
+
+  it("renders no corrected fields line when the reported list is empty", () => {
+    useAppLanguageMock.mockReturnValue(lang("es"));
+    useSessionsMock.mockReturnValue(createSessionsState({
+      activeSession: {
+        id: "session-42",
+        title: "Create a character",
+        messages: [],
+        createdAt: 1,
+        guided: {
+          protocol_version: "guided-character-v1",
+          session_id: "guided-42",
+          world: "Vibrantes",
+          phase: "conversation",
+          mode: "full",
+          depth: "standard",
+          revision: 4,
+          path: "fields",
+          pending_question: null,
+          messages: [],
+          candidate: {
+            accepted_canon: {},
+            proposals: {},
+            unresolved_references: [],
+            conflicts: [],
+          },
+          proposal: null,
+          corrected_fields: [],
+        },
+      },
+    }));
+
+    render(<AIAssistantSidebar mundo="Vibrantes" />);
+
+    expect(screen.queryByText(/^Ajustado:/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Updated:/)).not.toBeInTheDocument();
+  });
+
+  it("hides the corrected fields line while the next turn is sending", () => {
+    useAppLanguageMock.mockReturnValue(lang("es"));
+    useSessionsMock.mockReturnValue(createSessionsState({
+      isSending: true,
+      activeSession: {
+        id: "session-42",
+        title: "Create a character",
+        messages: [{ role: "user", content: "y también eso" }],
+        createdAt: 1,
+        guided: {
+          protocol_version: "guided-character-v1",
+          session_id: "guided-42",
+          world: "Vibrantes",
+          phase: "conversation",
+          mode: "full",
+          depth: "standard",
+          revision: 4,
+          path: "fields",
+          pending_question: null,
+          messages: [],
+          candidate: {
+            accepted_canon: {},
+            proposals: {},
+            unresolved_references: [],
+            conflicts: [],
+          },
+          proposal: null,
+          corrected_fields: [{ key: "fortalezas", label: "Fortalezas" }],
+        },
+      },
+    }));
+
+    render(<AIAssistantSidebar mundo="Vibrantes" />);
+
+    expect(screen.queryByText(/^Ajustado:/)).not.toBeInTheDocument();
+  });
+
   it("localizes the proposal detail actions and review button in the configured language", () => {
     const onGuidedReview = vi.fn();
     useAppLanguageMock.mockReturnValue(lang("es"));
