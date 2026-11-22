@@ -765,6 +765,10 @@ export interface GuidedCharacterSession {
   message?: string;
   /** Per-session method echo (S1/S6). Additive: absent on pre-method servers. */
   methodology?: GuidedCharacterMethodology | null;
+  /** Additive (S7): present ONLY when the flow's active method version is
+   *  NEWER than the pinned one, so the guided card can offer the same
+   *  "continue in a new conversation" action. */
+  methodology_update?: { active_version: string };
   /** Server-resolved flow echo (S1). Additive: absent on legacy sessions. */
   flow?: GuidedFlowEcho | null;
   reference?: {

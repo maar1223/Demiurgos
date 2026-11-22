@@ -9,11 +9,12 @@ import { AssistantActivityUnavailable, streamAssistantActivity } from "@/api/ass
 import {
   acceptGuidedConsent,
   declineGuidedConsent,
+  forkGuidedCharacter,
   recoverGuidedCharacter,
 } from "@/api/guidedCharacter";
 import { askAssistant } from "@/api/wiki";
 import { uploadChatAttachment } from "@/api/chatAttachments";
-import { CATALOGUE } from "@/i18n/messages";
+import { CATALOGUE, translate } from "@/i18n/messages";
 import { ApiError } from "@/api/types";
 import type { AppLanguage, GuidedCharacterSession, SemanticDecisionEnvelope } from "@/api/types";
 
@@ -24,11 +25,12 @@ vi.mock("@/hooks/useAppLanguage", () => ({
 
 /** Real catalogue-backed `t` so default titles are the actual localized copy. */
 function mockLanguage(language: AppLanguage): void {
-  const es = CATALOGUE.es as Record<string, string>;
-  const en = CATALOGUE.en as Record<string, string>;
   mockUseAppLanguage.mockReturnValue({
     language,
-    t: (key: string) => (language === "en" ? en : es)[key] ?? key,
+    t: (
+      key: string,
+      params?: Parameters<typeof translate>[2],
+    ) => translate(language, key as Parameters<typeof translate>[1], params),
   });
 }
 
@@ -48,6 +50,7 @@ vi.mock("@/api/guidedCharacter", async (importOriginal) => {
     ...actual,
     acceptGuidedConsent: vi.fn(),
     declineGuidedConsent: vi.fn(),
+    forkGuidedCharacter: vi.fn(),
     // Default: a rejected revalidation, so tests that do not care keep the
     // cached handle (the hook swallows the failure by contract).
     recoverGuidedCharacter: vi.fn(() =>
@@ -1508,5 +1511,180 @@ describe("useAIAssistantSessions turn metadata", () => {
     const { result } = renderHook(() => useAIAssistantSessions("Vibrantes"));
 
     expect(result.current.sessions[0].messages[0].turn).toBeUndefined();
+  });
+});
+
+describe("useAIAssistantSessions guided fork", () => {
+  const forkMock = vi.mocked(forkGuidedCharacter);
+
+  const guidedSource = (overrides: Partial<GuidedCharacterSession> = {}): GuidedCharacterSession => ({
+    protocol_version: "guided-character-v1",
+    session_id: "guided-src",
+    world: "Vibrantes",
+    phase: "conversation",
+    mode: "full",
+    depth: "standard",
+    revision: 7,
+    pending_question: "¿Cuál es el deseo?",
+    messages: [],
+    candidate: { accepted_canon: {}, proposals: {}, unresolved_references: [], conflicts: [] },
+    proposal: null,
+    path: "fields",
+    field_progress: {
+      nivel: "1º",
+      index: 4,
+      total: 12,
+      key: "desire",
+      label: "Deseo",
+      hint: null,
+      examples: [],
+      optional: false,
+      covered: [],
+      skipped: [],
+      complete: false,
+    },
+    ...overrides,
+  });
+
+  const sourceSession = (guided: GuidedCharacterSession): Session => ({
+    id: "s1",
+    title: "Hesia",
+    createdAt: 1,
+    messages: [{ role: "assistant", content: "Hola" }],
+    guided,
+  });
+
+  beforeEach(() => {
+    forkMock.mockReset();
+    window.localStorage.clear();
+  });
+
+  it("creates an alternative session with the continuity message and guided handle", async () => {
+    const fork = {
+      guided_state: guidedSource({ session_id: "guided-new", revision: 0 }),
+      character_name: "Hesia",
+      fork_number: 2,
+      method_changed: true,
+      active_version: "1.5",
+    };
+    forkMock.mockResolvedValue(fork);
+    seedSessions([sourceSession(guidedSource())]);
+
+    const { result } = renderHook(() => useAIAssistantSessions("Vibrantes"));
+
+    let createdId: string | null = null;
+    await act(async () => {
+      createdId = await result.current.forkSession("s1");
+    });
+
+    expect(forkMock).toHaveBeenCalledWith("Vibrantes", "guided-src");
+    expect(createdId).not.toBeNull();
+    const created = result.current.sessions.find((session) => session.id === createdId);
+    expect(created?.title).toBe("Hesia — alternativa 2");
+    expect(created?.titleIsDefault).toBe(false);
+    expect(created?.forkedFrom).toBe("Hesia");
+    expect(created?.guided).toEqual(fork.guided_state);
+    expect(created?.messages).toEqual([
+      {
+        role: "assistant",
+        content: "Retomo la ficha de Hesia. Seguimos con Deseo (campo 4 de 12).",
+      },
+    ]);
+    expect(result.current.sessions[0].id).toBe(createdId);
+    expect(result.current.activeSessionId).toBe(createdId);
+  });
+
+  it("uses the completed-plan message and the source title as the name fallback", async () => {
+    forkMock.mockResolvedValue({
+      guided_state: guidedSource({
+        session_id: "guided-new",
+        revision: 0,
+        field_progress: {
+          nivel: "1º",
+          index: 12,
+          total: 12,
+          key: null,
+          label: null,
+          hint: null,
+          examples: [],
+          optional: false,
+          covered: [],
+          skipped: [],
+          complete: true,
+        },
+      }),
+      character_name: "",
+      fork_number: 1,
+      method_changed: false,
+    });
+    seedSessions([sourceSession(guidedSource())]);
+
+    const { result } = renderHook(() => useAIAssistantSessions("Vibrantes"));
+
+    await act(async () => {
+      await result.current.forkSession("s1");
+    });
+
+    expect(result.current.sessions[0].title).toBe("Hesia — alternativa 1");
+    expect(result.current.sessions[0].messages).toEqual([
+      {
+        role: "assistant",
+        content: "Retomo la ficha de Hesia. El plan está completo; revisa la propuesta.",
+      },
+    ]);
+  });
+
+  it("surfaces the localized failure and creates nothing when the fork is refused", async () => {
+    forkMock.mockRejectedValue(new ApiError(401, "unauthorized", "The session is unavailable.", "unauthorized"));
+    seedSessions([sourceSession(guidedSource())]);
+
+    const { result } = renderHook(() => useAIAssistantSessions("Vibrantes"));
+
+    let createdId: string | null = null;
+    await act(async () => {
+      createdId = await result.current.forkSession("s1");
+    });
+
+    expect(createdId).toBeNull();
+    expect(result.current.error).toBe(
+      "No se pudo continuar en una conversación nueva. Inténtalo de nuevo.",
+    );
+    expect(result.current.sessions).toHaveLength(1);
+    expect(result.current.activeSessionId).toBeNull();
+  });
+
+  it("treats an unusable guided state as a failure and creates nothing", async () => {
+    forkMock.mockResolvedValue({
+      guided_state: { session_id: "guided-new" } as GuidedCharacterSession,
+      character_name: "Hesia",
+      fork_number: 1,
+      method_changed: false,
+    });
+    seedSessions([sourceSession(guidedSource())]);
+
+    const { result } = renderHook(() => useAIAssistantSessions("Vibrantes"));
+
+    let createdId: string | null = null;
+    await act(async () => {
+      createdId = await result.current.forkSession("s1");
+    });
+
+    expect(createdId).toBeNull();
+    expect(result.current.error).toBe(
+      "No se pudo continuar en una conversación nueva. Inténtalo de nuevo.",
+    );
+    expect(result.current.sessions).toHaveLength(1);
+  });
+
+  it("returns null without a call when the source session is gone", async () => {
+    const { result } = renderHook(() => useAIAssistantSessions("Vibrantes"));
+
+    let createdId: string | null = null;
+    await act(async () => {
+      createdId = await result.current.forkSession("missing");
+    });
+
+    expect(createdId).toBeNull();
+    expect(forkMock).not.toHaveBeenCalled();
   });
 });

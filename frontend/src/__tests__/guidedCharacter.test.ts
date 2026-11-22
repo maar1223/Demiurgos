@@ -5,6 +5,7 @@ import {
   acceptGuidedConsent,
   continueGuidedCharacter,
   declineGuidedConsent,
+  forkGuidedCharacter,
   recoverGuidedCharacter,
   rejectGuidedCharacterProposal,
   retryGuidedCharacterIndex,
@@ -66,6 +67,25 @@ describe("guided character API compatibility", () => {
       JSON.stringify({ session_id: "s1", base_revision: 1 }),
     ]);
     expect(await startGuidedCharacter("nec", "x")).toEqual(session);
+  });
+
+  it("posts the fork to the session fork route (S4)", async () => {
+    const fork = {
+      guided_state: session,
+      character_name: "Hesia",
+      fork_number: 1,
+      method_changed: false,
+    };
+    mockApiFetch.mockReset().mockResolvedValueOnce(fork);
+
+    await expect(forkGuidedCharacter("world with spaces", "s1")).resolves.toEqual(fork);
+
+    expect(mockApiFetch.mock.calls).toEqual([
+      [
+        "/api/world%20with%20spaces/guided/session/s1/fork",
+        { method: "POST", timeout: 35_000 },
+      ],
+    ]);
   });
 
   it("opens a declared flow with its flow id (S1/S3)", async () => {

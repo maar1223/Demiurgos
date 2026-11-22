@@ -97,6 +97,7 @@ const createSessionsState = (
   createSession: vi.fn(),
   switchSession: vi.fn(),
   deleteSession: vi.fn(),
+  forkSession: vi.fn(),
   sendMessage: vi.fn(),
   attachDocument: vi.fn(async () => {}),
   removeAttachment: vi.fn(),
@@ -2947,5 +2948,300 @@ describe("AIAssistantSidebar per-response turn details", () => {
     expect(
       screen.getByRole("region", { name: tEs("assistant.activity.sectionAria") }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("AIAssistantSidebar guided fork", () => {
+  const guidedSession = (
+    overrides: Partial<GuidedCharacterSession> = {},
+  ): GuidedCharacterSession => ({
+    protocol_version: "guided-character-v1",
+    session_id: "guided-42",
+    world: "Vibrantes",
+    phase: "conversation",
+    mode: "full",
+    depth: "standard",
+    revision: 1,
+    pending_question: "¿Cuál es el deseo?",
+    messages: [],
+    candidate: { accepted_canon: {}, proposals: {}, unresolved_references: [], conflicts: [] },
+    proposal: null,
+    path: "fields",
+    field_progress: {
+      nivel: "1º",
+      index: 4,
+      total: 12,
+      key: "desire",
+      label: "Deseo",
+      hint: null,
+      examples: [],
+      optional: false,
+      covered: [],
+      skipped: [],
+      complete: false,
+    },
+    ...overrides,
+  });
+
+  beforeEach(() => {
+    useSessionsMock.mockReturnValue(createSessionsState());
+    useAppLanguageMock.mockReturnValue(lang("es"));
+  });
+
+  async function openHistory(
+    user: ReturnType<typeof userEvent.setup>,
+  ): Promise<void> {
+    render(<AIAssistantSidebar mundo="Vibrantes" />);
+    await user.click(
+      screen.getByRole("button", { name: tEs("assistant.header.history") }),
+    );
+  }
+
+  it("offers the options menu only for conversations that carry a guided draft", async () => {
+    useSessionsMock.mockReturnValue(
+      createSessionsState({
+        sessions: [
+          {
+            id: "g1",
+            title: "Hesia",
+            messages: [],
+            createdAt: 1,
+            guided: guidedSession(),
+          },
+          { id: "p1", title: "Charla suelta", messages: [], createdAt: 1 },
+        ],
+      }),
+    );
+    const user = userEvent.setup();
+    await openHistory(user);
+
+    expect(
+      screen.getAllByRole("button", { name: tEs("assistant.history.menuAria") }),
+    ).toHaveLength(1);
+  });
+
+  it("opens the confirmation sheet with the exact copy and no fork wording", async () => {
+    useSessionsMock.mockReturnValue(
+      createSessionsState({
+        sessions: [
+          {
+            id: "g1",
+            title: "Hesia",
+            messages: [],
+            createdAt: 1,
+            guided: guidedSession(),
+          },
+        ],
+      }),
+    );
+    const user = userEvent.setup();
+    await openHistory(user);
+
+    await user.click(
+      screen.getByRole("button", { name: tEs("assistant.history.menuAria") }),
+    );
+    await user.click(
+      screen.getByRole("menuitem", { name: tEs("assistant.fork.menuItem") }),
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toBeInTheDocument();
+    expect(screen.getByText(tEs("assistant.fork.title"))).toBeInTheDocument();
+    expect(screen.getByText(tEs("assistant.fork.body"))).toBeInTheDocument();
+    expect(screen.getByText(tEs("assistant.fork.help"))).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: tEs("assistant.fork.confirm") }),
+    ).toBeInTheDocument();
+    expect(document.body.textContent ?? "").not.toMatch(/fork/i);
+  });
+
+  it("runs the fork and opens the chat when a new conversation is created", async () => {
+    const forkSession = vi.fn(async () => "new-session");
+    useSessionsMock.mockReturnValue(
+      createSessionsState({
+        forkSession,
+        sessions: [
+          {
+            id: "g1",
+            title: "Hesia",
+            messages: [],
+            createdAt: 1,
+            guided: guidedSession(),
+          },
+        ],
+      }),
+    );
+    const user = userEvent.setup();
+    await openHistory(user);
+
+    await user.click(
+      screen.getByRole("button", { name: tEs("assistant.history.menuAria") }),
+    );
+    await user.click(
+      screen.getByRole("menuitem", { name: tEs("assistant.fork.menuItem") }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: tEs("assistant.fork.confirm") }),
+    );
+
+    await waitFor(() => expect(forkSession).toHaveBeenCalledWith("g1"));
+    expect(
+      screen.getByPlaceholderText(tEs("assistant.composer.placeholder")),
+    ).toBeInTheDocument();
+  });
+
+  it("stays in the history when the fork returns no session", async () => {
+    const forkSession = vi.fn(async () => null);
+    useSessionsMock.mockReturnValue(
+      createSessionsState({
+        forkSession,
+        sessions: [
+          {
+            id: "g1",
+            title: "Hesia",
+            messages: [],
+            createdAt: 1,
+            guided: guidedSession(),
+          },
+        ],
+      }),
+    );
+    const user = userEvent.setup();
+    await openHistory(user);
+
+    await user.click(
+      screen.getByRole("button", { name: tEs("assistant.history.menuAria") }),
+    );
+    await user.click(
+      screen.getByRole("menuitem", { name: tEs("assistant.fork.menuItem") }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: tEs("assistant.fork.confirm") }),
+    );
+
+    await waitFor(() => expect(forkSession).toHaveBeenCalledWith("g1"));
+    expect(screen.getByText(tEs("assistant.history.title"))).toBeInTheDocument();
+  });
+
+  it("shows the lineage subtitle under the title", async () => {
+    useSessionsMock.mockReturnValue(
+      createSessionsState({
+        sessions: [
+          {
+            id: "g1",
+            title: "Hesia — alternativa 1",
+            messages: [],
+            createdAt: 1,
+            guided: guidedSession(),
+            forkedFrom: "Hesia",
+          },
+        ],
+      }),
+    );
+    const user = userEvent.setup();
+    await openHistory(user);
+
+    expect(
+      screen.getByText(tEs("assistant.fork.from", { name: "Hesia" })),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the method notice only when the server reports a newer version", () => {
+    useSessionsMock.mockReturnValue(
+      createSessionsState({
+        activeSession: {
+          id: "session-42",
+          title: "Hesia",
+          messages: [{ role: "user", content: "Quiero crear un personaje" }],
+          createdAt: 1,
+          guided: guidedSession({
+            methodology: {
+              skill_id: "narrative-character-creation",
+              skill_version: "1.2",
+              flow_type: "guided-character",
+              factory: false,
+            },
+            methodology_update: { active_version: "1.5" },
+          }),
+        },
+      }),
+    );
+
+    render(<AIAssistantSidebar mundo="Vibrantes" />);
+
+    expect(
+      screen.getByText(tEs("assistant.fork.noticeTitle", { version: "1.5" })),
+    ).toBeInTheDocument();
+    expect(screen.getByText(tEs("assistant.fork.noticeBody"))).toBeInTheDocument();
+    expect(document.body.textContent ?? "").not.toMatch(/fork/i);
+  });
+
+  it("renders no notice when the server reports no newer method", () => {
+    useSessionsMock.mockReturnValue(
+      createSessionsState({
+        activeSession: {
+          id: "session-42",
+          title: "Hesia",
+          messages: [],
+          createdAt: 1,
+          guided: guidedSession({
+            methodology: {
+              skill_id: "narrative-character-creation",
+              skill_version: "1.2",
+              flow_type: "guided-character",
+              factory: false,
+            },
+          }),
+        },
+      }),
+    );
+
+    render(<AIAssistantSidebar mundo="Vibrantes" />);
+
+    expect(
+      screen.queryByRole("button", { name: tEs("assistant.fork.noticeAction") }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("reuses the same confirmation and fork action from the method notice", async () => {
+    const forkSession = vi.fn(async () => "new-session");
+    useSessionsMock.mockReturnValue(
+      createSessionsState({
+        forkSession,
+        activeSession: {
+          id: "session-42",
+          title: "Hesia",
+          messages: [{ role: "user", content: "Quiero crear un personaje" }],
+          createdAt: 1,
+          guided: guidedSession({
+            methodology: {
+              skill_id: "narrative-character-creation",
+              skill_version: "1.2",
+              flow_type: "guided-character",
+              factory: false,
+            },
+            methodology_update: { active_version: "1.5" },
+          }),
+        },
+      }),
+    );
+    const user = userEvent.setup();
+    render(<AIAssistantSidebar mundo="Vibrantes" />);
+
+    await user.click(
+      screen.getByRole("button", { name: tEs("assistant.fork.noticeAction") }),
+    );
+
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByText(tEs("assistant.fork.title"))).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: tEs("assistant.fork.confirm") }),
+    );
+
+    await waitFor(() =>
+      expect(forkSession).toHaveBeenCalledWith("session-42"),
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });

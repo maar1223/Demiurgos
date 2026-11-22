@@ -34,6 +34,34 @@ export function recoverGuidedCharacter(
   });
 }
 
+/**
+ * S4/S5: server answer to continuing a sheet in a NEW conversation. The
+ * `guided_state` is a fresh session (revision 0, source untouched); the title
+ * is generated client-side from `character_name` + `fork_number`.
+ */
+export interface GuidedFork {
+  guided_state: GuidedCharacterSession;
+  character_name: string;
+  fork_number: number;
+  method_changed: boolean;
+  /** Pinned version after the fork; omitted when the pin did not change. */
+  active_version?: string;
+}
+
+/** Continue a guided draft in a new session (S3/S4). */
+export function forkGuidedCharacter(
+  world: string,
+  sessionId: string,
+): Promise<GuidedFork> {
+  return apiFetch<GuidedFork>(
+    url(world, `/session/${encodeURIComponent(sessionId)}/fork`),
+    {
+      method: "POST",
+      timeout: GUIDED_CHARACTER_TIMEOUT_MS,
+    },
+  );
+}
+
 export function startGuidedFlow(
   world: string,
   authorInput: string,

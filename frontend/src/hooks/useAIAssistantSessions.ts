@@ -20,6 +20,7 @@ import {
   acceptGuidedCharacterProposal,
   acceptGuidedConsent,
   declineGuidedConsent,
+  forkGuidedCharacter,
   recoverGuidedCharacter,
   rejectGuidedCharacterProposal,
   serializeGuidedCharacter,
@@ -97,6 +98,11 @@ export interface Session {
   consentFlow?: GuidedFlowEcho;
   /** Documents attached to this conversation; re-sent until removed (S1/S7). */
   attachments?: ChatAttachment[];
+  /**
+   * Title of the conversation this one was continued from (S2). Additive and
+   * local-only: legacy rows have no `forkedFrom` and render no lineage.
+   */
+  forkedFrom?: string;
 }
 
 const STORAGE_KEY = "demiurgos-ai-sessions";
@@ -137,6 +143,9 @@ export interface AIAssistantSessionsResult {
   createSession: () => void;
   switchSession: (id: string) => void;
   deleteSession: (id: string) => void;
+  /** Continue a guided draft in a NEW conversation (S3/S4). Returns the new
+   *  session id, or null when the source is gone or the server refused. */
+  forkSession: (sessionId: string) => Promise<string | null>;
   sendMessage: (
     prompt: string,
     options?: { appendUser?: boolean; displayText?: string },
@@ -475,6 +484,60 @@ export function useAIAssistantSessions(
     setSessions((prev) => prev.filter((s) => s.id !== id));
     setActiveSessionId((prev) => (prev === id ? null : prev));
   }, []);
+
+  /**
+   * S3/S4: continue a guided draft in a NEW conversation. The server copies the
+   * draft, keeps the source untouched and answers at revision 0; the client
+   * derives the title (`<name> — alternativa N`) and the continuity message and
+   * focuses the new session. Any failure surfaces safe localized copy and
+   * creates nothing.
+   */
+  const forkSession = useCallback(
+    async (sessionId: string): Promise<string | null> => {
+      const source = sessions.find((session) => session.id === sessionId);
+      if (!source) return null;
+      if (!source.guided || !mundo) {
+        setError(t("assistant.fork.failed"));
+        return null;
+      }
+      try {
+        const fork = await forkGuidedCharacter(mundo, source.guided.session_id);
+        if (!isUsableGuidedSession(fork.guided_state)) {
+          setError(t("assistant.fork.failed"));
+          return null;
+        }
+        const name = fork.character_name || source.title;
+        const progress = fork.guided_state.field_progress;
+        const content =
+          progress && !progress.complete && progress.label
+            ? t("assistant.fork.continueMessage", {
+                name,
+                field: progress.label,
+                index: progress.index,
+                total: progress.total,
+              })
+            : t("assistant.fork.continueComplete", { name });
+        const id = generateId();
+        const session: Session = {
+          id,
+          title: `${name} — alternativa ${fork.fork_number}`,
+          titleIsDefault: false,
+          messages: [{ role: "assistant", content }],
+          createdAt: Date.now(),
+          guided: fork.guided_state,
+          forkedFrom: source.title,
+        };
+        setSessions((prev) => [session, ...prev]);
+        setActiveSessionId(id);
+        setError(null);
+        return id;
+      } catch {
+        setError(t("assistant.fork.failed"));
+        return null;
+      }
+    },
+    [mundo, sessions, t],
+  );
 
   const attachDocument = useCallback(
     async (file: File) => {
@@ -1053,6 +1116,7 @@ export function useAIAssistantSessions(
     createSession,
     switchSession,
     deleteSession,
+    forkSession,
     sendMessage,
     retryLastTurn,
     attachDocument,

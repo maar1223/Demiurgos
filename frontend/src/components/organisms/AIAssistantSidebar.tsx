@@ -10,6 +10,7 @@ import { GuidedChoiceCard } from "@/components/molecules/GuidedChoiceCard";
 import { Spinner } from "@/components/atoms/Spinner";
 import { ElapsedTime } from "@/components/atoms/ElapsedTime";
 import { MarkdownBody } from "@/components/organisms/MarkdownViewer";
+import { ConfirmDialog } from "@/components/organisms/ConfirmDialog";
 import {
   INCOMPLETE_EVIDENCE_WARNING,
   NEUTRAL_EVIDENCE_WARNING,
@@ -204,6 +205,8 @@ interface ChatScreenProps {
   consentFlow?: GuidedFlowEcho;
   requestGuidedReview?: () => Promise<EditProposal | null>;
   onGuidedReview?: (proposal: EditProposal) => void | Promise<void>;
+  /** S3/S7: continue the active guided draft in a new conversation. */
+  forkSession: (sessionId: string) => Promise<string | null>;
 }
 
 interface ActivityEvidenceProps {
@@ -442,8 +445,10 @@ function ChatScreen({
   guidedMethodDefault,
   consentFlow,
   requestGuidedReview,
+  forkSession,
 }: ChatScreenProps) {
   const [input, setInput] = useState("");
+  const [forkConfirmOpen, setForkConfirmOpen] = useState(false);
   const [consentMethodId, setConsentMethodId] = useState("factory");
   const [consentMethodTouched, setConsentMethodTouched] = useState(false);
   const [consentPath, setConsentPath] = useState<"explore" | "fields">("explore");
@@ -595,6 +600,9 @@ function ChatScreen({
   const confirmationPending = activeSession?.guided?.phase === "confirmation";
   const consentToken = activeSession?.consentToken;
   const guidedMethodology = activeSession?.guided?.methodology ?? null;
+  // S7: the server reports a NEWER active method for this flow. One line that
+  // reuses the same "continue in a new conversation" action.
+  const guidedMethodologyUpdate = activeSession?.guided?.methodology_update ?? null;
 
   const handleSend = useCallback(() => {
     const trimmed = input.trim();
@@ -1021,6 +1029,43 @@ function ChatScreen({
              <p className="mb-2 rounded-lg border border-edge bg-surface px-3 py-2 text-xs text-muted">
                {t("guided.methodCurrent", { name: guidedMethodName })}
              </p>
+           )}
+
+           {guidedMethodologyUpdate && !isSending && (
+             <div className="mb-2 rounded-lg border border-action/40 bg-action/10 px-3 py-2 text-xs text-primary">
+               <p className="font-medium">
+                 {t("assistant.fork.noticeTitle", {
+                   version: guidedMethodologyUpdate.active_version,
+                 })}
+               </p>
+               <p className="mt-1 leading-snug text-muted">
+                 {t("assistant.fork.noticeBody")}
+               </p>
+               <button
+                 type="button"
+                 onClick={() => setForkConfirmOpen(true)}
+                 className="mt-2 rounded-md bg-action px-2.5 py-1.5 text-xs font-medium text-action-text transition-colors hover:bg-action-hover"
+               >
+                 {t("assistant.fork.noticeAction")}
+               </button>
+             </div>
+           )}
+
+           {forkConfirmOpen && activeSession && (
+             <ConfirmDialog
+               title={t("assistant.fork.title")}
+               message={t("assistant.fork.body")}
+               confirmLabel={t("assistant.fork.confirm")}
+               onConfirm={() => {
+                 setForkConfirmOpen(false);
+                 void forkSession(activeSession.id);
+               }}
+               onClose={() => setForkConfirmOpen(false)}
+             >
+               <p className="text-xs leading-snug text-muted">
+                 {t("assistant.fork.help")}
+               </p>
+             </ConfirmDialog>
            )}
 
            {guidedFieldActive && guidedFieldProgress && (
@@ -1515,6 +1560,7 @@ interface HistoryScreenProps {
   switchSession: (id: string) => void;
   createSession: () => void;
   onChatClick: () => void;
+  forkSession: (id: string) => Promise<string | null>;
 }
 
 function HistoryScreen({
@@ -1523,8 +1569,11 @@ function HistoryScreen({
   switchSession,
   createSession,
   onChatClick,
+  forkSession,
 }: HistoryScreenProps) {
   const { t } = useAppLanguage();
+  const [menuSessionId, setMenuSessionId] = useState<string | null>(null);
+  const [confirmSessionId, setConfirmSessionId] = useState<string | null>(null);
   const totalMessages = sessions.reduce(
     (acc, s) => acc + s.messages.length,
     0,
@@ -1532,6 +1581,7 @@ function HistoryScreen({
 
   const handleSessionClick = useCallback(
     (id: string) => {
+      setMenuSessionId(null);
       switchSession(id);
       onChatClick();
     },
@@ -1542,6 +1592,14 @@ function HistoryScreen({
     createSession();
     onChatClick();
   }, [createSession, onChatClick]);
+
+  const handleForkConfirm = useCallback(async () => {
+    const targetId = confirmSessionId;
+    setConfirmSessionId(null);
+    if (!targetId) return;
+    const createdId = await forkSession(targetId);
+    if (createdId) onChatClick();
+  }, [confirmSessionId, forkSession, onChatClick]);
 
   return (
     <>
@@ -1574,42 +1632,99 @@ function HistoryScreen({
           </div>
         ) : (
           <div className="space-y-0.5 px-2">
-            {sessions.map((session) => (
-              <button
-                key={session.id}
-                type="button"
-                onClick={() => handleSessionClick(session.id)}
-                className={cn(
-                  "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors",
-                  session.id === activeSessionId
-                    ? "bg-action/10 text-action"
-                    : "text-muted hover:bg-surface-hover hover:text-primary",
-                )}
-              >
-                <Icon
-                  name="file"
-                  size={14}
-                  className="shrink-0 text-inherit opacity-60"
-                />
-                <div className="flex-1 min-w-0">
-                  <p className="text-xs font-medium truncate">
-                    {session.title}
-                  </p>
-                  <p className="text-xs text-inherit opacity-50 mt-0.5">
-                    {session.messages.length}{" "}
-                    {session.messages.length === 1
-                      ? t("assistant.count.messageOne")
-                      : t("assistant.count.messageMany")}
-                  </p>
+            {sessions.map((session) => {
+              const menuOpen = menuSessionId === session.id;
+              return (
+                <div key={session.id} className="relative">
+                  <div
+                    className={cn(
+                      "flex items-center gap-1 rounded-lg transition-colors",
+                      session.id === activeSessionId
+                        ? "bg-action/10 text-action"
+                        : "text-muted hover:bg-surface-hover hover:text-primary",
+                    )}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleSessionClick(session.id)}
+                      className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left"
+                    >
+                      <Icon
+                        name="file"
+                        size={14}
+                        className="shrink-0 text-inherit opacity-60"
+                      />
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-medium truncate">
+                          {session.title}
+                        </p>
+                        {session.forkedFrom && (
+                          <p className="truncate text-[11px] text-inherit opacity-50">
+                            {t("assistant.fork.from", { name: session.forkedFrom })}
+                          </p>
+                        )}
+                        <p className="text-xs text-inherit opacity-50 mt-0.5">
+                          {session.messages.length}{" "}
+                          {session.messages.length === 1
+                            ? t("assistant.count.messageOne")
+                            : t("assistant.count.messageMany")}
+                        </p>
+                      </div>
+                      <span className="text-xs text-inherit opacity-40 shrink-0">
+                        {formatDate(session.createdAt)}
+                      </span>
+                    </button>
+                    {session.guided && (
+                      <button
+                        type="button"
+                        onClick={() => setMenuSessionId(menuOpen ? null : session.id)}
+                        aria-label={t("assistant.history.menuAria")}
+                        aria-haspopup="menu"
+                        aria-expanded={menuOpen}
+                        className="mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-inherit opacity-60 transition-colors hover:bg-surface-hover hover:opacity-100"
+                      >
+                        <Icon name="dots" size={14} />
+                      </button>
+                    )}
+                  </div>
+                  {menuOpen && session.guided && (
+                    <div
+                      role="menu"
+                      className="absolute right-2 top-full z-10 mt-1 min-w-[14rem] rounded-lg border border-edge bg-surface-raised py-1 shadow-lg"
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setMenuSessionId(null);
+                          setConfirmSessionId(session.id);
+                        }}
+                        className="flex w-full items-center px-3 py-2 text-left text-xs text-primary transition-colors hover:bg-surface-hover"
+                      >
+                        {t("assistant.fork.menuItem")}
+                      </button>
+                    </div>
+                  )}
                 </div>
-                <span className="text-xs text-inherit opacity-40 shrink-0">
-                  {formatDate(session.createdAt)}
-                </span>
-              </button>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
+
+      {confirmSessionId && (
+        <ConfirmDialog
+          title={t("assistant.fork.title")}
+          message={t("assistant.fork.body")}
+          confirmLabel={t("assistant.fork.confirm")}
+          onConfirm={() => void handleForkConfirm()}
+          onClose={() => setConfirmSessionId(null)}
+        >
+          <p className="text-xs leading-snug text-muted">
+            {t("assistant.fork.help")}
+          </p>
+        </ConfirmDialog>
+      )}
 
       <div className="border-t border-edge px-4 py-2 shrink-0">
         <p className="text-xs text-muted text-center">
@@ -1736,6 +1851,7 @@ export function AIAssistantSidebar({
           guidedMethodDefault={guidedMethodDefault}
           consentFlow={consentFlow}
           requestGuidedReview={sessions.requestGuidedReview}
+          forkSession={sessions.forkSession}
         />
       ) : (
         <HistoryScreen
@@ -1744,6 +1860,7 @@ export function AIAssistantSidebar({
           switchSession={sessions.switchSession}
           createSession={sessions.createSession}
           onChatClick={switchToChat}
+          forkSession={sessions.forkSession}
         />
       )}
     </div>

@@ -683,6 +683,25 @@ export const messages = {
     "assistant.history.empty": "No hay sesiones todavía.",
     "assistant.history.footer":
       "Mostrando {sessions} {sessionWord} · {messages} {messageWord} en total",
+    "assistant.history.menuAria": "Opciones de la conversación",
+    "assistant.fork.menuItem": "Continuar en una conversación nueva",
+    "assistant.fork.title": "¿Continuar en una conversación nueva?",
+    "assistant.fork.body":
+      "Se copia lo que ya definiste de la ficha y sigues desde el campo donde estás. Esta conversación no se modifica.",
+    "assistant.fork.help":
+      "Útil si el chat se hizo muy largo, si cambió el método, o si quieres probar otro rumbo sin perder lo hecho. A partir de la nueva, cada una sigue por su lado.",
+    "assistant.fork.confirm": "Continuar en una nueva",
+    "assistant.fork.continueMessage":
+      "Retomo la ficha de {name}. Seguimos con {field} (campo {index} de {total}).",
+    "assistant.fork.continueComplete":
+      "Retomo la ficha de {name}. El plan está completo; revisa la propuesta.",
+    "assistant.fork.from": "desde «{name}»",
+    "assistant.fork.failed":
+      "No se pudo continuar en una conversación nueva. Inténtalo de nuevo.",
+    "assistant.fork.noticeTitle": "Hay una versión nueva del método ({version}).",
+    "assistant.fork.noticeBody":
+      "Esta conversación sigue con el método anterior. Continúa en una nueva para aplicar el actual.",
+    "assistant.fork.noticeAction": "Continuar en una conversación nueva",
     "assistant.count.sessionOne": "sesión",
     "assistant.count.sessionMany": "sesiones",
     "assistant.count.messageOne": "mensaje",
@@ -3067,6 +3086,25 @@ export const messages = {
     "assistant.history.empty": "No sessions yet.",
     "assistant.history.footer":
       "Showing {sessions} {sessionWord} · {messages} {messageWord} in total",
+    "assistant.history.menuAria": "Conversation options",
+    "assistant.fork.menuItem": "Continue in a new conversation",
+    "assistant.fork.title": "Continue in a new conversation?",
+    "assistant.fork.body":
+      "What you already defined in the sheet is copied and you continue from the field you are on. This conversation is not modified.",
+    "assistant.fork.help":
+      "Useful if the chat got very long, if the method changed, or if you want to try another direction without losing what you built. From the new one on, each conversation goes its own way.",
+    "assistant.fork.confirm": "Continue in a new one",
+    "assistant.fork.continueMessage":
+      "I'm resuming the sheet for {name}. We continue with {field} (field {index} of {total}).",
+    "assistant.fork.continueComplete":
+      "I'm resuming the sheet for {name}. The plan is complete; review the proposal.",
+    "assistant.fork.from": "from “{name}”",
+    "assistant.fork.failed":
+      "Could not continue in a new conversation. Try again.",
+    "assistant.fork.noticeTitle": "There is a new version of the method ({version}).",
+    "assistant.fork.noticeBody":
+      "This conversation keeps the previous method. Continue in a new one to apply the current method.",
+    "assistant.fork.noticeAction": "Continue in a new conversation",
     "assistant.count.sessionOne": "session",
     "assistant.count.sessionMany": "sessions",
     "assistant.count.messageOne": "message",
