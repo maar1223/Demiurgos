@@ -654,3 +654,192 @@ def test_a_placeholder_delta_does_not_settle_the_field() -> None:
             assert state and state.settled_fields == []
 
     asyncio.run(scenario())
+
+
+def _settle_through(store: GuidedSessionStore, target_key: str) -> list[str]:
+    """Settle every questionnaire field up to and including ``target_key``."""
+    from guided_character_body import questionnaire_fields
+
+    settled: list[str] = []
+    for field in questionnaire_fields("1º"):
+        state = store.recover("session-1", "author-1")
+        assert state is not None
+        seed_request = fields_request(
+            state.revision, field.key, {"key": field.key, "nivel": "1º"},
+        )
+        seed_response = GuidedResponse(
+            PROTOCOL_VERSION, seed_request.request_id, seed_request.session_id,
+            seed_request.base_revision, Outcome.QUESTION, question="next",
+        )
+        assert store.commit(seed_request, seed_response, settle=field.key) is not None
+        settled.append(field.key)
+        if field.key == target_key:
+            break
+    return settled
+
+
+def test_a_correction_rides_a_non_settling_delta_and_keeps_the_cursor() -> None:
+    """S1/S2/S3: fixing a settled field does not move the questionnaire cursor."""
+
+    async def scenario() -> None:
+        from guided_character_body import current_field
+
+        store = _fields_store()
+        settled = _settle_through(store, "fortalezas")
+        state = store.recover("session-1", "author-1")
+        assert state is not None
+        field, progress = current_field(
+            state.candidate, state.skipped_fields, state.settled_fields,
+        )
+        assert field is not None and field.key == "debilidades"
+
+        async def provider(req: GuidedRequest, _token: CancellationToken) -> dict:
+            return {
+                "protocol_version": PROTOCOL_VERSION,
+                "request_id": req.request_id,
+                "session_id": req.session_id,
+                "outcome": "delta",
+                "delta": {"fortalezas": "una voluntad de hierro"},
+            }
+
+        response, state = await continue_session(
+            store, provider,
+            fields_request(state.revision, "debilidades", progress),
+            capabilities(),
+        )
+        assert state is not None
+        # The correction is a proposal with its own provenance...
+        assert state.candidate.proposals["fortalezas"]["value"] == "una voluntad de hierro"
+        assert state.candidate.proposals["fortalezas"]["provenance"] == ["guided:correction"]
+        # ...never an observation and never canon.
+        assert "fortalezas" not in state.candidate.observations
+        assert "fortalezas" not in state.candidate.accepted_canon
+        # The cursor did not move.
+        assert state.settled_fields == settled
+        assert (response.question or "").startswith("Debilidades.")
+        assert state.turn_decision is not None
+        assert state.turn_decision.corrected_fields == (
+            {"key": "fortalezas", "label": "Fortalezas"},
+        )
+
+    asyncio.run(scenario())
+
+
+def test_a_mention_of_a_not_yet_asked_field_is_not_a_correction() -> None:
+    """S3: a mention keeps observation semantics; it is never a correction."""
+
+    async def scenario() -> None:
+        store = _fields_store()
+        _field, progress = _field_cursor(store)
+
+        async def provider(req: GuidedRequest, _token: CancellationToken) -> dict:
+            return {
+                "protocol_version": PROTOCOL_VERSION,
+                "request_id": req.request_id,
+                "session_id": req.session_id,
+                "outcome": "delta",
+                "delta": {"deseo": "entender a Ganic"},
+            }
+
+        response, state = await continue_session(
+            store, provider, fields_request(0, "nombre", progress), capabilities(),
+        )
+        assert state is not None
+        assert state.candidate.observations["deseo"] == "entender a Ganic"
+        assert "deseo" not in state.candidate.proposals
+        assert state.settled_fields == []
+        assert (response.question or "").startswith("Nombre.")
+        assert state.turn_decision is not None
+        assert state.turn_decision.corrected_fields == ()
+
+    asyncio.run(scenario())
+
+
+def test_a_delta_that_settles_the_current_field_still_settles_and_advances() -> None:
+    """S8: the ordinary questionnaire path is untouched by correction handling."""
+
+    async def scenario() -> None:
+        store = _fields_store()
+        _field, progress = _field_cursor(store)
+
+        async def provider(req: GuidedRequest, _token: CancellationToken) -> dict:
+            return {
+                "protocol_version": PROTOCOL_VERSION,
+                "request_id": req.request_id,
+                "session_id": req.session_id,
+                "outcome": "delta",
+                "delta": {"nombre": "Hesia Viltri"},
+            }
+
+        response, state = await continue_session(
+            store, provider, fields_request(0, "nombre", progress), capabilities(),
+        )
+        assert state is not None
+        assert state.settled_fields == ["nombre"]
+        assert (response.question or "").startswith("Apodo.")
+        assert state.turn_decision is not None
+        assert state.turn_decision.corrected_fields == ()
+        assert "nombre" not in state.candidate.proposals
+
+    asyncio.run(scenario())
+
+
+def test_the_drift_fallback_keeps_the_provider_delta() -> None:
+    """S8: a field-drift question must not drop the author's extracted data."""
+
+    async def scenario() -> None:
+        store = _fields_store()
+        _field, progress = _field_cursor(store)
+
+        async def provider(req: GuidedRequest, _token: CancellationToken) -> dict:
+            return {
+                "protocol_version": PROTOCOL_VERSION,
+                "request_id": req.request_id,
+                "session_id": req.session_id,
+                "outcome": "question",
+                "question": "¿Y su deseo?",
+                "field_key": "apodo",
+                "delta": {"deseo": "entender a Ganic"},
+            }
+
+        response, state = await continue_session(
+            store, provider, fields_request(0, "nombre", progress), capabilities(),
+        )
+        assert response.field_key == "nombre"
+        assert (response.question or "").startswith("Nombre.")
+        assert response.delta == {"deseo": "entender a Ganic"}
+        assert state is not None and state.settled_fields == []
+
+    asyncio.run(scenario())
+
+
+def test_turn_decision_without_corrections_keeps_the_legacy_shape() -> None:
+    """S4: a normal decision serializes without ``corrected_fields``."""
+
+    from guided_character_protocol import TurnDecision
+
+    decision = TurnDecision(
+        kind="field", question="Debilidades.", field_key="debilidades",
+        field_label="Debilidades",
+    )
+    assert "corrected_fields" not in decision.as_dict()
+    legacy = TurnDecision.from_mapping(decision.as_dict())
+    assert legacy is not None and legacy.corrected_fields == ()
+
+    tampered = TurnDecision.from_mapping({
+        **decision.as_dict(),
+        "corrected_fields": [{"key": "", "label": "Fortalezas"}],
+    })
+    assert tampered is not None and tampered.corrected_fields == ()
+
+    corrected = TurnDecision(
+        kind="field", question="Debilidades.", field_key="debilidades",
+        field_label="Debilidades",
+        corrected_fields=({"key": "fortalezas", "label": "Fortalezas"},),
+    )
+    assert corrected.as_dict()["corrected_fields"] == [
+        {"key": "fortalezas", "label": "Fortalezas"},
+    ]
+    parsed = TurnDecision.from_mapping(corrected.as_dict())
+    assert parsed is not None
+    assert parsed.corrected_fields == ({"key": "fortalezas", "label": "Fortalezas"},)

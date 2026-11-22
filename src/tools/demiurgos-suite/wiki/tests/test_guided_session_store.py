@@ -649,3 +649,80 @@ def test_a_new_row_with_only_a_mention_is_not_backfilled_after_restart(tmp_path:
         restarted.candidate, restarted.skipped_fields, restarted.settled_fields,
     )
     assert field is not None and field.key == "nombre" and progress["index"] == 1
+
+
+def test_durable_store_applies_a_correction_to_an_already_settled_field(
+    tmp_path: Path,
+) -> None:
+    """S2/S7: the durable commit applies corrections exactly like the memory one."""
+    import asyncio
+
+    from guided_character_body import current_field, questionnaire_fields
+    from guided_character_protocol import Capabilities, continue_session
+
+    db = tmp_path / "corrections.sqlite3"
+    store = GuidedSessionStore(db_path=db)
+    store.create("s-corrections", "vibrantes", "author", path="fields")
+
+    settled: list[str] = []
+    for field in questionnaire_fields("1º"):
+        state = store.recover("s-corrections", "author")
+        assert state is not None
+        seed_request = GuidedRequest(
+            PROTOCOL_VERSION, "seed", "s-corrections", "vibrantes", state.revision,
+            "author", "valor", guided_path="fields", field_key=field.key,
+        )
+        seed_response = GuidedResponse(
+            PROTOCOL_VERSION, "seed", "s-corrections", state.revision,
+            Outcome.QUESTION, question="next",
+        )
+        assert store.commit(seed_request, seed_response, settle=field.key) is not None
+        settled.append(field.key)
+        if field.key == "fortalezas":
+            break
+
+    state = store.recover("s-corrections", "author")
+    assert state is not None
+    current, progress = current_field(
+        state.candidate, state.skipped_fields, state.settled_fields,
+    )
+    assert current is not None and current.key == "debilidades"
+
+    async def provider(req: GuidedRequest, _token: object) -> dict:
+        return {
+            "protocol_version": PROTOCOL_VERSION,
+            "request_id": req.request_id,
+            "session_id": req.session_id,
+            "outcome": "delta",
+            "delta": {"fortalezas": "una voluntad de hierro"},
+        }
+
+    request = GuidedRequest(
+        PROTOCOL_VERSION, "req-correction", "s-corrections", "vibrantes",
+        state.revision, "author", "corrige fortalezas", guided_path="fields",
+        field_key="debilidades", field_progress=progress,
+    )
+    capabilities = Capabilities(PROTOCOL_VERSION, True, True, True, 90_000)
+    response, committed = asyncio.run(continue_session(
+        store, provider, request, capabilities,
+    ))
+    assert committed is not None
+    assert (response.question or "").startswith("Debilidades.")
+    assert committed.candidate.proposals["fortalezas"]["value"] == "una voluntad de hierro"
+    assert committed.candidate.proposals["fortalezas"]["provenance"] == [
+        "guided:correction",
+    ]
+    assert "fortalezas" not in committed.candidate.observations
+    assert committed.settled_fields == settled
+    assert committed.turn_decision is not None
+    assert committed.turn_decision.corrected_fields == (
+        {"key": "fortalezas", "label": "Fortalezas"},
+    )
+
+    restarted = GuidedSessionStore(db_path=db).recover("s-corrections", "author")
+    assert restarted is not None
+    assert restarted.candidate.proposals["fortalezas"]["value"] == "una voluntad de hierro"
+    assert restarted.turn_decision is not None
+    assert restarted.turn_decision.corrected_fields == (
+        {"key": "fortalezas", "label": "Fortalezas"},
+    )

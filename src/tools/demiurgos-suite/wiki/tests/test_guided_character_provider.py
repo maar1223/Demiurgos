@@ -931,3 +931,46 @@ def test_fields_prompt_reflects_an_earlier_mention_instead_of_skipping_it() -> N
         assert "Known so far (never ask these again)" not in prompt
 
     asyncio.run(scenario())
+
+
+def test_field_path_prompt_teaches_corrections_as_plan_key_deltas() -> None:
+    """S2/S6: a correction travels in ``delta`` under the plan key, never as an
+    invented observation key and never only in ``observations``."""
+
+    async def scenario() -> None:
+        prompts: list[str] = []
+
+        class Runs:
+            async def start(self, request: object) -> str:
+                prompts.append(request.prompt)  # type: ignore[attr-defined]
+                return f"run-{len(prompts)}"
+
+            async def events(self, run_id: str):
+                yield {
+                    "event": "run.completed", "run_id": run_id, "output": {
+                        "protocol_version": PROTOCOL_VERSION,
+                        "request_id": "request-1", "session_id": "session-1",
+                        "outcome": "question", "question": "¿Y sus debilidades?",
+                        "field_key": "debilidades",
+                    },
+                }
+
+        provider = HermesGuidedProvider(Runs())
+        capabilities = Capabilities(PROTOCOL_VERSION, True, True, True, 8_000)
+        base = guided_request().__dict__
+        await invoke_bounded(
+            provider.invoke,
+            GuidedRequest(**{
+                **base, "flow_entity_type": "personaje", "guided_path": "fields",
+                "field_context": "Current field: Debilidades (21 of 36).",
+                "field_key": "debilidades",
+            }),
+            capabilities,
+        )
+        prompt = prompts[0]
+        assert "'delta' under the exact plan keys" in prompt
+        assert "'fortalezas'" in prompt
+        assert "never leave a correction only in 'observations'" in prompt
+        assert "A correction turn returns a delta with no question or options" in prompt
+
+    asyncio.run(scenario())

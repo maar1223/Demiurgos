@@ -342,6 +342,7 @@ class GuidedSessionStore:
         response: GuidedResponse,
         decision: "TurnDecision | None" = None,
         settle: str | None = None,
+        corrections: Mapping[str, Any] | None = None,
     ) -> SessionState | None:
         with self._lock:
             row = self._read_row(request.session_id, request.authorization_binding)
@@ -392,6 +393,10 @@ class GuidedSessionStore:
                 apply_delta(next_state.candidate, response.delta, response.provenance)
             elif response.provenance:
                 next_state.candidate.provenance.extend(response.provenance)
+            if corrections and response.outcome is not Outcome.DELTA:
+                # S2: corrections to already-settled fields are proposals with
+                # their own provenance. A DELTA already applied its whole delta.
+                apply_delta(next_state.candidate, corrections, ("guided:correction",))
             # A fresh committed proposal supersedes any pending revalidation.
             self._write_state(next_state, revalidation_required=0)
             self._in_process.add(request.session_id)

@@ -270,6 +270,13 @@ class HermesGuidedProvider:
             "the current field (for example a full name recorded in an earlier "
             "session, under 'Known about'), reflect it and ask whether to keep "
             "it; never ask for it cold. "
+            "If the author changes their mind about a field already listed "
+            "under 'Known so far', put ONLY the corrected plan fields in "
+            "'delta' under the exact plan keys shown there (for example "
+            "'fortalezas'); never invent an observation key and never leave a "
+            "correction only in 'observations'. A correction turn returns a "
+            "delta with no question or options, and the server asks the "
+            "current field. "
             "Keep the synthesis-first contract. "
             if fields_path and request.field_context else ""
         )

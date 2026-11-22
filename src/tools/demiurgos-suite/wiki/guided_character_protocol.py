@@ -366,13 +366,17 @@ class TurnDecision:
     source: str = "server"
     revision: int = 0
     directive_version: int = 1
+    # S4: plan fields the author corrected this turn while the cursor kept its
+    # place. Empty on a normal turn so the serialized decision stays
+    # byte-identical (no ``corrected_fields`` key).
+    corrected_fields: tuple[Mapping[str, str], ...] = ()
 
     #: Kinds that carry a questionnaire cursor.
     FIELD_KINDS = frozenset({"field", "complete"})
     KINDS = frozenset({"path", "level", "field", "complete", "free"})
 
     def as_dict(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "kind": self.kind,
             "question": self.question,
             "field_key": self.field_key,
@@ -382,6 +386,10 @@ class TurnDecision:
             "revision": self.revision,
             "directive_version": self.directive_version,
         }
+        # Additive: a decision without corrections serializes byte-identically.
+        if self.corrected_fields:
+            payload["corrected_fields"] = [dict(item) for item in self.corrected_fields]
+        return payload
 
     @classmethod
     def from_mapping(cls, value: Any) -> "TurnDecision | None":
@@ -401,7 +409,29 @@ class TurnDecision:
             source=str(value.get("source") or "server"),
             revision=int(value.get("revision") or 0),
             directive_version=int(value.get("directive_version") or 1),
+            corrected_fields=_corrected_fields_from(value.get("corrected_fields")),
         )
+
+
+def _corrected_fields_from(value: Any) -> tuple[Mapping[str, str], ...]:
+    """Parse -- defensively -- the corrected-field metadata of a decision.
+
+    Only a list/tuple whose every item is a mapping with a non-empty string
+    ``key`` and ``label`` is accepted; anything else degrades to ``()`` so a
+    legacy or tampered row never breaks the cursor.
+    """
+    if not isinstance(value, (list, tuple)):
+        return ()
+    parsed: list[Mapping[str, str]] = []
+    for item in value:
+        if not isinstance(item, Mapping):
+            return ()
+        key = item.get("key")
+        label = item.get("label")
+        if not (isinstance(key, str) and key and isinstance(label, str) and label):
+            return ()
+        parsed.append({"key": key, "label": label})
+    return tuple(parsed)
 
 
 @dataclass
@@ -622,6 +652,7 @@ class GuidedSessionStore:
         response: GuidedResponse,
         decision: "TurnDecision | None" = None,
         settle: str | None = None,
+        corrections: Mapping[str, Any] | None = None,
     ) -> SessionState | None:
         state = self._sessions.get(request.session_id)
         if not state or state.authorization_binding != request.authorization_binding or state.revision != request.base_revision:
@@ -659,6 +690,12 @@ class GuidedSessionStore:
             apply_delta(next_state.candidate, response.delta, response.provenance)
         elif response.provenance:
             next_state.candidate.provenance.extend(response.provenance)
+        if corrections and response.outcome is not Outcome.DELTA:
+            # S2: a correction to an already-settled field is applied as a
+            # proposal with its own provenance. A DELTA already applies its
+            # whole delta below/above, so both are never applied at once.
+            from guided_character_domain import apply_delta
+            apply_delta(next_state.candidate, corrections, ("guided:correction",))
         self._sessions[request.session_id] = next_state
         return deepcopy(next_state)
 
@@ -790,6 +827,7 @@ def field_question_text(progress: Mapping[str, Any] | None) -> str:
 def turn_decision_for(
     request: GuidedRequest, response: GuidedResponse,
     served_progress: Mapping[str, Any] | None = None,
+    corrected_fields: tuple[Mapping[str, str], ...] = (),
 ) -> "TurnDecision | None":
     """The decision a committed question turn records (S2).
 
@@ -797,6 +835,9 @@ def turn_decision_for(
     not always the field in the request: a settling delta advances the cursor
     before the question is composed, so recording the pre-turn field would make
     the public state lie about what was served.
+
+    ``corrected_fields`` are the already-settled plan fields the same turn
+    corrected, reported by the server (S4).
     """
     if response.outcome is not Outcome.QUESTION or not response.question:
         return None
@@ -816,9 +857,11 @@ def turn_decision_for(
                 "server" if "guided:field-fallback" in response.provenance else "provider"
             ),
             revision=revision,
+            corrected_fields=corrected_fields,
         )
     return TurnDecision(
-        kind="free", question=response.question, source="provider", revision=revision,
+        kind="free", question=response.question, source="provider",
+        revision=revision, corrected_fields=corrected_fields,
     )
 
 
@@ -860,6 +903,57 @@ def delta_settles_current_field(
         if field is not None and field.key == request.field_key and _delta_value_settles(value):
             return True
     return False
+
+
+def corrections_for_delta(
+    state: SessionState, request: GuidedRequest, delta: Mapping[str, Any],
+) -> tuple[dict[str, Any], tuple[Mapping[str, str], ...]]:
+    """Split a fields-path delta into corrections of already-settled fields (S2/S3).
+
+    A delta entry is a correction only when it maps (via ``field_for_probe``) to
+    a plan field that is already in ``settled_fields`` and is NOT the field this
+    turn asks. Returns the values keyed by plan field plus their metadata
+    (``[{"key", "label"}]``) for the committed ``TurnDecision``. A mention of a
+    not-yet-asked field is not a correction; it keeps the observation semantics.
+    """
+    from guided_character_body import field_for_probe
+    from guided_character_domain import resolve_candidate_nivel
+
+    nivel = resolve_candidate_nivel(state.candidate)
+    values: dict[str, Any] = {}
+    metadata: list[Mapping[str, str]] = []
+    for key, value in delta.items():
+        field = field_for_probe(nivel, str(key))
+        if field is None or field.key == request.field_key:
+            continue
+        if field.key not in state.settled_fields or not _delta_value_settles(value):
+            continue
+        if field.key in values:
+            continue
+        values[field.key] = value
+        metadata.append({"key": field.key, "label": field.label})
+    return values, tuple(metadata)
+
+
+def _preserved_delta_entries(
+    state: SessionState, delta: Mapping[str, Any], corrections: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Delta entries that stay as observations when a delta is demoted.
+
+    Keys already applied as corrections (S2) are left out: they were written as
+    proposals, and copying them into ``observations`` would hide/duplicate them.
+    """
+    from guided_character_body import field_for_probe
+    from guided_character_domain import resolve_candidate_nivel
+
+    nivel = resolve_candidate_nivel(state.candidate)
+    preserved: dict[str, Any] = {}
+    for key, value in delta.items():
+        mapped = field_for_probe(nivel, str(key))
+        if mapped is not None and mapped.key in corrections:
+            continue
+        preserved[key] = value
+    return preserved
 
 
 async def continue_session(store: GuidedSessionStore, provider: Provider | Callable[..., Awaitable[object]],
@@ -906,7 +1000,21 @@ async def continue_session(store: GuidedSessionStore, provider: Provider | Calla
             field_key=request.field_key,
             # The extraction is the author's data: drifting never costs a fact.
             observations=response.observations,
+            # Nor may drift throw away a correction the author made.
+            delta=response.delta,
         )
+    corrections: Mapping[str, Any] | None = None
+    corrected_fields: tuple[Mapping[str, str], ...] = ()
+    if (
+        request.guided_path == "fields" and response.delta
+        and response.intent != EXPLORE_INTENT
+    ):
+        # S2/S3: a delta may both serve the current field and correct fields the
+        # author already settled. Those become proposals; the cursor stays.
+        corrections, corrected_fields = corrections_for_delta(
+            state, request, response.delta,
+        )
+        corrections = corrections or None
     if response.intent == EXPLORE_INTENT and response.outcome is Outcome.QUESTION:
         # World exploration inside the questionnaire (S1/S3): the author asked
         # about the world instead of answering the current field. The turn
@@ -977,9 +1085,12 @@ async def continue_session(store: GuidedSessionStore, provider: Provider | Calla
             # A demotion must not throw the author's data away: every extracted
             # fact moves to observations (read back into the next brief and the
             # gate) and the provider's synthesis stays above the question.
+            # Correction keys are excluded: they are applied as proposals.
             preserved = dict(response.observations or {})
             if response.delta:
-                preserved.update(response.delta)
+                preserved.update(_preserved_delta_entries(
+                    state, response.delta, corrections or {},
+                ))
             response = GuidedResponse(
                 PROTOCOL_VERSION, request.request_id, request.session_id, request.base_revision,
                 Outcome.QUESTION,
@@ -1012,10 +1123,13 @@ async def continue_session(store: GuidedSessionStore, provider: Provider | Calla
             # move to the internal observations partition (read back into
             # known_state and into the gate, never a public proposal) and the
             # provider's synthesis stays on the message so the author still sees
-            # the summary above the question.
+            # the summary above the question. Correction keys are excluded:
+            # they are applied as proposals, never as observations.
             preserved = dict(response.observations or {})
             if response.delta:
-                preserved.update(response.delta)
+                preserved.update(_preserved_delta_entries(
+                    state, response.delta, corrections or {},
+                ))
             response = GuidedResponse(
                 PROTOCOL_VERSION, request.request_id, request.session_id, request.base_revision,
                 Outcome.QUESTION,
@@ -1069,6 +1183,11 @@ async def continue_session(store: GuidedSessionStore, provider: Provider | Calla
             served_progress = next_progress
     return response, store.commit(
         request, response,
-        turn_decision_for(request, response, served_progress),
+        turn_decision_for(
+            request, response, served_progress, corrected_fields=corrected_fields,
+        ),
         settle=settle,
+        # A committed DELTA already applies its whole delta inside commit; only a
+        # demoted/non-delta turn needs the corrections applied separately (S2).
+        corrections=corrections if response.outcome is not Outcome.DELTA else None,
     )

@@ -11218,3 +11218,40 @@ def test_lazy_binding_retries_after_a_factory_failure() -> None:
     assert not any(t.is_alive() for t in threads)
     assert outcomes == ["built"] * 4
     assert len(calls) == 2
+
+
+def test_guided_public_state_emits_corrected_fields_only_when_present() -> None:
+    """S4: ``corrected_fields`` appears only when the decision carries corrections."""
+    from guided_character_protocol import SessionState, TurnDecision
+
+    base = dict(
+        kind="field", question="Debilidades.", field_key="debilidades",
+        field_label="Debilidades", source="server", revision=3,
+    )
+
+    def public(decision):
+        state = SessionState(
+            "s-corrected", "vibrantes", "conversation", 3, "author-1",
+            pending_question="Debilidades.", turn_decision=decision,
+        )
+        return api_server._guided_public_state(state)
+
+    corrected = TurnDecision(
+        **base, corrected_fields=({"key": "fortalezas", "label": "Fortalezas"},),
+    )
+    payload = public(corrected)
+    assert payload["corrected_fields"] == [
+        {"key": "fortalezas", "label": "Fortalezas"},
+    ]
+
+    plain = TurnDecision(**base)
+    assert "corrected_fields" not in public(plain)
+
+    legacy = TurnDecision.from_mapping({
+        "kind": "field", "question": "Debilidades.", "field_key": "debilidades",
+        "field_label": "Debilidades", "source": "server", "revision": 3,
+    })
+    assert legacy is not None and legacy.corrected_fields == ()
+    assert "corrected_fields" not in public(legacy)
+
+    assert "corrected_fields" not in public(None)

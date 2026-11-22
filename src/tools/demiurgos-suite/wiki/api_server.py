@@ -3534,6 +3534,12 @@ def _guided_public_state(state: SessionState) -> dict:
                 payload["field_progress"] = field_progress
     if progress is not None:
         payload["detail_progress"] = progress
+    # S4: report the fields the last committed turn corrected. Additive: a turn
+    # with no correction keeps the exact previous payload (no empty list key).
+    if state.turn_decision is not None and state.turn_decision.corrected_fields:
+        payload["corrected_fields"] = [
+            dict(item) for item in state.turn_decision.corrected_fields
+        ]
     _check_turn_decision(state, payload)
     if target_preview is not None:
         payload["target_preview"] = target_preview
