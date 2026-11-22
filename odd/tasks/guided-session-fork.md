@@ -37,14 +37,14 @@ Out of scope: renaming a session (no rename pattern exists yet; noted as follow-
 
 ## Tasks
 
-- [ ] T1 BE store: `fork_root_id`/`fork_number`, forward migration, `fork()` in the durable and in-memory stores (S4, S6). Route: delegated (parallel writer A).
-- [ ] T2 BE route: fork endpoint + `methodology_update` in the public state + `is_newer_version` (S4, S5, S7, S9). Route: delegated (parallel writer A).
-- [ ] T3 BE tests, including the 409 regression (S10). Route: delegated (parallel writer A).
-- [ ] T4 FE API + types: `forkGuidedCharacter`, `GuidedFork`, `methodology_update` (S4, S5). Route: delegated (parallel writer B).
-- [ ] T5 FE history: `⋯` menu + confirmation sheet + new chat with title/continuity message (S2, S3, S9). Route: delegated (parallel writer B).
-- [ ] T6 FE guided card: contextual method-update notice calling the same action (S7, S9). Route: delegated (parallel writer B).
-- [ ] T7 FE tests + i18n (S10). Route: delegated (parallel writer B).
-- [ ] T8 parent seam: full BE + FE suites, typecheck, build, deploy, session intact. Route: parent.
+- [x] T1 BE store: `fork_root_id`/`fork_number`, forward migration, `fork()` in the durable and in-memory stores (S4, S6). Route: delegated (parallel writer A).
+- [x] T2 BE route: fork endpoint + `methodology_update` in the public state + `is_newer_version` (S4, S5, S7, S9). Route: delegated (parallel writer A).
+- [x] T3 BE tests, including the 409 regression (S10). Route: delegated (parallel writer A).
+- [x] T4 FE API + types: `forkGuidedCharacter`, `GuidedFork`, `methodology_update` (S4, S5). Route: delegated (parallel writer B).
+- [x] T5 FE history: `⋯` menu + confirmation sheet + new chat with title/continuity message (S2, S3, S9). Route: delegated (parallel writer B).
+- [x] T6 FE guided card: contextual method-update notice calling the same action (S7, S9). Route: delegated (parallel writer B).
+- [x] T7 FE tests + i18n (S10). Route: delegated (parallel writer B).
+- [x] T8 parent seam: full BE + FE suites, typecheck, build, deploy, session intact. Route: parent.
 
 ## Log
 
@@ -52,3 +52,5 @@ Out of scope: renaming a session (no rename pattern exists yet; noted as follow-
 - **L2 (naming + placement, verbatim):** "creo que deberia ser por ejemplo \"- alternativa 1 o 2\" y no \"- otra dirección 2\""; "Creo que lo ideal es que al lado del historial de sesiones haya un boton con tres puntos (opciones) donde una de ellas sea la de hacer un fork de la conversacion".
 - **L3 (approval, verbatim):** "si adelante".
 - **L4 (design notes, 2026-11-22):** the fork is a variant, not a file version: the create route already refuses an existing target with 409, so the second variant cannot overwrite canon. The method notice uses a real, verifiable trigger (a newer active method version), not an arbitrary chat-length threshold. The Owner rejected hardcoding world catalogs; this slice adds no world data.
+
+- **L5 (implementation + evidence, 2026-11-22):** backend and frontend written in parallel (disjoint surfaces; the parent reviewed both diffs and confirmed the history row is a div with a row button and a SIBLING `⋯` button — no nested buttons). RED first on both sides (BE 13 failed / 755 passed; FE 14 failed / 157 passed), then GREEN: focused BE 184 + 6, focused FE 176; seam: full BE `5346 passed, 26 skipped` (6:10), full FE `1853 passed / 139 files`, typecheck clean, build ok. Deviation: `assistant.fork.continueComplete` says neutral "revisa la propuesta" instead of the S9 "revisá" because the catalogueGuard blocks voseo in UI copy; the server-owned fork question keeps "Revisá" (data, not catalogue). The `/guided-character/.../fork` legacy alias was intentionally not added: no legacy consumer exists for the new route.
