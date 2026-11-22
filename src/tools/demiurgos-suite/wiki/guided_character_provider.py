@@ -131,6 +131,73 @@ def repair_truncated_json(text: str) -> str | None:
     return text + "".join(reversed(closers))
 
 
+def repair_premature_close(text: str) -> Mapping[str, Any] | None:
+    """Rejoin an object the provider closed before its last members.
+
+    Second measured shape (2026-11-22) of the same pathology: the model emitted
+    the full envelope, then kept writing the remaining members as a bare object
+    body — ``{...fields...},"question":"...","options":[],"allow_custom":true}``.
+    The first value is valid but lacks the question, and the tail is not a JSON
+    value, so both other repairs refuse it.
+
+    Only the premature closing brace of the FIRST value is removed, and only
+    when the remainder starts with a member separator ``","`` and the rejoined
+    text parses as an object. Everything else (two separate objects, prose, an
+    unterminated tail) still returns ``None``; the caller validates the result
+    with the strict protocol parser, so a duplicate ``request_id`` in the tail
+    is rejected there instead of being trusted here.
+    """
+    decoder = json.JSONDecoder()
+    try:
+        first, end = decoder.raw_decode(text, 0)
+    except ValueError:
+        return None
+    if not isinstance(first, Mapping):
+        return None
+    if not text[end:].lstrip().startswith(","):
+        return None
+    try:
+        rejoined = json.loads(text[: end - 1] + text[end:])
+    except (TypeError, ValueError):
+        return None
+    return rejoined if isinstance(rejoined, Mapping) else None
+
+
+def recover_last_json_object(text: str) -> Mapping[str, Any] | None:
+    """Return the LAST complete JSON object of a multi-value text, or ``None``.
+
+    The provider occasionally repeats its envelope in one text: first an
+    incomplete object (measured 2026-11-22: fields without ``question``), then
+    the complete one. ``json.loads`` then raises "Extra data" and the whole turn
+    failed as ``malformed_output`` even though the model's final object was
+    valid.
+
+    Only a text that is ENTIRELY a sequence of complete JSON values (whitespace
+    between them, nothing else) is admitted, and only its last value when that
+    value is an object. A value cut mid-string, trailing prose, or a tail that
+    is not JSON returns ``None``. Envelope validation is unchanged: the caller
+    still passes the object through the strict protocol parser.
+    """
+    decoder = json.JSONDecoder()
+    index = 0
+    length = len(text)
+    values: list[object] = []
+    while index < length:
+        while index < length and text[index].isspace():
+            index += 1
+        if index >= length:
+            break
+        try:
+            value, index = decoder.raw_decode(text, index)
+        except ValueError:
+            return None
+        values.append(value)
+    if len(values) < 2:
+        return None
+    last = values[-1]
+    return last if isinstance(last, Mapping) else None
+
+
 class HermesGuidedProvider:
     """Adapt one Hermes run into a strictly structured guided response."""
 
@@ -355,12 +422,35 @@ class HermesGuidedProvider:
                 try:
                     output = json.loads(text)
                 except (TypeError, ValueError):
+                    # The failed assignment leaves ``output`` holding the raw
+                    # text; clear it so recovery and the diagnostic below run.
+                    output = None
                     repaired = repair_truncated_json(text)
                     if repaired is not None:
                         try:
                             output = json.loads(repaired)
                         except (TypeError, ValueError):
                             output = None
+                    if output is None:
+                        output = repair_premature_close(text)
+                        if output is not None:
+                            # Measured 2026-11-22: the model closed the envelope
+                            # and kept writing members; rejoin them.
+                            logger.warning(
+                                "guided provider closed its envelope before the "
+                                "last members; rejoining (len=%d)",
+                                len(text),
+                            )
+                    if output is None:
+                        output = recover_last_json_object(text)
+                        if output is not None:
+                            # Measured 2026-11-22: the model repeated its own
+                            # envelope; the final complete object is the answer.
+                            logger.warning(
+                                "guided provider repeated its JSON envelope; "
+                                "using the last complete object (len=%d)",
+                                len(text),
+                            )
                     if output is None:
                         # Bounded diagnostics: what came back and how it broke.
                         logger.warning(

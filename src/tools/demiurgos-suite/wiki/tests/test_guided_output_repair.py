@@ -103,3 +103,130 @@ def test_the_prompt_defines_the_delta_envelope() -> None:
     prompt = runs.requests[0].prompt
     assert "flat" in prompt.casefold()
     assert "never a rendered document" in prompt.casefold()
+
+
+# --- A repeated envelope (measured on the live Vibrantes session, 2026-11-22) ---
+#
+# The provider returned the SAME envelope twice in one text: first without the
+# `question` field, then complete. `json.loads` raised "Extra data" and the
+# whole turn failed as `malformed_output` (17 s, no answer) even though the
+# model's final object was valid. Measured message: 1741 chars, two top-level
+# JSON values, the second one complete.
+
+
+def _repeated_envelope_payload() -> tuple[str, str]:
+    """The measured shape: an incomplete envelope followed by the complete one."""
+    fields = {
+        "request_id": "req-1",
+        "session_id": "session-1",
+        "outcome": "question",
+        "field_key": "metas",
+        "synthesis": "Semilla anotada.",
+        "observations": {"estado": "propuesta"},
+    }
+    incomplete = json.dumps(fields, ensure_ascii=False)
+    complete = json.dumps(
+        {
+            **fields,
+            "question": "¿Fijamos su meta como el mapa completo de las rutas mudas?",
+            "options": [],
+            "allow_custom": True,
+        },
+        ensure_ascii=False,
+    )
+    return incomplete, complete
+
+
+def test_a_repeated_envelope_keeps_the_last_complete_object() -> None:
+    incomplete, complete = _repeated_envelope_payload()
+
+    provider = HermesGuidedProvider(_Runs(incomplete + complete))  # type: ignore[arg-type]
+    raw = asyncio.run(provider.invoke(request(), CancellationToken()))
+
+    parsed = GuidedResponse.from_provider(raw, request())
+    assert parsed is not None
+    assert parsed.outcome.value == "question"
+    # The last object is authoritative: the first one had no question at all.
+    assert parsed.question == "¿Fijamos su meta como el mapa completo de las rutas mudas?"
+    assert parsed.field_key == "metas"
+
+
+def test_a_repeated_envelope_cut_inside_the_last_value_is_never_repaired() -> None:
+    incomplete, complete = _repeated_envelope_payload()
+    truncated = (incomplete + complete)[: len(incomplete) + complete.index("mapa") + 2]
+
+    provider = HermesGuidedProvider(_Runs(truncated))  # type: ignore[arg-type]
+    raw = asyncio.run(provider.invoke(request(), CancellationToken()))
+
+    assert GuidedResponse.from_provider(raw, request()) is None
+
+
+def test_prose_after_a_repeated_envelope_is_still_rejected() -> None:
+    incomplete, complete = _repeated_envelope_payload()
+
+    provider = HermesGuidedProvider(_Runs(incomplete + complete + " Listo."))  # type: ignore[arg-type]
+    raw = asyncio.run(provider.invoke(request(), CancellationToken()))
+
+    assert GuidedResponse.from_provider(raw, request()) is None
+
+
+# --- A premature close (measured on the live Vibrantes session, 2026-11-22) ---
+#
+# Second shape of the same provider pathology: the model closed the envelope,
+# then kept writing the remaining members as a bare object body —
+# ``{...complete fields...},"question":"...","options":[],"allow_custom":true}``.
+# The first value parsed but had no question, and the tail is not a JSON value,
+# so both the truncation repair and the sequence recovery rejected the turn.
+
+
+def _premature_close_payload() -> tuple[str, str]:
+    """The measured shape: a closed object followed by a member-list tail."""
+    head = json.dumps(
+        {
+            "request_id": "req-1",
+            "session_id": "session-1",
+            "outcome": "question",
+            "field_key": "debilidades",
+            "synthesis": "Ajusto las fortalezas a capacidad operativa.",
+            "observations": {"fortalezas_ajustadas": "idiomas, cartografía"},
+            "pendiente": "aplicar el ajuste del campo fortalezas",
+        },
+        ensure_ascii=False,
+    )
+    tail = (
+        ',"question":"¿Cuál de esas tres te afila más para Hesia?",'
+        '"options":[],"allow_custom":true}'
+    )
+    return head, tail
+
+
+def test_a_premature_close_is_rejoined_with_its_remaining_members() -> None:
+    head, tail = _premature_close_payload()
+
+    provider = HermesGuidedProvider(_Runs(head + tail))  # type: ignore[arg-type]
+    raw = asyncio.run(provider.invoke(request(), CancellationToken()))
+
+    parsed = GuidedResponse.from_provider(raw, request())
+    assert parsed is not None
+    assert parsed.outcome.value == "question"
+    assert parsed.question == "¿Cuál de esas tres te afila más para Hesia?"
+    assert parsed.field_key == "debilidades"
+    assert parsed.observations == {"fortalezas_ajustadas": "idiomas, cartografía"}
+
+
+def test_a_premature_close_tail_cannot_override_the_request_id() -> None:
+    head, _ = _premature_close_payload()
+
+    provider = HermesGuidedProvider(_Runs(head + ',"request_id":"other","question":"¿Sí?"}'))  # type: ignore[arg-type]
+    raw = asyncio.run(provider.invoke(request(), CancellationToken()))
+
+    assert GuidedResponse.from_provider(raw, request()) is None
+
+
+def test_a_premature_close_with_an_unterminated_tail_is_rejected() -> None:
+    head, tail = _premature_close_payload()
+
+    provider = HermesGuidedProvider(_Runs(head + tail[:-1]))  # type: ignore[arg-type]
+    raw = asyncio.run(provider.invoke(request(), CancellationToken()))
+
+    assert GuidedResponse.from_provider(raw, request()) is None
