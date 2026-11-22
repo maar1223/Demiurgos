@@ -26,14 +26,16 @@ Assumptions (marked):
 ## Tasks
 
 - [x] T0 `fix(guided)`: recover a duplicated or prematurely closed JSON envelope (measured turns 5136 and 5223). Files: `guided_character_provider.py`, `tests/test_guided_output_repair.py`. Route: inline (already verified before this feature started).
-- [ ] T1 protocol + both stores: apply corrections from a delta on the fields path, keep the cursor, record them (S1, S2, S3, S8). Route: delegated (parallel writer A).
-- [ ] T2 API: `TurnDecision.corrected_fields` + `_guided_public_state` (S4). Route: delegated (parallel writer A).
-- [ ] T3 provider prompt: corrections use plan keys in `delta` (S2, S6). Route: delegated (parallel writer A).
-- [ ] T4 frontend: type + sidebar line + i18n (S5). Route: delegated (parallel writer B).
-- [ ] T5 verification: RED/GREEN evidence, focused + full BE suite, FE vitest/typecheck/build, seam check, differential on the prompt and the public state. Route: parent.
+- [x] T1 protocol + both stores: apply corrections from a delta on the fields path, keep the cursor, record them (S1, S2, S3, S8). Route: delegated (parallel writer A).
+- [x] T2 API: `TurnDecision.corrected_fields` + `_guided_public_state` (S4). Route: delegated (parallel writer A).
+- [x] T3 provider prompt: corrections use plan keys in `delta` (S2, S6). Route: delegated (parallel writer A).
+- [x] T4 frontend: type + sidebar line + i18n (S5). Route: delegated (parallel writer B).
+- [x] T5 verification: RED/GREEN evidence, focused + full BE suite, FE vitest/typecheck/build, seam check, differential on the prompt and the public state. Route: parent.
 
 ## Log
 
 - **L1 (Owner request, verbatim):** "si claro, me parece fundamental porque un usuario podria cambiar de idea en medio del desarrollo de la ficha y de campos que ya se definieron previamente".
 - **L2 (measured diagnosis, 2026-11-22):** two live failures in session `guided-e7fbe5d2…` (Hermes messages 5136 and 5223) were provider-output pathologies, not the edit request: a repeated envelope and a prematurely closed envelope. Both are fixed by T0 and verified against the stored text. The separate gap the Owner named is real: `GuidedSessionStore.commit` applies `apply_delta` only for `Outcome.DELTA`, and `continue_session` demotes any delta that does not settle the current field, so a correction to an already-settled field can only survive as an observation — and observations never override an existing value in `_candidate_known_fields`.
 - **L3 (design, 2026-11-22):** corrections ride the existing `delta` channel (no new envelope): the provider names plan keys, the server applies the entries that target already-settled fields as proposals with `guided:correction` provenance, leaves the cursor untouched, and reports `corrected_fields` in the turn decision. Mention semantics and the acceptance invariant are preserved.
+
+- **L4 (implementation + evidence, 2026-11-22):** T1-T3 delegated to one backend writer, T4 to a frontend writer (disjoint surfaces; the parent reviewed both diffs and reverted a cosmetic re-indent the frontend writer introduced in the guided block, leaving 11 added lines there). RED observed first on both sides (BE: 6 new behavior tests failed plus the API test raising `TypeError: unexpected keyword corrected_fields`; FE: 3 positive-render tests failed, the 3 negative ones pass by design). GREEN: BE focused 101 passed + `test_api_server.py -k corrected_fields` 1 passed; FE sidebar 95 passed, catalogue parity 5 passed, `npm run typecheck` clean. Seam check: full BE suite `5325 passed, 26 skipped` (6:12), full FE `1839 passed / 139 files`, `npm run build` produced `dist/assets/index-CaI5bj0.js`. End-to-end of the actual behavior: with `observations["fortalezas"]` holding the old value, `apply_delta({"fortalezas": …})` makes `render_character_body` print the corrected value and leaves `accepted_canon` empty. Commits: `72e8f18` (backend), `b6c59f1` (frontend). Note: a turn committed as a DELTA (the completed-plan proposal path) has no `TurnDecision`, so it does not emit `corrected_fields`; the correction still lands in the proposal itself.
