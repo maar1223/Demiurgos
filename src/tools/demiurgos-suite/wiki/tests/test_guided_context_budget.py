@@ -395,3 +395,40 @@ def test_guided_world_context_injects_the_entity_memory_and_keeps_the_subject(
     assert "Known about Hesia" in context
     assert "Hesia Viltri" in context
     assert "Hesia" in captured["query"]
+
+
+# --- The field brief carries the field-scoped method reference ---------------
+
+def _arquetipo_progress() -> dict:
+    return {
+        "nivel": "1º",
+        "index": 24,
+        "total": 36,
+        "key": "arquetipo",
+        "label": "Arquetipo",
+        "hint": "",
+        "examples": [],
+        "complete": False,
+    }
+
+
+def test_the_arquetipo_brief_carries_the_7x7_reference() -> None:
+    state = SessionState("s-arq", "Vibrantes", "conversation", 3, "author")
+    brief = api_server._guided_field_brief(state, _arquetipo_progress())
+
+    assert "Current field: Arquetipo (24 of 36)." in brief
+    assert "Innovación" in brief and "Alerta" in brief
+    assert "Anarquista" in brief and "Controlador" in brief
+    assert "Busca" in brief and "consigue" in brief
+
+
+def test_another_field_brief_does_not_carry_the_arquetipo_reference() -> None:
+    state = SessionState("s-metas", "Vibrantes", "conversation", 3, "author")
+    progress = {
+        "nivel": "1º", "index": 13, "total": 36, "key": "metas",
+        "label": "Metas", "hint": "Lo que persigue.",
+        "examples": [], "complete": False,
+    }
+    brief = api_server._guided_field_brief(state, progress)
+    assert "Metas" in brief
+    assert "Anarquista" not in brief

@@ -389,3 +389,38 @@ def test_settled_level_is_not_asked_again_as_rol_narrativo() -> None:
     assert field is not None and field.key == "deseo"
     assert progress["index"] == 3
     assert progress["covered"] == ["nombre", "rol_narrativo"]
+
+
+# --- Arquetipo 7x7 reference (Owner report, 2026-11-22) -----------------------
+#
+# The live session reached field 24/36 "Arquetipo" and the assistant answered
+# that the methodology only names the field and brings no rules. The Owner's
+# legacy skill (skills/crear_personaje.md, Apéndice B) does carry the 7x7
+# formula and the 49 canonical names; the questionnaire brief must carry it.
+
+_ARCHETYPE_AXES = (
+    "Innovación", "Pasión", "Poder", "Prestigio", "Confianza", "Mística", "Alerta",
+)
+
+
+def test_every_arquetipo_field_carries_the_7x7_reference() -> None:
+    for level in ("1º", "2º", "3º"):
+        field = field_for(level, "arquetipo")
+        assert field is not None, level
+        assert field.reference, f"{level} arquetipo has no reference"
+        for axis in _ARCHETYPE_AXES:
+            assert axis in field.reference, (level, axis)
+        # Opposite corners of the canonical table.
+        assert "Anarquista" in field.reference
+        assert "Controlador" in field.reference
+        assert "Busca" in field.reference and "consigue" in field.reference
+
+
+def test_the_arquetipo_reference_is_the_only_field_reference() -> None:
+    referenced = [
+        field.key
+        for level in ("1º", "2º", "3º")
+        for field in plan_for(level).fields()
+        if field.reference
+    ]
+    assert set(referenced) == {"arquetipo"}

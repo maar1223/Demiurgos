@@ -3863,8 +3863,14 @@ def _guided_field_brief(state: SessionState, progress: dict) -> str:
     A value already stored for the current field is only a mention: every asked
     field is asked at its own turn (Owner decision 2026-11-21), so the brief
     carries the fragment for the assistant to reflect instead of skipping it.
+
+    A field may also own a server-pinned method rule (``Field.reference``): it
+    is appended here, for THIS field only, because the bounded methodology
+    projection never carries field-specific rules (live session 2026-11-22: the
+    assistant could not see the archetype formula while asking it).
     """
     prior = ""
+    spec = None
     key = str(progress.get("key") or "")
     if key:
         from guided_character_body import field_for, incidental_field_value
@@ -3872,7 +3878,13 @@ def _guided_field_brief(state: SessionState, progress: dict) -> str:
         spec = field_for(str(progress.get("nivel") or "1º"), key)
         if spec is not None:
             prior = incidental_field_value(state.candidate, spec)[:400].strip()
-    return _field_brief(progress, prior=prior)
+    brief = _field_brief(progress, prior=prior)
+    if spec is not None and spec.reference:
+        brief = (
+            f"{brief}\nMethod reference for this field (server-owned: follow it "
+            f"and never invent names outside it):\n{spec.reference[:1200]}"
+        )
+    return brief
 
 
 async def _guided_continue(

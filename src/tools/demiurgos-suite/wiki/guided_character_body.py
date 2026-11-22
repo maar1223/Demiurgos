@@ -56,6 +56,10 @@ class Field:
     optional: bool = False
     hint: str = ""
     examples: tuple[str, ...] = ()
+    #: Server-owned method rule the provider must follow while asking THIS
+    #: field (never rendered in the UI card, only in the turn brief). Empty for
+    #: fields whose rule lives in the methodology contract.
+    reference: str = ""
     #: Whether the questionnaire asks this label. Renderer-only additions keep
     #: the sheet faithful to facts the provider already produced without
     #: widening the questionnaire beyond the level's specimen.
@@ -89,6 +93,28 @@ class FieldPlan:
 # ---------------------------------------------------------------------------
 # Specimens (structure + labels only, derived from the pinned carriers)
 # ---------------------------------------------------------------------------
+
+#: The 7x7 archetype rule, copied verbatim from the Owner's legacy character
+#: skill (``skills/crear_personaje.md``, Apéndice B). The v1.4 methodology names
+#: the field but carries no derivation rule, so the questionnaire brief is the
+#: only channel that reaches the provider while asking it (live session
+#: 2026-11-22: the assistant had to say it could not see any formula).
+_ARCHETYPE_REFERENCE = (
+    "Arquetipo 7x7: el nombre sale de cruzar DOS ejes de siete — ¿Qué busca? "
+    "(fila) × ¿Cómo lo consigue? (columna). Los siete ejes, en este orden: "
+    "Innovación, Pasión, Poder, Prestigio, Confianza, Mística, Alerta.\n"
+    "Tabla canónica (fila = qué busca; columnas en el mismo orden):\n"
+    "- Innovación: Anarquista · Estrella Rock · Inconforme · Pionero · Artesano · Provocador · Chispa\n"
+    "- Pasión: Catalizador · Dramático · Loco · Talentoso · Amado · Intriga · Orquestador\n"
+    "- Poder: Agente Cambio · Capitán · Agresor · Maestro · Guardián · Mente Maestra · Defensor\n"
+    "- Prestigio: Vanguardista · Conocedor · Vencedor · Imperial · Inversión Segura · Arquitecto · Erudito\n"
+    "- Confianza: Evolucionario · Auténtico · Serio · Diplomático · Viejo Soldado · Ancla · Buen Ciudadano\n"
+    "- Mística: Arma Secreta · Sutil · Fuerza Oculta · Soldado Real · Sabio · Candado · Arquero\n"
+    "- Alerta: Compositor · Coordinador · Experto · Director · Mediador · Detective · Controlador\n"
+    "Elegí el cruce que mejor describa al personaje y usá SOLO el nombre canónico "
+    "de la tabla; nunca inventes uno fuera de ella. Guardá el valor como "
+    "\"Nombre (Busca: <eje>, Lo consigue: <eje>)\"."
+)
 
 _LEVEL_1 = FieldPlan("1º", (
     Section("Identidad Base", (
@@ -146,7 +172,9 @@ _LEVEL_1 = FieldPlan("1º", (
     Section("Psique (sistema)", (
         Field("eneatipo", "Eneatipo", ("eneatipo", "enneatype", "eneagrama")),
         Field("subtipo", "Subtipo", ("subtipo", "subtype")),
-        Field("arquetipo", "Arquetipo", ("arquetipo", "archetype")),
+        Field("arquetipo", "Arquetipo", ("arquetipo", "archetype"),
+              hint="El patrón narrativo que la resume, derivado de cruzar qué busca con cómo lo consigue.",
+              reference=_ARCHETYPE_REFERENCE),
         Field("alineamiento_inicial", "Alineamiento inicial", ("alineamiento_inicial", "alineamiento inicial")),
         Field("alineamiento_revelado", "Alineamiento revelado", ("alineamiento_revelado", "alineamiento revelado"), optional=True),
         Field("alineamiento", "Alineamiento", ("alineamiento", "alignment"), prose=True,
@@ -198,7 +226,9 @@ _LEVEL_2 = FieldPlan("2º", (
         Field("adora", "Adora", ("adora", "loves")),
         Field("odia", "Odia", ("odia", "hates")),
         Field("teme", "Teme", ("teme", "temor", "miedo", "miedo_central", "fear")),
-        Field("arquetipo", "Arquetipo", ("arquetipo", "archetype")),
+        Field("arquetipo", "Arquetipo", ("arquetipo", "archetype"),
+              hint="El patrón narrativo que la resume, derivado de cruzar qué busca con cómo lo consigue.",
+              reference=_ARCHETYPE_REFERENCE),
         Field("rol_historia", "Rol en la historia (función)", ("rol_historia", "rol en la historia", "rol_en_la_historia", "rol", "funcion", "función", "role", "function")),
         Field("mini_arc", "Mini-arc", ("mini_arc", "mini-arc", "miniarc"), optional=True),
         Field("trasfondo", "Trasfondo", ("trasfondo", "background", "pasado")),
@@ -210,7 +240,9 @@ _LEVEL_3 = FieldPlan("3º", (
         Field("nombre", "Nombre", ("nombre", "name", "title")),
         Field("funcion_escena", "Función (rol en la escena)", ("funcion_escena", "función en la escena", "rol en la escena", "rol_escena", "funcion", "función", "function")),
         Field("rasgo_distintivo", "Rasgo distintivo", ("rasgo_distintivo", "rasgo distintivo", "rasgo", "distinctive_trait")),
-        Field("arquetipo", "Arquetipo", ("arquetipo", "archetype")),
+        Field("arquetipo", "Arquetipo", ("arquetipo", "archetype"),
+              hint="El patrón narrativo que la resume, derivado de cruzar qué busca con cómo lo consigue.",
+              reference=_ARCHETYPE_REFERENCE),
         Field("aparicion", "Aparición / vínculo", ("aparicion", "aparición", "aparicion_vinculo", "vinculo", "vínculo")),
     ), intro="Ficha de personaje:"),
 ))
