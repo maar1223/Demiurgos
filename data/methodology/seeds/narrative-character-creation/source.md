@@ -258,3 +258,50 @@ campos que el Autor rellena ni van en la ficha:
    usa.
 5. **La metodología extiende contenido y método, nunca el núcleo del
    servidor:** los campos de seguridad, permisos y ejecución son del servidor.
+
+## Reglas por campo
+
+### arquetipo
+Arquetipo 7x7: el nombre sale de cruzar DOS ejes de siete — ¿Qué busca? (fila) × ¿Cómo lo consigue? (columna). Los siete ejes, en este orden: Innovación, Pasión, Poder, Prestigio, Confianza, Mística, Alerta.
+Tabla canónica (fila = qué busca; columnas en el mismo orden):
+- Innovación: Anarquista · Estrella Rock · Inconforme · Pionero · Artesano · Provocador · Chispa
+- Pasión: Catalizador · Dramático · Loco · Talentoso · Amado · Intriga · Orquestador
+- Poder: Agente Cambio · Capitán · Agresor · Maestro · Guardián · Mente Maestra · Defensor
+- Prestigio: Vanguardista · Conocedor · Vencedor · Imperial · Inversión Segura · Arquitecto · Erudito
+- Confianza: Evolucionario · Auténtico · Serio · Diplomático · Viejo Soldado · Ancla · Buen Ciudadano
+- Mística: Arma Secreta · Sutil · Fuerza Oculta · Soldado Real · Sabio · Candado · Arquero
+- Alerta: Compositor · Coordinador · Experto · Director · Mediador · Detective · Controlador
+Elegí el cruce que mejor describa al personaje y usá SOLO el nombre canónico de la tabla; nunca inventes uno fuera de ella. Guardá el valor como "Nombre (Busca: <eje>, Lo consigue: <eje>)".
+
+### eneatipo
+Eneatipo (1-9): se deriva de la CONDUCTA, no de la autoimagen ni de lo que el personaje dice de sí mismo. Pasión de cada tipo (su motor inconsciente): 1 Perfeccionista–Ira; 2 Ayudador–Orgullo; 3 Triunfador–Vanidad; 4 Individualista–Envidia; 5 Observador–Avaricia; 6 Leal–Miedo; 7 Entusiasta–Gula; 8 Desafiante–Lujuria; 9 Pacificador–Pereza. El poder concreto de cada tipo lo fija el canon del mundo: usá el lore y nunca inventes uno.
+
+### subtipo
+Subtipo: cómo se expresa el Eneatipo, según tres instintos — Conservación (seguridad, entorno, recursos), Social (grupo, estatus, pertenencia), Sexual/Transmisor (vínculo íntimo, intensidad). Cada tipo lo vive distinto: 1 mejora su entorno · critica sistemas · perfecciona vínculos; 2 ser especial · reconocimiento · encanto; 3 seguridad material · prestigio · ser deseado; 4 autocomparación · validación grupal · autoafirmación; 5 aislamiento · grupos intelectuales · selectividad extrema; 6 bienestar personal · pertenencia · cercanía; 7 comodidad · causas sociales · seducción; 8 territorialidad · justicia propia · dominio; 9 indulgencia · sacrificio grupal · fusión con otro. Elegí el que explique la conducta ya descrita y decí en una frase qué gana el personaje con él.
+
+### alineamiento_inicial
+Alineamiento: 25 nombres canónicos = Legal/Social/Neutral/Rebelde/Caótico × Benigno/Moral/Neutral/Mezquino/Maligno. No se decide por lo que el personaje cree de sí mismo: se deriva de la conducta. Inicial = cómo se lo lee al empezar; revelado = cómo es en el fondo cuando lo presionan. Usá solo esos nombres; nunca inventes una combinación fuera de la lista.
+
+### alineamiento_revelado
+Alineamiento: 25 nombres canónicos = Legal/Social/Neutral/Rebelde/Caótico × Benigno/Moral/Neutral/Mezquino/Maligno. No se decide por lo que el personaje cree de sí mismo: se deriva de la conducta. Inicial = cómo se lo lee al empezar; revelado = cómo es en el fondo cuando lo presionan. Usá solo esos nombres; nunca inventes una combinación fuera de la lista.
+
+### teme
+Miedos arquetípicos (12), en tres grupos: existenciales — Extinción/Muerte, Soledad/Abandono, Pérdida de identidad, Destino; sociales — Juicio/Vergüenza, Traición, Insignificancia, Rechazo; tecnológicos/místicos — Desconexión, Control/Esclavitud, Corrupción, Abismo. Elegí el que mejor explique su conducta y bajalo a una frase concreta y personal; el canon del mundo decide cómo se manifiesta.
+
+### fortalezas
+Fortalezas y debilidades son OPERATIVAS (capacidad), no morales: las morales son Virtudes y Defectos. Se derivan del Eneatipo + Arquetipo: cada fortaleza es una capacidad que ambos explican; cada debilidad suele ser la cara opuesta de una fortaleza ya fijada (el mismo rasgo cuando cuesta). Sin adjetivos sueltos: cada una debe servir o costar algo concreto en la historia.
+
+### debilidades
+Fortalezas y debilidades son OPERATIVAS (capacidad), no morales: las morales son Virtudes y Defectos. Se derivan del Eneatipo + Arquetipo: cada fortaleza es una capacidad que ambos explican; cada debilidad suele ser la cara opuesta de una fortaleza ya fijada (el mismo rasgo cuando cuesta). Sin adjetivos sueltos: cada una debe servir o costar algo concreto en la historia.
+
+### conflicto_interno
+Este campo pide el conflicto INTERNO: el que parte al personaje por dentro. Tipos internos canónicos: Individuo vs Sí Mismo, vs Destino, vs Prejuicios propios, Viaje de Autodescubrimiento, Vencer el Pasado. Decilo como una tensión concreta de su conducta, no como un tema abstracto.
+
+### conflicto_externo
+Este campo pide el conflicto EXTERNO: la fuerza del mundo que se le opone. Tipos externos canónicos: vs Individuo, vs Sociedad, vs Naturaleza, vs Religión/Ideología, vs Tecnología, Bien vs Mal, Rechazo por la Diferencia, Salvar algo Preciado. Nombrá la fuerza y qué le exige.
+
+### arco
+Arco: evolución derivada del Eneatipo + Alineamiento + Miedo. No es una lista de sucesos: proponé el cambio de estado (de dónde a dónde) que nace de la tensión entre lo que teme y lo que su tipo evita. Los actos son consecuencias de ese cambio, no escenas sueltas.
+
+### mini_arc
+Arco: evolución derivada del Eneatipo + Alineamiento + Miedo. No es una lista de sucesos: proponé el cambio de estado (de dónde a dónde) que nace de la tensión entre lo que teme y lo que su tipo evita. Los actos son consecuencias de ese cambio, no escenas sueltas.

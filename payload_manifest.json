@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated_by": "scripts/derive_payload_manifest.py",
-  "source_commit": "1b296a7",
+  "source_commit": "fa1deab",
   "entrypoints": [
     "src/tools/demiurgos-suite/wiki/api_server.py",
     "src/tools/demiurgos-suite/wiki/idea_capture_ui.py",
@@ -85,6 +85,7 @@
     "src/tools/demiurgos-suite/wiki/docx_export.py",
     "src/tools/demiurgos-suite/wiki/emergency_key.py",
     "src/tools/demiurgos-suite/wiki/error_codes.py",
+    "src/tools/demiurgos-suite/wiki/field_rules.py",
     "src/tools/demiurgos-suite/wiki/folder_dialog.py",
     "src/tools/demiurgos-suite/wiki/graph_indexer.py",
     "src/tools/demiurgos-suite/wiki/graph_mcp_server.py",
@@ -94,7 +95,6 @@
     "src/tools/demiurgos-suite/wiki/guided_character_persistence.py",
     "src/tools/demiurgos-suite/wiki/guided_character_protocol.py",
     "src/tools/demiurgos-suite/wiki/guided_character_provider.py",
-    "src/tools/demiurgos-suite/wiki/guided_field_references.py",
     "src/tools/demiurgos-suite/wiki/guided_flow.py",
     "src/tools/demiurgos-suite/wiki/guided_session_store.py",
     "src/tools/demiurgos-suite/wiki/hermes_co_creation_provider.py",
@@ -336,7 +336,7 @@
     "idea_capture": [
       {
         "file": "src/tools/demiurgos-suite/wiki/api_server.py",
-        "line": 1642
+        "line": 1643
       },
       {
         "file": "src/tools/demiurgos-suite/wiki/idea_capture_ui.py",

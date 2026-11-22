@@ -25,17 +25,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-try:  # imported as ``wiki.guided_character_body`` (package) …
-    from .guided_field_references import (
-        ALINEAMIENTO, ARCO, ARCHETYPE_7X7, ENEATIPO, EXTERNO,
-        FORTALEZAS_DEBILIDADES, INTERNO, MIEDO, SUBTIPO,
-    )
-except ImportError:  # … or as a top-level module (the suite puts the wiki dir on sys.path)
-    from guided_field_references import (
-        ALINEAMIENTO, ARCO, ARCHETYPE_7X7, ENEATIPO, EXTERNO,
-        FORTALEZAS_DEBILIDADES, INTERNO, MIEDO, SUBTIPO,
-    )
-
 PENDING_MARKER = "_(pendiente)_"
 """Rendered only when a caller explicitly asks for a gap (kept for compatibility)."""
 
@@ -67,10 +56,6 @@ class Field:
     optional: bool = False
     hint: str = ""
     examples: tuple[str, ...] = ()
-    #: Server-owned method rule the provider must follow while asking THIS
-    #: field (never rendered in the UI card, only in the turn brief). Empty for
-    #: fields whose rule lives in the methodology contract.
-    reference: str = ""
     #: Whether the questionnaire asks this label. Renderer-only additions keep
     #: the sheet faithful to facts the provider already produced without
     #: widening the questionnaire beyond the level's specimen.
@@ -152,27 +137,19 @@ _LEVEL_1 = FieldPlan("1º", (
         Field("odia", "Odia", ("odia", "hates")),
         Field("teme", "Teme", ("teme", "temor", "miedo", "miedo_central", "miedo central", "miedo verdadero", "miedo_verdadero", "fear"),
               hint="El miedo que lo haría actuar en contra de sí mismo.",
-              examples=("Ser una carga, quedar convertido en el que hay que levantar",),
-              reference=MIEDO),
-        Field("fortalezas", "Fortalezas", ("fortalezas", "strengths"),
-              reference=FORTALEZAS_DEBILIDADES),
-        Field("debilidades", "Debilidades", ("debilidades", "debilidad", "weaknesses"),
-              reference=FORTALEZAS_DEBILIDADES),
+              examples=("Ser una carga, quedar convertido en el que hay que levantar",)),
+        Field("fortalezas", "Fortalezas", ("fortalezas", "strengths")),
+        Field("debilidades", "Debilidades", ("debilidades", "debilidad", "weaknesses")),
         Field("caracter", "Carácter", ("caracter", "carácter", "personality"), prose=True,
               hint="Un párrafo que sintetice cómo se comporta cuando lo presionan.", ask=False),
     ), bullet=True),
     Section("Psique (sistema)", (
-        Field("eneatipo", "Eneatipo", ("eneatipo", "enneatype", "eneagrama"),
-              reference=ENEATIPO),
-        Field("subtipo", "Subtipo", ("subtipo", "subtype"),
-              reference=SUBTIPO),
+        Field("eneatipo", "Eneatipo", ("eneatipo", "enneatype", "eneagrama")),
+        Field("subtipo", "Subtipo", ("subtipo", "subtype")),
         Field("arquetipo", "Arquetipo", ("arquetipo", "archetype"),
-              hint="El patrón narrativo que resume al personaje, derivado de cruzar qué busca con cómo lo consigue.",
-              reference=ARCHETYPE_7X7),
-        Field("alineamiento_inicial", "Alineamiento inicial", ("alineamiento_inicial", "alineamiento inicial"),
-              reference=ALINEAMIENTO),
-        Field("alineamiento_revelado", "Alineamiento revelado", ("alineamiento_revelado", "alineamiento revelado"), optional=True,
-              reference=ALINEAMIENTO),
+              hint="El patrón narrativo que resume al personaje, derivado de cruzar qué busca con cómo lo consigue."),
+        Field("alineamiento_inicial", "Alineamiento inicial", ("alineamiento_inicial", "alineamiento inicial")),
+        Field("alineamiento_revelado", "Alineamiento revelado", ("alineamiento_revelado", "alineamiento revelado"), optional=True),
         Field("alineamiento", "Alineamiento", ("alineamiento", "alignment"), prose=True,
               hint="Cómo lee el mundo en términos morales; si solo hay uno, describilo acá.", ask=False),
     ), bullet=True),
@@ -182,10 +159,8 @@ _LEVEL_1 = FieldPlan("1º", (
               examples=("Salir del sistema con la posición intacta", "Que no lo vuelvan a levantar")),
         Field("conflicto", "Conflicto", ("conflicto", "conflict", "conflicto_central"), prose=True,
               hint="La tensión que lo parte; podés contarla como una escena.", ask=False),
-        Field("conflicto_interno", "Conflicto interno", ("conflicto_interno", "conflicto interno", "tension a resolver", "tensión a resolver", "tension_a_resolver"),
-              reference=INTERNO),
-        Field("conflicto_externo", "Conflicto externo", ("conflicto_externo", "conflicto externo"),
-              reference=EXTERNO),
+        Field("conflicto_interno", "Conflicto interno", ("conflicto_interno", "conflicto interno", "tension a resolver", "tensión a resolver", "tension_a_resolver")),
+        Field("conflicto_externo", "Conflicto externo", ("conflicto_externo", "conflicto externo")),
         Field("detonante", "Detonante", ("detonante", "trigger", "inciting_incident"), prose=True,
               hint="El hecho concreto que lo pone en movimiento.", ask=False),
         Field("rol_historia", "Rol en la historia", ("rol_historia", "rol en la historia", "rol_en_la_historia", "rol", "funcion", "función", "role", "function")),
@@ -195,8 +170,7 @@ _LEVEL_1 = FieldPlan("1º", (
               hint="La historia que explica cómo llegó a ser quien es; dos o tres momentos, no una biografía."),
     ),),
     Section("Arco de Personaje", (
-        Field("arco", "Arco", ("arco", "arc", "arco_personaje", "arco de personaje", "arco propuesto", "arco_propuesto"),
-              reference=ARCO),
+        Field("arco", "Arco", ("arco", "arc", "arco_personaje", "arco de personaje", "arco propuesto", "arco_propuesto")),
         Field("acto_i", "Acto I", ("acto_i", "acto i", "acto_1", "acto 1")),
         Field("acto_ii1", "Acto II1", ("acto_ii1", "acto ii1", "acto_2_1")),
         Field("acto_ii2", "Acto II2", ("acto_ii2", "acto ii2", "acto_2_2")),
@@ -224,14 +198,11 @@ _LEVEL_2 = FieldPlan("2º", (
         Field("caracter", "Carácter", ("caracter", "carácter", "personality"), ask=False),
         Field("adora", "Adora", ("adora", "loves")),
         Field("odia", "Odia", ("odia", "hates")),
-        Field("teme", "Teme", ("teme", "temor", "miedo", "miedo_central", "fear"),
-              reference=MIEDO),
+        Field("teme", "Teme", ("teme", "temor", "miedo", "miedo_central", "fear")),
         Field("arquetipo", "Arquetipo", ("arquetipo", "archetype"),
-              hint="El patrón narrativo que resume al personaje, derivado de cruzar qué busca con cómo lo consigue.",
-              reference=ARCHETYPE_7X7),
+              hint="El patrón narrativo que resume al personaje, derivado de cruzar qué busca con cómo lo consigue."),
         Field("rol_historia", "Rol en la historia (función)", ("rol_historia", "rol en la historia", "rol_en_la_historia", "rol", "funcion", "función", "role", "function")),
-        Field("mini_arc", "Mini-arc", ("mini_arc", "mini-arc", "miniarc"), optional=True,
-              reference=ARCO),
+        Field("mini_arc", "Mini-arc", ("mini_arc", "mini-arc", "miniarc"), optional=True),
         Field("trasfondo", "Trasfondo", ("trasfondo", "background", "pasado")),
     ), intro="Ficha de personaje:"),
 ))
@@ -242,8 +213,7 @@ _LEVEL_3 = FieldPlan("3º", (
         Field("funcion_escena", "Función (rol en la escena)", ("funcion_escena", "función en la escena", "rol en la escena", "rol_escena", "funcion", "función", "function")),
         Field("rasgo_distintivo", "Rasgo distintivo", ("rasgo_distintivo", "rasgo distintivo", "rasgo", "distinctive_trait")),
         Field("arquetipo", "Arquetipo", ("arquetipo", "archetype"),
-              hint="El patrón narrativo que resume al personaje, derivado de cruzar qué busca con cómo lo consigue.",
-              reference=ARCHETYPE_7X7),
+              hint="El patrón narrativo que resume al personaje, derivado de cruzar qué busca con cómo lo consigue."),
         Field("aparicion", "Aparición / vínculo", ("aparicion", "aparición", "aparicion_vinculo", "vinculo", "vínculo")),
     ), intro="Ficha de personaje:"),
 ))

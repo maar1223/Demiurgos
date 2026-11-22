@@ -153,6 +153,7 @@ from guided_flow import (
 )
 from guided_character_persistence import ReindexCoordinator
 from guided_character_provider import HermesGuidedProvider, guided_capabilities
+from field_rules import field_rule_from_source
 # Idea-materialization seam (AD2): a strict envelope + bounded prompt over the
 # same runs-adapter seam as the guided provider. The provider performs no
 # writes; MaterializationResponse.from_provider owns fail-closed validation.
@@ -3892,20 +3893,67 @@ def _field_brief(progress: dict, prior: str = "") -> str:
     return "\n".join(lines)
 
 
+def _method_field_rule(state: SessionState, key: str) -> str | None:
+    """The rule this session's METHOD owns for one field (S2/S3).
+
+    The methodology source carries its own ``## Reglas por campo`` section; the
+    app never stores the text. The pinned method's published source wins. When
+    that source has no rule (a pin from before the convention) and the pinned
+    skill is the shipped foundational one (or there is no pin), the rule is read
+    from the shipped seed as DATA. A custom method never receives the default
+    rules: an absent section means the method opts out.
+
+    Never raises: an unreadable/unpublished source resolves to ``None``.
+    """
+    snapshot = getattr(state, "methodology_snapshot", None)
+    if snapshot is not None and getattr(snapshot, "skill_version", None):
+        try:
+            pin = _session_method_pin(
+                state.world,
+                getattr(snapshot, "flow_type", None) or DEFAULT_FLOW_TYPE,
+                state,
+            )
+            if pin is not None:
+                published = _methodology_library().get_published(*pin)
+                if published is not None:
+                    rule = field_rule_from_source(published.source or "", key)
+                    if rule is not None:
+                        return rule
+        except Exception:  # noqa: BLE001 — a rule is optional, never a 500
+            logger.warning(
+                "field rule resolution failed for world %r", state.world,
+                exc_info=True,
+            )
+    skill_id = getattr(snapshot, "skill_id", None) if snapshot is not None else None
+    if snapshot is None or skill_id in (
+        None, "guided-character-v1", "narrative-character-creation",
+    ):
+        try:
+            seed = carrier_root_for(
+                "narrative-character-creation", project_root=_CODE_ROOT,
+            ) / "source.md"
+            return field_rule_from_source(
+                seed.read_text(encoding="utf-8"), key,
+            )
+        except Exception:  # noqa: BLE001 — the brief degrades, never fails
+            logger.warning("shipped field rule seed unreadable", exc_info=True)
+    return None
+
+
 def _guided_field_brief(state: SessionState, progress: dict) -> str:
-    """The field brief plus the earlier mention, if the author left one.
+    """The field brief plus the earlier mention and the method's own rule.
 
     A value already stored for the current field is only a mention: every asked
     field is asked at its own turn (Owner decision 2026-11-21), so the brief
     carries the fragment for the assistant to reflect instead of skipping it.
 
-    A field may also own a server-pinned method rule (``Field.reference``): it
-    is appended here, for THIS field only, because the bounded methodology
-    projection never carries field-specific rules (live session 2026-11-22: the
-    assistant could not see the archetype formula while asking it).
+    The method rule (``## Reglas por campo`` in the method source) is appended
+    here, for THIS field only, because the bounded methodology projection never
+    carries field-specific rules (live session 2026-11-22: the assistant could
+    not see the archetype formula while asking it). The app only reads it; a
+    custom method that ships no section simply gets no rule.
     """
     prior = ""
-    spec = None
     key = str(progress.get("key") or "")
     if key:
         from guided_character_body import field_for, incidental_field_value
@@ -3914,10 +3962,11 @@ def _guided_field_brief(state: SessionState, progress: dict) -> str:
         if spec is not None:
             prior = incidental_field_value(state.candidate, spec)[:400].strip()
     brief = _field_brief(progress, prior=prior)
-    if spec is not None and spec.reference:
+    rule = _method_field_rule(state, key) if key else None
+    if rule:
         brief = (
             f"{brief}\nMethod reference for this field (server-owned: follow it "
-            f"and never invent names outside it):\n{spec.reference[:1200]}"
+            f"and never invent names outside it):\n{rule[:1200]}"
         )
     return brief
 

@@ -3817,7 +3817,7 @@ class TestSeedFirstBoot:
             "narrative-entity-creation", "narrative-system-creation",
         ]
         item = items[0]
-        assert item["version"] == "1.4"
+        assert item["version"] == "1.5"
         assert item["clasificacion"] == "Oficiales"
         assert item["trust_attributes"] == ["fundacional"]
         entry = load_seed_catalog(SEED_ROOT)[0]
@@ -3865,7 +3865,7 @@ class TestSeedFirstBoot:
             item for item in response.json()["items"]
             if item["skill_id"] == "narrative-character-creation"
         )
-        assert character["version"] == "1.4"
+        assert character["version"] == "1.5"
         # The shipped bytes replaced the stale source.
         assert (old / "source.md").read_bytes() == (
             SEED_ROOT / "narrative-character-creation" / "source.md"
@@ -3916,7 +3916,7 @@ class TestSeedFirstBoot:
         assert len(versions) == 1
         reloaded = MethodologyLibrary(tmp_path / "data" / "methodology" / "library.json")
         assert [v["version"] for v in
-                reloaded.published_versions_for("narrative-character-creation")] == ["1.4"]
+                reloaded.published_versions_for("narrative-character-creation")] == ["1.5"]
         # Leave the module global clean for later tests.
         api_server._METHODOLOGY_LIBRARY = None
 

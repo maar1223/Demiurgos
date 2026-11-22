@@ -391,53 +391,14 @@ def test_settled_level_is_not_asked_again_as_rol_narrativo() -> None:
     assert progress["covered"] == ["nombre", "rol_narrativo"]
 
 
-# --- Arquetipo 7x7 reference (Owner report, 2026-11-22) -----------------------
+# --- The plan no longer owns method content (S2/S5) ---------------------------
 #
-# The live session reached field 24/36 "Arquetipo" and the assistant answered
-# that the methodology only names the field and brings no rules. The Owner's
-# legacy skill (skills/crear_personaje.md, Apéndice B) does carry the 7x7
-# formula and the 49 canonical names; the questionnaire brief must carry it.
-
-_ARCHETYPE_AXES = (
-    "Innovación", "Pasión", "Poder", "Prestigio", "Confianza", "Mística", "Alerta",
-)
+# The per-field rules moved to the methodology source and are resolved by
+# ``api_server._method_field_rule``. The plan keeps structure, labels and probes
+# only: no field carries rule text anymore.
 
 
-def test_every_arquetipo_field_carries_the_7x7_reference() -> None:
-    for level in ("1º", "2º", "3º"):
-        field = field_for(level, "arquetipo")
-        assert field is not None, level
-        assert field.reference, f"{level} arquetipo has no reference"
-        for axis in _ARCHETYPE_AXES:
-            assert axis in field.reference, (level, axis)
-        # Opposite corners of the canonical table.
-        assert "Anarquista" in field.reference
-        assert "Controlador" in field.reference
-        assert "Busca" in field.reference and "consigue" in field.reference
-
-
-_REFERENCED_FIELDS = {
-    "1º": {
-        "teme", "fortalezas", "debilidades", "eneatipo", "subtipo", "arquetipo",
-        "alineamiento_inicial", "alineamiento_revelado", "conflicto_interno",
-        "conflicto_externo", "arco",
-    },
-    "2º": {"teme", "arquetipo", "mini_arc"},
-    "3º": {"arquetipo"},
-}
-
-
-def test_only_the_fields_with_a_method_rule_carry_a_reference() -> None:
-    for level, expected in _REFERENCED_FIELDS.items():
-        referenced = {field.key for field in plan_for(level).fields() if field.reference}
-        assert referenced == expected, level
-
-
-def test_every_reference_is_bounded_and_leaks_no_internal_path() -> None:
+def test_field_plan_carries_no_method_reference_content() -> None:
     for level in ("1º", "2º", "3º"):
         for field in plan_for(level).fields():
-            if not field.reference:
-                continue
-            assert len(field.reference) <= 1200, (level, field.key)
-            for needle in ("mundos/", "skills/", "/home", "C:\\"):
-                assert needle not in field.reference, (level, field.key, needle)
+            assert not hasattr(field, "reference"), (level, field.key)

@@ -434,6 +434,59 @@ def test_another_field_brief_does_not_carry_the_arquetipo_reference() -> None:
     assert "Anarquista" not in brief
 
 
+def test_a_pinned_method_source_supplies_the_rule(monkeypatch) -> None:
+    """S2: a pinned custom method's own section is the source of the rule."""
+    from types import SimpleNamespace
+
+    source = (
+        "## Reglas por campo\n\n"
+        "### arquetipo\n"
+        "REGLA DEL MÉTODO PINNEADO\n"
+    )
+
+    class _Library:
+        def get_published(self, skill_id: str, version: str) -> object:
+            return SimpleNamespace(source=source)
+
+    monkeypatch.setattr(api_server, "_methodology_library", lambda: _Library())
+    state = SessionState("s-pinned", "Vibrantes", "conversation", 3, "author")
+    state.methodology_snapshot = MethodologySnapshot(
+        skill_id="custom-character-method",
+        skill_version="1.0",
+        compiled_contract_digest="d" * 64,
+        flow_type="guided-character",
+    )
+
+    brief = api_server._guided_field_brief(state, _arquetipo_progress())
+    assert "REGLA DEL MÉTODO PINNEADO" in brief
+    assert "Anarquista" not in brief
+
+
+def test_a_foreign_skill_pin_never_receives_the_default_rule(monkeypatch) -> None:
+    """S3: no section + a custom skill_id means no rule, never the seed default."""
+    from types import SimpleNamespace
+
+    source = "## Metodología\n\nSin reglas por campo.\n"
+
+    class _Library:
+        def get_published(self, skill_id: str, version: str) -> object:
+            return SimpleNamespace(source=source)
+
+    monkeypatch.setattr(api_server, "_methodology_library", lambda: _Library())
+    state = SessionState("s-foreign", "Vibrantes", "conversation", 3, "author")
+    state.methodology_snapshot = MethodologySnapshot(
+        skill_id="custom-character-method",
+        skill_version="1.0",
+        compiled_contract_digest="d" * 64,
+        flow_type="guided-character",
+    )
+
+    brief = api_server._guided_field_brief(state, _arquetipo_progress())
+    assert "Current field: Arquetipo" in brief
+    assert "Anarquista" not in brief
+    assert "Innovación" not in brief
+
+
 def _progress(key: str, label: str, index: int) -> dict:
     return {
         "nivel": "1º", "index": index, "total": 36, "key": key, "label": label,
