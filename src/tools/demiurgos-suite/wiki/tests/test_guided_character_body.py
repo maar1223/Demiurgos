@@ -416,11 +416,28 @@ def test_every_arquetipo_field_carries_the_7x7_reference() -> None:
         assert "Busca" in field.reference and "consigue" in field.reference
 
 
-def test_the_arquetipo_reference_is_the_only_field_reference() -> None:
-    referenced = [
-        field.key
-        for level in ("1º", "2º", "3º")
-        for field in plan_for(level).fields()
-        if field.reference
-    ]
-    assert set(referenced) == {"arquetipo"}
+_REFERENCED_FIELDS = {
+    "1º": {
+        "teme", "fortalezas", "debilidades", "eneatipo", "subtipo", "arquetipo",
+        "alineamiento_inicial", "alineamiento_revelado", "conflicto_interno",
+        "conflicto_externo", "arco",
+    },
+    "2º": {"teme", "arquetipo", "mini_arc"},
+    "3º": {"arquetipo"},
+}
+
+
+def test_only_the_fields_with_a_method_rule_carry_a_reference() -> None:
+    for level, expected in _REFERENCED_FIELDS.items():
+        referenced = {field.key for field in plan_for(level).fields() if field.reference}
+        assert referenced == expected, level
+
+
+def test_every_reference_is_bounded_and_leaks_no_internal_path() -> None:
+    for level in ("1º", "2º", "3º"):
+        for field in plan_for(level).fields():
+            if not field.reference:
+                continue
+            assert len(field.reference) <= 1200, (level, field.key)
+            for needle in ("mundos/", "skills/", "/home", "C:\\"):
+                assert needle not in field.reference, (level, field.key, needle)

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated_by": "scripts/derive_payload_manifest.py",
-  "source_commit": "62b423b",
+  "source_commit": "1b296a7",
   "entrypoints": [
     "src/tools/demiurgos-suite/wiki/api_server.py",
     "src/tools/demiurgos-suite/wiki/idea_capture_ui.py",
@@ -94,6 +94,7 @@
     "src/tools/demiurgos-suite/wiki/guided_character_persistence.py",
     "src/tools/demiurgos-suite/wiki/guided_character_protocol.py",
     "src/tools/demiurgos-suite/wiki/guided_character_provider.py",
+    "src/tools/demiurgos-suite/wiki/guided_field_references.py",
     "src/tools/demiurgos-suite/wiki/guided_flow.py",
     "src/tools/demiurgos-suite/wiki/guided_session_store.py",
     "src/tools/demiurgos-suite/wiki/hermes_co_creation_provider.py",

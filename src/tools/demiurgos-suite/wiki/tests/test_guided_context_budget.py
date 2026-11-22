@@ -432,3 +432,43 @@ def test_another_field_brief_does_not_carry_the_arquetipo_reference() -> None:
     brief = api_server._guided_field_brief(state, progress)
     assert "Metas" in brief
     assert "Anarquista" not in brief
+
+
+def _progress(key: str, label: str, index: int) -> dict:
+    return {
+        "nivel": "1º", "index": index, "total": 36, "key": key, "label": label,
+        "hint": "", "examples": [], "complete": False,
+    }
+
+
+def test_each_field_with_a_method_rule_carries_its_own_rule_only() -> None:
+    state = SessionState("s-rules", "Vibrantes", "conversation", 3, "author")
+
+    eneatipo = api_server._guided_field_brief(state, _progress("eneatipo", "Eneatipo", 22))
+    assert "Observador–Avaricia" in eneatipo
+    assert "Anarquista" not in eneatipo
+
+    conflicto = api_server._guided_field_brief(
+        state, _progress("conflicto_interno", "Conflicto interno", 28),
+    )
+    assert "INTERNO" in conflicto and "Sí Mismo" in conflicto
+    assert "Observador–Avaricia" not in conflicto
+
+    alineamiento = api_server._guided_field_brief(
+        state, _progress("alineamiento_inicial", "Alineamiento inicial", 25),
+    )
+    assert "Benigno" in alineamiento and "Caótico" in alineamiento
+
+    metas = api_server._guided_field_brief(state, _progress("metas", "Metas", 13))
+    assert "Anarquista" not in metas and "Benigno" not in metas
+
+
+def test_the_composed_brief_with_a_rule_stays_inside_the_context_budget() -> None:
+    from guided_character_body import field_for
+
+    state = SessionState("s-fit", "Vibrantes", "conversation", 3, "author")
+    for key in ("arquetipo", "subtipo", "eneatipo", "teme", "alineamiento_inicial"):
+        spec = field_for("1º", key)
+        assert spec is not None
+        brief = api_server._guided_field_brief(state, _progress(key, spec.label, 24))
+        assert len(brief) <= api_server.GUIDED_CONTEXT_BUDGET
