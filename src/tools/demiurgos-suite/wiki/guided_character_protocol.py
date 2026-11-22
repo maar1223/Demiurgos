@@ -462,6 +462,11 @@ class SessionState:
     # S2: the decision the last committed question turn made. ``None`` for
     # legacy rows; the public state then falls back to deriving the cursor.
     turn_decision: TurnDecision | None = None
+    # S6 (guided-session-fork): durable lineage. ``fork_root_id`` is the root
+    # session id ("" for a non-forked session) and ``fork_number`` is 0 for the
+    # root, then MAX(fork_number)+1 within the root for each fork.
+    fork_root_id: str = ""
+    fork_number: int = 0
 
 
 def session_flow_profile(state: SessionState) -> GuidedFlowProfile | None:
@@ -578,6 +583,64 @@ class GuidedSessionStore:
             next_state.skipped_fields.append(field_key)
         self._sessions[session_id] = next_state
         return deepcopy(next_state)
+
+    def fork(
+        self,
+        source_id: str,
+        authorization_binding: str,
+        new_id: str,
+        *,
+        methodology_snapshot: "MethodologySnapshot | None" = None,
+        pending_question: str | None = None,
+        decision: "TurnDecision | None" = None,
+    ) -> SessionState | None:
+        """Create a NEW session that copies the source draft (S4/S6).
+
+        The fork starts a fresh transcript at revision 0 with the pending
+        question/decision the route computed for the source's current field.
+        The source is never mutated. Lineage is ``source.fork_root_id or
+        source.session_id`` and the number is ``MAX(fork_number)+1`` within that
+        root, so a fork of a fork keeps the original root.
+        """
+        source = self._sessions.get(source_id)
+        if not source or source.authorization_binding != authorization_binding:
+            return None
+        root = source.fork_root_id or source.session_id
+        number = 1 + max(
+            (
+                state.fork_number
+                for state in self._sessions.values()
+                if state.fork_root_id == root
+            ),
+            default=0,
+        )
+        state = SessionState(
+            session_id=new_id,
+            world=source.world,
+            phase="conversation",
+            revision=0,
+            authorization_binding=source.authorization_binding,
+            messages=[],
+            pending_question=pending_question,
+            candidate=deepcopy(source.candidate),
+            reference_context=source.reference_context,
+            reference_name=source.reference_name,
+            relation_goal=source.relation_goal,
+            confirmation_input="",
+            mode=source.mode,
+            depth=source.depth,
+            path=source.path,
+            skipped_fields=list(source.skipped_fields),
+            settled_fields=list(source.settled_fields),
+            methodology_snapshot=(
+                methodology_snapshot or source.methodology_snapshot
+            ),
+            turn_decision=decision,
+            fork_root_id=root,
+            fork_number=number,
+        )
+        self._sessions[new_id] = state
+        return deepcopy(state)
 
     def recover(self, session_id: str, authorization_binding: str) -> SessionState | None:
         state = self._sessions.get(session_id)

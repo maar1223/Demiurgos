@@ -843,3 +843,161 @@ def test_turn_decision_without_corrections_keeps_the_legacy_shape() -> None:
     parsed = TurnDecision.from_mapping(corrected.as_dict())
     assert parsed is not None
     assert parsed.corrected_fields == ({"key": "fortalezas", "label": "Fortalezas"},)
+
+
+# ---------------------------------------------------------------------------
+# Guided session fork (S4/S6): a fresh conversation that copies the draft
+# ---------------------------------------------------------------------------
+
+
+def _fork_fields_source(store: GuidedSessionStore) -> object:
+    """A fields-path source with settled/skipped fields and copied metadata."""
+    store.create(
+        "source-1", "nec", "author-1",
+        reference_context="Hesia vive en el puerto.", reference_name="Hesia",
+        relation_goal="hermana", mode="fast", depth="fundamental", path="fields",
+    )
+    for key in ("nombre", "apodo"):
+        state = store.recover("source-1", "author-1")
+        assert state is not None
+        store.commit(
+            GuidedRequest(
+                PROTOCOL_VERSION, "seed", "source-1", "nec", state.revision,
+                "author-1", "valor", guided_path="fields", field_key=key,
+            ),
+            GuidedResponse(
+                PROTOCOL_VERSION, "seed", "source-1", state.revision, Outcome.DELTA,
+                delta={key: f"{key}-value"}, provenance=("test",),
+            ),
+            settle=key,
+        )
+    store.skip_field("source-1", "author-1", "edad")
+    source = store.recover("source-1", "author-1")
+    assert source is not None
+    return source
+
+
+def _fork_cursor(source):
+    from guided_character_body import current_field
+    from guided_character_protocol import TurnDecision, field_question_text
+
+    field, progress = current_field(
+        source.candidate, source.skipped_fields, source.settled_fields,
+    )
+    assert field is not None
+    question = field_question_text(progress)
+    decision = TurnDecision(
+        kind="field", question=question, field_key=field.key,
+        field_label=field.label, field_progress=dict(progress),
+        source="server", revision=0,
+    )
+    return field, progress, question, decision
+
+
+def test_fork_copies_the_draft_and_starts_a_fresh_transcript() -> None:
+    """S4: the fork copies the draft, starts at revision 0, and leaves the source."""
+    from guided_character_protocol import MethodologySnapshot
+
+    store = GuidedSessionStore()
+    source = _fork_fields_source(store)
+    field, progress, question, decision = _fork_cursor(source)
+    snapshot = MethodologySnapshot(
+        skill_id="narrative-character-creation",
+        skill_version="1.0",
+        compiled_contract_digest="digest-1.0",
+        flow_type="guided-character",
+    )
+
+    forked = store.fork(
+        "source-1", "author-1", "fork-1",
+        methodology_snapshot=snapshot, pending_question=question, decision=decision,
+    )
+    assert forked is not None
+    assert forked.session_id == "fork-1"
+    assert forked.phase == "conversation"
+    assert forked.revision == 0
+    assert forked.messages == []
+    assert forked.candidate == source.candidate
+    assert forked.settled_fields == source.settled_fields
+    assert forked.skipped_fields == source.skipped_fields
+    assert forked.path == "fields"
+    assert forked.mode == "fast"
+    assert forked.depth == "fundamental"
+    assert forked.reference_context == source.reference_context
+    assert forked.reference_name == "Hesia"
+    assert forked.relation_goal == "hermana"
+    assert forked.pending_question == question
+    assert question.startswith(f"{field.label}.")
+    assert forked.turn_decision == decision
+    assert forked.turn_decision is not None
+    assert forked.turn_decision.kind == "field"
+    assert forked.turn_decision.revision == 0
+    assert forked.turn_decision.field_progress == progress
+    assert forked.methodology_snapshot == snapshot
+    assert forked.fork_root_id == "source-1"
+    assert forked.fork_number == 1
+    # The source is byte-identical.
+    assert store.recover("source-1", "author-1") == source
+
+
+def test_second_fork_is_numbered_per_root() -> None:
+    """S6: numbering is MAX(fork_number)+1 within the root, forks included."""
+    store = GuidedSessionStore()
+    _fork_fields_source(store)
+
+    first = store.fork("source-1", "author-1", "fork-1")
+    second = store.fork("source-1", "author-1", "fork-2")
+    assert first is not None and first.fork_number == 1
+    assert second is not None and second.fork_number == 2
+    assert second.fork_root_id == "source-1"
+
+    # Forking a fork keeps the ORIGINAL root (never a chain of roots).
+    third = store.fork("fork-1", "author-1", "fork-3")
+    assert third is not None
+    assert third.fork_root_id == "source-1"
+    assert third.fork_number == 3
+
+
+def test_fork_of_a_complete_plan_carries_the_complete_decision() -> None:
+    """S4: a completed plan forks with the 'plan complete' server decision."""
+    from guided_character_body import current_field, questionnaire_fields
+    from guided_character_protocol import TurnDecision
+
+    store = GuidedSessionStore()
+    store.create("done-1", "nec", "author-1", path="fields")
+    for field in questionnaire_fields("1º"):
+        state = store.recover("done-1", "author-1")
+        assert state is not None
+        store.commit(
+            GuidedRequest(
+                PROTOCOL_VERSION, "seed", "done-1", "nec", state.revision,
+                "author-1", "valor", guided_path="fields", field_key=field.key,
+            ),
+            GuidedResponse(
+                PROTOCOL_VERSION, "seed", "done-1", state.revision,
+                Outcome.QUESTION, question="next",
+            ),
+            settle=field.key,
+        )
+    source = store.recover("done-1", "author-1")
+    assert source is not None
+    field, progress = current_field(
+        source.candidate, source.skipped_fields, source.settled_fields,
+    )
+    assert field is None
+    assert progress["complete"] is True
+    question = "El plan de la ficha está completo. Revisá la propuesta cuando quieras."
+    decision = TurnDecision(
+        kind="complete", question=question, field_progress=dict(progress),
+        source="server", revision=0,
+    )
+
+    forked = store.fork(
+        "done-1", "author-1", "fork-done",
+        pending_question=question, decision=decision,
+    )
+    assert forked is not None
+    assert forked.pending_question == question
+    assert forked.turn_decision is not None
+    assert forked.turn_decision.kind == "complete"
+    assert forked.revision == 0

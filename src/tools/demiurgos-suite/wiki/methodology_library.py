@@ -337,6 +337,18 @@ def _version_key(version: str) -> tuple[tuple[int, int | str], ...]:
     )
 
 
+def is_newer_version(candidate: str, current: str) -> bool:
+    """True when ``candidate`` is strictly newer than ``current``.
+
+    Public wrapper over ``_version_key`` (dot-segment ordering) used by the
+    guided-session fork notice (S7). Empty inputs are never "newer": a missing
+    version cannot claim a method update.
+    """
+    if not candidate or not current:
+        return False
+    return _version_key(candidate) > _version_key(current)
+
+
 # Per-draft snapshot-on-update history cap (TW13 post-materialize edits).
 # Mirrors the session history cap (REQ-CC-15 spirit): append-only, oldest
 # evicted, so the file-backed store cannot grow without bound.

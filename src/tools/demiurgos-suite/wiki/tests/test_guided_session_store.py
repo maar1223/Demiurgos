@@ -726,3 +726,160 @@ def test_durable_store_applies_a_correction_to_an_already_settled_field(
     assert restarted.turn_decision.corrected_fields == (
         {"key": "fortalezas", "label": "Fortalezas"},
     )
+
+
+# ---------------------------------------------------------------------------
+# Guided session fork (S4/S6): durable lineage, numbering, and legacy rows
+# ---------------------------------------------------------------------------
+
+
+def _fork_durable_source(store: GuidedSessionStore) -> object:
+    store.create(
+        "source-1", "vibrantes", "author",
+        reference_context="Hesia vive en el puerto.", reference_name="Hesia",
+        relation_goal="hermana", mode="fast", depth="fundamental", path="fields",
+    )
+    for key in ("nombre", "apodo"):
+        state = store.recover("source-1", "author")
+        assert state is not None
+        store.commit(
+            GuidedRequest(
+                PROTOCOL_VERSION, "seed", "source-1", "vibrantes", state.revision,
+                "author", "valor", guided_path="fields", field_key=key,
+            ),
+            GuidedResponse(
+                PROTOCOL_VERSION, "seed", "source-1", state.revision, Outcome.DELTA,
+                delta={key: f"{key}-value"}, provenance=("test",),
+            ),
+            settle=key,
+        )
+    store.skip_field("source-1", "author", "edad")
+    source = store.recover("source-1", "author")
+    assert source is not None
+    return source
+
+
+def _durable_fork_cursor(source):
+    from guided_character_body import current_field
+    from guided_character_protocol import TurnDecision, field_question_text
+
+    field, progress = current_field(
+        source.candidate, source.skipped_fields, source.settled_fields,
+    )
+    assert field is not None
+    question = field_question_text(progress)
+    decision = TurnDecision(
+        kind="field", question=question, field_key=field.key,
+        field_label=field.label, field_progress=dict(progress),
+        source="server", revision=0,
+    )
+    return field, progress, question, decision
+
+
+def test_durable_fork_copies_the_draft_and_survives_a_reopen(tmp_path: Path) -> None:
+    """S4/S6: the fork is durable and the source row is untouched."""
+    from guided_character_protocol import MethodologySnapshot
+
+    db = tmp_path / "fork.sqlite3"
+    store = GuidedSessionStore(db_path=db)
+    source = _fork_durable_source(store)
+    field, progress, question, decision = _durable_fork_cursor(source)
+    snapshot = MethodologySnapshot(
+        skill_id="narrative-character-creation",
+        skill_version="1.0",
+        compiled_contract_digest="digest-1.0",
+        flow_type="guided-character",
+    )
+
+    forked = store.fork(
+        "source-1", "author", "fork-1",
+        methodology_snapshot=snapshot, pending_question=question, decision=decision,
+    )
+    assert forked is not None
+    assert forked.revision == 0 and forked.messages == []
+    assert forked.fork_root_id == "source-1" and forked.fork_number == 1
+    assert store.recover("source-1", "author") == source
+
+    store.close()
+    reopened = GuidedSessionStore(db_path=db)
+    try:
+        restarted = reopened.recover("fork-1", "author")
+        assert restarted is not None
+        assert restarted.revision == 0 and restarted.phase == "conversation"
+        assert restarted.messages == []
+        assert restarted.candidate == source.candidate
+        assert restarted.settled_fields == ["nombre", "apodo"]
+        assert restarted.skipped_fields == ["edad"]
+        assert restarted.path == "fields"
+        assert restarted.mode == "fast" and restarted.depth == "fundamental"
+        assert restarted.reference_context == "Hesia vive en el puerto."
+        assert restarted.reference_name == "Hesia"
+        assert restarted.relation_goal == "hermana"
+        assert restarted.pending_question == question
+        assert restarted.turn_decision == decision
+        assert restarted.methodology_snapshot == snapshot
+        assert restarted.fork_root_id == "source-1"
+        assert restarted.fork_number == 1
+    finally:
+        reopened.close()
+
+
+def test_durable_fork_numbering_survives_a_reopen(tmp_path: Path) -> None:
+    """S6: MAX(fork_number)+1 within the root is persisted, not per-process."""
+    db = tmp_path / "fork-numbering.sqlite3"
+    store = GuidedSessionStore(db_path=db)
+    _fork_durable_source(store)
+    first = store.fork("source-1", "author", "fork-1")
+    second = store.fork("source-1", "author", "fork-2")
+    assert first is not None and first.fork_number == 1
+    assert second is not None and second.fork_number == 2
+    store.close()
+
+    reopened = GuidedSessionStore(db_path=db)
+    try:
+        third = reopened.fork("source-1", "author", "fork-3")
+        assert third is not None
+        assert third.fork_number == 3
+        assert third.fork_root_id == "source-1"
+    finally:
+        reopened.close()
+
+
+def test_legacy_rows_read_as_fork_root_zero(tmp_path: Path) -> None:
+    """S6: a row written before the fork columns reads as the root row."""
+    db = tmp_path / "legacy-fork.sqlite3"
+    now = datetime.now(timezone.utc).isoformat()
+    con = sqlite3.connect(db)
+    con.execute(
+        """
+        CREATE TABLE guided_sessions (
+            session_id TEXT PRIMARY KEY, world TEXT NOT NULL, phase TEXT NOT NULL,
+            revision INTEGER NOT NULL, owner_binding TEXT NOT NULL,
+            messages_json TEXT NOT NULL, pending_question TEXT,
+            candidate_json TEXT NOT NULL, reference_context TEXT NOT NULL DEFAULT '',
+            reference_name TEXT, relation_goal TEXT NOT NULL DEFAULT '',
+            confirmation_input TEXT NOT NULL DEFAULT '', mode TEXT NOT NULL,
+            depth TEXT NOT NULL, methodology_snapshot_json TEXT,
+            created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+            revalidation_required INTEGER NOT NULL DEFAULT 0
+        )
+        """
+    )
+    con.execute(
+        "INSERT INTO guided_sessions VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (
+            "legacy", "vibrantes", "conversation", 0, "author", "[]", None,
+            "{}", "", None, "", "", "full", "standard", None, now, now, 0,
+        ),
+    )
+    con.commit()
+    con.close()
+
+    store = GuidedSessionStore(db_path=db)
+    try:
+        recovered = store.recover("legacy", "author")
+        assert recovered is not None
+        assert recovered.fork_root_id == ""
+        assert recovered.fork_number == 0
+    finally:
+        store.close()

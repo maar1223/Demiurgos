@@ -1879,3 +1879,18 @@ class TestDraftTriggerAndFlowTransit:
         # The flow is inherited by lineage, never copied onto the fork.
         assert derived.guided_flow is None
         assert library.is_method_for_flow("guided-character", derived.skill_id)
+
+
+def test_is_newer_version_compares_dot_segments_and_rejects_empty() -> None:
+    """S7: the public helper is built on the existing version key."""
+    from methodology_library import is_newer_version
+
+    assert is_newer_version("1.5", "1.4") is True
+    assert is_newer_version("1.10", "1.9") is True
+    assert is_newer_version("2", "1.9") is True
+    assert is_newer_version("1.0.1", "1.0") is True
+    assert is_newer_version("1.4", "1.4") is False
+    assert is_newer_version("1.3", "1.4") is False
+    assert is_newer_version("", "1.4") is False
+    assert is_newer_version("1.4", "") is False
+    assert is_newer_version("", "") is False

@@ -39,6 +39,15 @@ import api_server  # noqa: E402
 from state_root_support import state_file  # noqa: E402
 from assistant_activity import assess_hermes_capabilities  # noqa: E402
 import guided_session_store  # noqa: E402
+from guided_character_protocol import (  # noqa: E402
+    GuidedRequest,
+    GuidedResponse,
+    MethodologySnapshot,
+    Outcome,
+    PROTOCOL_VERSION,
+    SessionState,
+)
+from guided_flow import builtin_profile  # noqa: E402
 from guided_character_persistence import ReindexCoordinator, ReindexResult  # noqa: E402
 from guided_session_store import GuidedSessionStore as DurableGuidedSessionStore  # noqa: E402
 from guided_session_store import SESSION_TTL  # noqa: E402
@@ -886,6 +895,19 @@ class TestErrorUpgrades:
         resp = client.post("/api/test_mundo/lore/create?path=00_inicio.md", json={"content": "x"})
         assert resp.status_code == 409
         assert "ya existe" in resp.json()["detail"].lower()
+
+    def test_create_existing_returns_409_and_writes_nothing(self, client: TestClient, monkeypatch):
+        """S8: a second variant never overwrites the existing file."""
+        _principal(monkeypatch)
+        target = api_server.MUNDOS_DIR / "test_mundo" / "lore" / "00_inicio.md"
+        before = target.read_bytes()
+        resp = client.post(
+            "/api/test_mundo/lore/create?path=00_inicio.md",
+            json={"content": "# Variante\n"},
+        )
+        assert resp.status_code == 409
+        assert "ya existe" in resp.json()["detail"].lower()
+        assert target.read_bytes() == before
 
     def test_create_invalid_section_returns_400(self, client: TestClient, monkeypatch):
         _principal(monkeypatch)
@@ -11255,3 +11277,209 @@ def test_guided_public_state_emits_corrected_fields_only_when_present() -> None:
     assert "corrected_fields" not in public(legacy)
 
     assert "corrected_fields" not in public(None)
+
+
+class TestGuidedSessionFork:
+    """S4/S5/S7: fork a guided session into a new conversation, zero provider runs."""
+
+    def _snapshot(self, version: str = "1.0") -> MethodologySnapshot:
+        return MethodologySnapshot(
+            skill_id="narrative-character-creation",
+            skill_version=version,
+            compiled_contract_digest=f"digest-{version}",
+            flow_type="guided-character",
+            profile=builtin_profile("guided-character").as_dict(),
+        )
+
+    def _seed_source(
+        self, store, snapshot: MethodologySnapshot, *,
+        sid: str = "source-1", auth: str = "tester", world: str = "test_mundo",
+    ):
+        store.create(
+            sid, world, auth,
+            reference_context="Hesia vive en el puerto.", reference_name="Hesia",
+            relation_goal="hermana", mode="fast", depth="fundamental",
+            path="fields", methodology_snapshot=snapshot,
+        )
+        for key in ("nombre", "apodo"):
+            state = store.recover(sid, auth)
+            assert state is not None
+            store.commit(
+                GuidedRequest(
+                    PROTOCOL_VERSION, "seed", sid, world, state.revision, auth,
+                    "valor", guided_path="fields", field_key=key,
+                ),
+                GuidedResponse(
+                    PROTOCOL_VERSION, "seed", sid, state.revision, Outcome.DELTA,
+                    delta={key: f"{key} value"}, provenance=("test",),
+                ),
+                settle=key,
+            )
+        store.skip_field(sid, auth, "edad")
+        source = store.recover(sid, auth)
+        assert source is not None
+        return source
+
+    def test_fork_route_creates_a_fresh_session_without_a_provider(
+        self, client: TestClient, monkeypatch,
+    ):
+        store = api_server.GuidedSessionStore()
+        snapshot = self._snapshot()
+        source = self._seed_source(store, snapshot)
+        monkeypatch.setattr(api_server, "_GUIDED_SESSIONS", store)
+        calls: list[object] = []
+
+        async def provider(request, _token):
+            calls.append(request)
+            raise AssertionError("a fork must never invoke a provider")
+
+        monkeypatch.setattr(api_server, "_GUIDED_PROVIDER", provider)
+        monkeypatch.setattr(
+            api_server, "_active_methodology_snapshot", lambda *a, **k: snapshot,
+        )
+        _principal(monkeypatch, "tester")
+
+        from guided_character_protocol import field_question_text
+        from guided_character_body import current_field
+
+        field, progress = current_field(
+            source.candidate, source.skipped_fields, source.settled_fields,
+        )
+        assert field is not None
+        question = field_question_text(progress)
+
+        resp = client.post("/api/test_mundo/guided/session/source-1/fork")
+        assert resp.status_code == 200
+        payload = resp.json()
+        assert set(payload) == {
+            "guided_state", "character_name", "fork_number", "method_changed",
+        }
+        assert payload["character_name"] == "Hesia"
+        assert payload["fork_number"] == 1
+        assert payload["method_changed"] is False
+
+        state_payload = payload["guided_state"]
+        new_id = state_payload["session_id"]
+        assert new_id.startswith("guided-") and new_id != "source-1"
+        assert state_payload["revision"] == 0
+        assert state_payload["messages"] == []
+        assert state_payload["pending_question"] == question
+        assert state_payload["field_progress"] == progress
+        assert state_payload["candidate"]["accepted_canon"] == source.candidate.accepted_canon
+
+        forked = store.recover(new_id, "tester")
+        assert forked is not None
+        assert forked.turn_decision is not None
+        assert forked.turn_decision.kind == "field"
+        assert forked.turn_decision.field_key == field.key
+        assert forked.turn_decision.revision == 0
+        assert forked.candidate == source.candidate
+        assert forked.settled_fields == source.settled_fields
+        assert forked.skipped_fields == source.skipped_fields
+        assert forked.fork_root_id == "source-1"
+        assert forked.fork_number == 1
+
+        # The source is byte-identical and no provider ran.
+        assert store.recover("source-1", "tester") == source
+        assert calls == []
+
+    @pytest.mark.parametrize("case", ["unknown", "foreign", "world_mismatch"])
+    def test_fork_route_401_for_unavailable_sources(
+        self, client: TestClient, monkeypatch, case: str,
+    ):
+        store = api_server.GuidedSessionStore()
+        snapshot = self._snapshot()
+        self._seed_source(store, snapshot, auth="owner")
+        monkeypatch.setattr(api_server, "_GUIDED_SESSIONS", store)
+        monkeypatch.setattr(
+            api_server, "_active_methodology_snapshot", lambda *a, **k: snapshot,
+        )
+        if case == "unknown":
+            _principal(monkeypatch, "owner")
+            sid, mundo = "missing", "test_mundo"
+        elif case == "foreign":
+            _principal(monkeypatch, "intruder")
+            sid, mundo = "source-1", "test_mundo"
+        else:
+            _principal(monkeypatch, "owner")
+            sid, mundo = "source-1", "other_mundo"
+
+        resp = client.post(f"/api/{mundo}/guided/session/{sid}/fork")
+        assert resp.status_code == 401
+        body = resp.json()
+        assert body["message"] == "The session is unavailable."
+        assert "candidate" not in body and "guided_state" not in body
+        # No session was created.
+        assert len(store._sessions) == 1
+
+    def test_fork_route_reports_a_changed_method_pin(
+        self, client: TestClient, monkeypatch,
+    ):
+        store = api_server.GuidedSessionStore()
+        old = self._snapshot("1.0")
+        new = self._snapshot("2.0")
+        self._seed_source(store, old)
+        monkeypatch.setattr(api_server, "_GUIDED_SESSIONS", store)
+        monkeypatch.setattr(
+            api_server, "_active_methodology_snapshot", lambda *a, **k: new,
+        )
+        _principal(monkeypatch, "tester")
+
+        resp = client.post("/api/test_mundo/guided/session/source-1/fork")
+        assert resp.status_code == 200
+        payload = resp.json()
+        assert payload["method_changed"] is True
+        assert payload["active_version"] == "2.0"
+
+        forked = store.recover(payload["guided_state"]["session_id"], "tester")
+        assert forked is not None
+        assert forked.methodology_snapshot == new
+        # The running session keeps its pin.
+        source = store.recover("source-1", "tester")
+        assert source is not None
+        assert source.methodology_snapshot == old
+        # The fork is now pinned to the active version, so no contextual update.
+        assert "methodology_update" not in payload["guided_state"]
+
+    def test_methodology_update_only_when_a_newer_pin_shares_the_skill(
+        self, monkeypatch,
+    ):
+        pinned = self._snapshot("1.4")
+        state = SessionState(
+            "s-update", "test_mundo", "conversation", 1, "tester",
+            methodology_snapshot=pinned,
+        )
+
+        monkeypatch.setattr(
+            api_server, "_active_methodology_snapshot",
+            lambda *a, **k: self._snapshot("1.5"),
+        )
+        assert api_server._guided_public_state(state)["methodology_update"] == {
+            "active_version": "1.5",
+        }
+
+        monkeypatch.setattr(
+            api_server, "_active_methodology_snapshot",
+            lambda *a, **k: self._snapshot("1.4"),
+        )
+        assert "methodology_update" not in api_server._guided_public_state(state)
+
+        monkeypatch.setattr(
+            api_server, "_active_methodology_snapshot",
+            lambda *a, **k: self._snapshot("1.3"),
+        )
+        assert "methodology_update" not in api_server._guided_public_state(state)
+
+        other = MethodologySnapshot(
+            skill_id="other-skill", skill_version="9.0", flow_type="guided-character",
+        )
+        monkeypatch.setattr(
+            api_server, "_active_methodology_snapshot", lambda *a, **k: other,
+        )
+        assert "methodology_update" not in api_server._guided_public_state(state)
+
+        def boom(*_a, **_k):
+            raise RuntimeError("resolver unavailable")
+
+        monkeypatch.setattr(api_server, "_active_methodology_snapshot", boom)
+        assert "methodology_update" not in api_server._guided_public_state(state)

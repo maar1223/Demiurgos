@@ -3436,6 +3436,36 @@ def _guided_proposal_view(key: str, value) -> dict:
     }
 
 
+def _guided_methodology_update(state: SessionState) -> dict | None:
+    """S7: report a NEWER active method for the session's flow, when one exists.
+
+    Additive and fail-safe: only the SAME skill with a strictly newer version
+    produces ``{"active_version": ...}``; equal, older, different-skill, or any
+    resolution failure omits the key entirely. The session's own pin is never
+    rewritten — the notice only offers a new conversation.
+    """
+    snapshot = state.methodology_snapshot
+    if snapshot is None or not snapshot.skill_id or not snapshot.skill_version:
+        return None
+    flow_type = snapshot.flow_type or DEFAULT_FLOW_TYPE
+    try:
+        active = _active_methodology_snapshot(state.world, flow_type, None, None)
+    except Exception:  # noqa: BLE001 — a notice must never break the public state
+        return None
+    if (
+        active is None
+        or not active.skill_id
+        or not active.skill_version
+        or active.skill_id != snapshot.skill_id
+    ):
+        return None
+    from methodology_library import is_newer_version
+
+    if not is_newer_version(active.skill_version, snapshot.skill_version):
+        return None
+    return {"active_version": str(active.skill_version)}
+
+
 def _guided_public_state(state: SessionState) -> dict:
     """Serialize only the frontend-compatible, non-provenance session view."""
     public_props = _public_guided_proposals(state.candidate)
@@ -3510,6 +3540,11 @@ def _guided_public_state(state: SessionState) -> dict:
         # actually drives this session; it is never inferred from the library.
         "methodology": _public_methodology(state.methodology_snapshot),
     }
+    # S7: additive contextual notice only when a newer version of the SAME
+    # active method exists; omitted entirely otherwise (byte-identical legacy).
+    methodology_update = _guided_methodology_update(state)
+    if methodology_update is not None:
+        payload["methodology_update"] = methodology_update
     # Flow echo (S1): added only for sessions pinned after the profile model;
     # legacy sessions keep the exact pre-existing envelope.
     flow = _public_flow(state)
@@ -4186,6 +4221,93 @@ def recover_guided_session(mundo: str, session_id: str, request: Request):
     if methodology_block is not None:
         return methodology_block
     return _guided_public_state(state)
+
+
+@app.post("/api/{mundo}/guided/session/{session_id}/fork")
+def fork_guided_session(mundo: str, session_id: str, request: Request):
+    """S4/S5/S7: continue a guided sheet in a NEW conversation.
+
+    Copies the draft into a new session that starts at revision 0 with the
+    server-computed question for the current field, pinned to the ACTIVE
+    methodology when it resolves. Zero provider calls; the source is untouched.
+    """
+    principal, error = _guided_principal(request)
+    if error:
+        return error
+    source = _GUIDED_SESSIONS.recover(session_id, principal.id)
+    if source is None or source.world != mundo:
+        return _guided_error_response(StructuredError(
+            ErrorCode.UNAUTHORIZED, "The session is unavailable.", False,
+        ))
+    from guided_character_protocol import field_question_text
+    from guided_character_body import current_field
+
+    field, progress = current_field(
+        source.candidate, source.skipped_fields, source.settled_fields,
+    )
+    if field is not None:
+        question = field_question_text(progress)
+        decision = TurnDecision(
+            kind="field",
+            question=question,
+            field_key=field.key,
+            field_label=field.label,
+            field_progress=dict(progress),
+            source="server",
+            revision=0,
+        )
+    else:
+        question = "El plan de la ficha está completo. Revisá la propuesta cuando quieras."
+        decision = TurnDecision(
+            kind="complete",
+            question=question,
+            field_progress=dict(progress),
+            source="server",
+            revision=0,
+        )
+    flow_type = (
+        source.methodology_snapshot.flow_type
+        if source.methodology_snapshot and source.methodology_snapshot.flow_type
+        else DEFAULT_FLOW_TYPE
+    )
+    try:
+        active = _active_methodology_snapshot(mundo, flow_type, None, None)
+    except Exception:  # noqa: BLE001 — an unresolvable pin keeps the source one
+        active = None
+    methodology_snapshot = (
+        active
+        if active is not None and active.skill_version
+        else source.methodology_snapshot
+    )
+    new_id = f"guided-{uuid.uuid4().hex}"
+    forked = _GUIDED_SESSIONS.fork(
+        session_id, principal.id, new_id,
+        methodology_snapshot=methodology_snapshot,
+        pending_question=question,
+        decision=decision,
+    )
+    if forked is None:
+        return _guided_error_response(StructuredError(
+            ErrorCode.UNAUTHORIZED, "The session is unavailable.", False,
+        ))
+    source_pin = source.methodology_snapshot
+    new_pin = forked.methodology_snapshot
+    method_changed = (
+        getattr(source_pin, "skill_id", None),
+        getattr(source_pin, "skill_version", None),
+    ) != (
+        getattr(new_pin, "skill_id", None),
+        getattr(new_pin, "skill_version", None),
+    )
+    payload: dict[str, object] = {
+        "guided_state": _guided_public_state(forked),
+        "character_name": _guided_entity_name(forked) or "",
+        "fork_number": forked.fork_number,
+        "method_changed": method_changed,
+    }
+    if method_changed and new_pin is not None and new_pin.skill_version:
+        payload["active_version"] = str(new_pin.skill_version)
+    return JSONResponse(status_code=200, content=payload)
 
 
 @app.post("/api/{mundo}/guided/session")

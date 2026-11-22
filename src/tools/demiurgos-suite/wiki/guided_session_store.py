@@ -81,6 +81,8 @@ CREATE TABLE IF NOT EXISTS guided_sessions (
     path TEXT NOT NULL DEFAULT 'explore',
     skipped_fields_json TEXT NOT NULL DEFAULT '[]',
     settled_fields_json TEXT,
+    fork_root_id TEXT NOT NULL DEFAULT '',
+    fork_number INTEGER NOT NULL DEFAULT 0,
     methodology_snapshot_json TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
@@ -187,6 +189,66 @@ class GuidedSessionStore:
             self._write_state(state, revalidation_required=0)
             self._in_process.add(session_id)
         return deepcopy(state)
+
+    def fork(
+        self,
+        source_id: str,
+        authorization_binding: str,
+        new_id: str,
+        *,
+        methodology_snapshot: MethodologySnapshot | None = None,
+        pending_question: str | None = None,
+        decision: "TurnDecision | None" = None,
+    ) -> SessionState | None:
+        """Create a NEW durable session that copies the source draft (S4/S6).
+
+        The source row is only read; the fork is written with the copied draft,
+        a fresh transcript at revision 0, and the route-computed pending
+        question/decision. Lineage is ``source.fork_root_id or
+        source.session_id`` and the number is ``MAX(fork_number)+1`` among rows
+        whose ``fork_root_id`` is that root (the root row itself stores ``""``).
+        """
+        authorization_binding = self._normalize_binding(authorization_binding)
+        with self._lock:
+            row = self._read_row(source_id, authorization_binding)
+            if row is None:
+                return None
+            source = self._deserialize_row(row)
+            root = source.fork_root_id or source.session_id
+            number_row = self._conn.execute(
+                "SELECT MAX(fork_number) AS max_number FROM guided_sessions "
+                "WHERE fork_root_id = ?",
+                (root,),
+            ).fetchone()
+            number = int((number_row["max_number"] if number_row else 0) or 0) + 1
+            state = SessionState(
+                session_id=new_id,
+                world=source.world,
+                phase="conversation",
+                revision=0,
+                authorization_binding=source.authorization_binding,
+                messages=[],
+                pending_question=pending_question,
+                candidate=deepcopy(source.candidate),
+                reference_context=source.reference_context,
+                reference_name=source.reference_name,
+                relation_goal=source.relation_goal,
+                confirmation_input="",
+                mode=source.mode,
+                depth=source.depth,
+                path=source.path,
+                skipped_fields=list(source.skipped_fields),
+                settled_fields=list(source.settled_fields),
+                methodology_snapshot=(
+                    methodology_snapshot or source.methodology_snapshot
+                ),
+                turn_decision=decision,
+                fork_root_id=root,
+                fork_number=number,
+            )
+            self._write_state(state, revalidation_required=0)
+            self._in_process.add(new_id)
+            return deepcopy(state)
 
     def recover(
         self,
@@ -518,10 +580,10 @@ class GuidedSessionStore:
                 messages_json, pending_question, candidate_json,
                 reference_context, reference_name, relation_goal,
                 confirmation_input, mode, depth, path, skipped_fields_json,
-                settled_fields_json,
+                settled_fields_json, fork_root_id, fork_number,
                 methodology_snapshot_json, turn_decision_json,
                 created_at, updated_at, revalidation_required
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(session_id) DO UPDATE SET
                 world = excluded.world,
                 phase = excluded.phase,
@@ -539,6 +601,8 @@ class GuidedSessionStore:
                 path = excluded.path,
                 skipped_fields_json = excluded.skipped_fields_json,
                 settled_fields_json = excluded.settled_fields_json,
+                fork_root_id = excluded.fork_root_id,
+                fork_number = excluded.fork_number,
                 methodology_snapshot_json = excluded.methodology_snapshot_json,
                 turn_decision_json = excluded.turn_decision_json,
                 updated_at = excluded.updated_at,
@@ -550,7 +614,8 @@ class GuidedSessionStore:
                 candidate_json, state.reference_context, state.reference_name,
                 state.relation_goal, state.confirmation_input, state.mode,
                 state.depth, state.path, json.dumps(state.skipped_fields),
-                json.dumps(state.settled_fields),
+                json.dumps(state.settled_fields), state.fork_root_id,
+                state.fork_number,
                 snapshot_json, decision_json, now, now, flag,
             ),
         )
@@ -609,6 +674,18 @@ class GuidedSessionStore:
         self._add_column(
             columns, "settled_fields_json",
             "ALTER TABLE guided_sessions ADD COLUMN settled_fields_json TEXT",
+        )
+        # S6 (guided-session-fork): durable lineage columns. NOT NULL with safe
+        # defaults so legacy rows read as the root (``""``/``0``) instead of
+        # forging a fork; the CREATE TABLE above carries the same defaults for
+        # fresh databases.
+        self._add_column(
+            columns, "fork_root_id",
+            "ALTER TABLE guided_sessions ADD COLUMN fork_root_id TEXT NOT NULL DEFAULT ''",
+        )
+        self._add_column(
+            columns, "fork_number",
+            "ALTER TABLE guided_sessions ADD COLUMN fork_number INTEGER NOT NULL DEFAULT 0",
         )
 
     def set_path(
@@ -730,6 +807,8 @@ class GuidedSessionStore:
             turn_decision=TurnDecision.from_mapping(
                 json.loads(row["turn_decision_json"] or "{}")
             ),
+            fork_root_id=str(row["fork_root_id"] or ""),
+            fork_number=int(row["fork_number"] or 0),
         )
 
     def _settled_fields(self, row: sqlite3.Row, candidate: CandidateState) -> list[str]:
