@@ -857,7 +857,13 @@ async def invoke_bounded(provider: Provider | Callable[..., Awaitable[object]], 
     except (ConnectionError, OSError):
         error = StructuredError(ErrorCode.PROVIDER_UNAVAILABLE, "The guided provider is unavailable.", True)
         return GuidedResponse(PROTOCOL_VERSION, request.request_id, request.session_id, request.base_revision, Outcome.UNAVAILABLE, error=error, retryable=True)
-    except Exception:
+    except Exception as exc:  # noqa: BLE001 — fail closed, but never hide the cause
+        # A gateway outage or a rejected key used to surface ONLY as the opaque
+        # "internal" copy, with no log line (live incident 2026-11-22: the
+        # Hermes gateway was down and the app said "the assistant failed
+        # inside the server"). The traceback is the only way to tell a real
+        # provider bug from an environmental failure.
+        logger.exception("guided provider invocation failed: %s", type(exc).__name__)
         error = StructuredError(ErrorCode.INTERNAL, "The guided request failed safely.", False)
         return GuidedResponse(PROTOCOL_VERSION, request.request_id, request.session_id, request.base_revision, Outcome.ERROR, error=error)
     parsed = GuidedResponse.from_provider(raw, request)
@@ -871,9 +877,15 @@ def field_question_text(progress: Mapping[str, Any] | None) -> str:
     """The deterministic question for a plan field (S4 fallback).
 
     Used when the provider drifts from the field it was told to ask, and when a
-    delta is demoted on the fields path: the plan owns the question there.
+    delta is demoted on the fields path: the plan owns the question there. The
+    plan's authored ``question`` wins, because a field with no hint used to
+    produce only its label ("Alineamiento revelado."), which neither asks nor
+    says what the assistant needs next (Owner report 2026-11-22).
     """
     progress = progress or {}
+    authored = str(progress.get("question") or "").strip()
+    if authored:
+        return authored
     label = str(progress.get("label") or "").strip()
     hint = str(progress.get("hint") or "").strip()
     examples = [str(item).strip() for item in (progress.get("examples") or ()) if str(item).strip()]

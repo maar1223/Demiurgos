@@ -525,3 +525,15 @@ def test_the_composed_brief_with_a_rule_stays_inside_the_context_budget() -> Non
         assert spec is not None
         brief = api_server._guided_field_brief(state, _progress(key, spec.label, 24))
         assert len(brief) <= api_server.GUIDED_CONTEXT_BUDGET
+
+
+def test_field_question_text_prefers_the_authored_question() -> None:
+    from guided_character_protocol import field_question_text
+
+    progress = _progress("alineamiento_revelado", "Alineamiento revelado", 26)
+    progress["question"] = "¿Cómo es en el fondo cuando la presión lo obliga a mostrar quién es?"
+    assert field_question_text(progress) == progress["question"]
+    # A legacy progress without the key keeps the documented fallback.
+    legacy = _progress("metas", "Metas", 13)
+    legacy["hint"] = "Lo que persigue."
+    assert "Metas" in field_question_text(legacy)

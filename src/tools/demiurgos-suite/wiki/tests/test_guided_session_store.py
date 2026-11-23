@@ -707,7 +707,8 @@ def test_durable_store_applies_a_correction_to_an_already_settled_field(
         store, provider, request, capabilities,
     ))
     assert committed is not None
-    assert (response.question or "").startswith("Debilidades.")
+    from guided_character_body import field_for
+    assert response.question == field_for("1º", "debilidades").question
     assert committed.candidate.proposals["fortalezas"]["value"] == "una voluntad de hierro"
     assert committed.candidate.proposals["fortalezas"]["provenance"] == [
         "guided:correction",

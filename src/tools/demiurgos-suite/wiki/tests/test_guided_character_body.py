@@ -402,3 +402,27 @@ def test_field_plan_carries_no_method_reference_content() -> None:
     for level in ("1º", "2º", "3º"):
         for field in plan_for(level).fields():
             assert not hasattr(field, "reference"), (level, field.key)
+
+
+# --- Every asked field must carry a real question (Owner report, 2026-11-22) --
+#
+# The deterministic question the server serves when it owns a turn used to be
+# "Label. hint." — and for the 23 asked fields with no hint it was just the
+# label ("Alineamiento revelado."), which neither asks nor says what is needed.
+
+def test_every_asked_field_carries_a_real_question() -> None:
+    for level in ("1º", "2º", "3º"):
+        for field in plan_for(level).fields():
+            if not field.ask:
+                continue
+            assert field.question.strip(), (level, field.key)
+            # It must ASK (a leading question is enough; context may follow).
+            assert "?" in field.question, (level, field.key, field.question)
+            assert len(field.question.strip()) > 15, (level, field.key, field.question)
+
+
+def test_the_progress_carries_the_authored_question() -> None:
+    field, progress = current_field(CandidateState(), (), ())
+    assert field is not None
+    assert progress["question"] == field.question
+    assert "?" in progress["question"]

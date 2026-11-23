@@ -22,7 +22,7 @@ as ficha content.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Mapping
 
 PENDING_MARKER = "_(pendiente)_"
@@ -56,6 +56,10 @@ class Field:
     optional: bool = False
     hint: str = ""
     examples: tuple[str, ...] = ()
+    #: The question the server itself asks when it owns the turn (the provider
+    #: settled the previous field and did not ask this one). It always ends in
+    #: "?" and says what the assistant needs; the UI card keeps showing `hint`.
+    question: str = ""
     #: Whether the questionnaire asks this label. Renderer-only additions keep
     #: the sheet faithful to facts the provider already produced without
     #: widening the questionnaire beyond the level's specimen.
@@ -218,6 +222,76 @@ _LEVEL_3 = FieldPlan("3º", (
     ), intro="Ficha de personaje:"),
 ))
 
+#: The deterministic question for each asked field. The server serves it when
+#: a delta settles the previous field and it advances the cursor in the same
+#: turn: without it the author saw only the field label ("Alineamiento
+#: revelado."), which neither asks nor says what is needed (Owner report
+#: 2026-11-22). One wording per key covers every level that asks it.
+_QUESTIONS: dict[str, str] = {
+    "nombre": "¿Cómo se llama el personaje? Si tiene un nombre completo y uno corto, menciona los dos.",
+    "apodo": "¿Tiene apodo o sobrenombre? ¿Cómo le dicen y por qué?",
+    "edad": "¿Qué edad tiene? Si no importa la edad exacta, alcanza con una franja (joven, adulto, anciano).",
+    "raza": "¿A qué raza o especie pertenece?",
+    "lugar_origen": "¿De dónde viene? Si el mundo tiene regiones o naciones, indica cuál.",
+    "genero": "¿Con qué género se identifica?",
+    "sexualidad": "¿Su sexualidad es relevante para la historia? Si no lo es, puedes saltar el campo.",
+    "familia": "¿Qué vínculos de sangre o de crianza todavía pesan en su vida?",
+    "estudios": "¿Qué aprendió y dónde? También cuenta lo que aprendió por su cuenta.",
+    "trabajo": "¿A qué se dedica para vivir? ¿Qué revela eso de su mundo?",
+    "religion": "¿Cree en algo? ¿Practica alguna religión o culto?",
+    "posesiones": "¿Qué objeto valioso lleva consigo? ¿Por qué es importante?",
+    "metas": "¿Qué persigue, aunque no lo diga en voz alta?",
+    "aspecto_fisico": "¿Cómo se lo ve? Rasgos que se recuerden sin verlo, y alguna marca o defecto.",
+    "virtudes": "¿Qué dos o tres virtudes se ven en su forma de actuar?",
+    "defectos": "¿Qué dos o tres defectos le cuestan algo real?",
+    "adora": "¿Qué adora? Puede ser una persona, una costumbre o una cosa.",
+    "odia": "¿Qué odia o detesta?",
+    "teme": "¿Qué miedo lo haría actuar en contra de sí mismo?",
+    "fortalezas": "¿Cuáles son sus fortalezas operativas, las que se ven cuando tiene que resolver algo?",
+    "debilidades": "¿Y sus debilidades operativas? Piensa en la cara opuesta de sus fortalezas.",
+    "eneatipo": "¿Qué eneatipo le corresponde? Se deriva de su conducta, no de lo que dice de sí mismo; si quieres, propongo uno.",
+    "subtipo": "¿Con qué subtipo (Conservación, Social o Sexual) se expresa mejor?",
+    "arquetipo": "¿Qué arquetipo le corresponde? Sale de cruzar qué busca con cómo lo consigue; si quieres, propongo el cruce.",
+    "alineamiento_inicial": "¿Cómo se lo lee al empezar la historia, antes de conocerlo en profundidad?",
+    "alineamiento_revelado": "¿Cómo es en el fondo cuando la presión lo obliga a mostrar quién es? Describe la situación o el momento en que se revela.",
+    "deseo": "¿Qué quiere conseguir o evitar? No la meta externa: lo que lo mueve por dentro.",
+    "conflicto_interno": "¿Qué tensión lo parte por dentro?",
+    "conflicto_externo": "¿Qué fuerza del mundo se le opone y qué le exige?",
+    "rol_historia": "¿Qué papel cumple en la historia?",
+    "rol_narrativo": "¿Qué rol cumple frente al protagonista?",
+    "relacion_protagonista": "¿Qué relación tiene con el protagonista?",
+    "trasfondo": "¿Cómo llegó a ser quien es? Dos o tres momentos alcanzan.",
+    "arco": "¿Qué cambio propone su arco, de dónde a dónde?",
+    "mini_arc": "¿Qué cambio pequeño atraviesa en la historia?",
+    "acto_i": "¿Qué lo pone en movimiento en el Acto I?",
+    "acto_ii1": "¿Qué lo complica en la primera mitad del Acto II?",
+    "acto_ii2": "¿Qué lo lleva al límite en la segunda mitad del Acto II?",
+    "acto_iii": "¿Cómo se resuelve en el Acto III?",
+    "funcion_escena": "¿Para qué está en la escena? ¿Qué función cumple?",
+    "rasgo_distintivo": "¿Qué rasgo lo hace reconocible de inmediato?",
+    "aparicion": "¿Dónde y cuándo aparece?",
+}
+
+
+def _with_questions(plan: FieldPlan) -> FieldPlan:
+    """Attach the authored question to every field that has one."""
+    sections = tuple(
+        replace(
+            section,
+            fields=tuple(
+                replace(field, question=_QUESTIONS.get(field.key, ""))
+                for field in section.fields
+            ),
+        )
+        for section in plan.sections
+    )
+    return replace(plan, sections=sections)
+
+
+_LEVEL_1 = _with_questions(_LEVEL_1)
+_LEVEL_2 = _with_questions(_LEVEL_2)
+_LEVEL_3 = _with_questions(_LEVEL_3)
+
 PLANS: dict[str, FieldPlan] = {
     "1º": _LEVEL_1,
     "2º": _LEVEL_2,
@@ -355,6 +429,7 @@ def _progress(
         "key": field.key if field is not None else None,
         "label": field.label if field is not None else None,
         "hint": field.hint if field is not None else None,
+        "question": field.question if field is not None else None,
         "examples": list(field.examples) if field is not None else [],
         "optional": bool(field.optional) if field is not None else False,
         "covered": covered,

@@ -436,7 +436,8 @@ def test_fields_delta_settles_the_current_field_and_asks_the_next_one() -> None:
         assert state.turn_decision is not None
         served = state.turn_decision.field_progress
         assert served is not None and served["key"] == "apodo"
-        assert (response.question or "").startswith("Apodo.")
+        from guided_character_body import field_for
+        assert response.question == field_for("1º", "apodo").question
 
         field, progress = _field_cursor(store)
         assert field is not None and field.key == "apodo"
@@ -455,7 +456,8 @@ def test_fields_delta_settles_the_current_field_and_asks_the_next_one() -> None:
         )
         assert response.outcome is Outcome.QUESTION
         assert state and state.settled_fields == ["nombre", "apodo"]
-        assert (response.question or "").startswith("Edad.")
+        from guided_character_body import field_for
+        assert response.question == field_for("1º", "edad").question
 
     asyncio.run(scenario())
 
@@ -480,7 +482,8 @@ def test_fields_delta_that_does_not_settle_the_current_field_keeps_asking_it() -
             store, provider, fields_request(0, "nombre", progress), capabilities(),
         )
         assert response.outcome is Outcome.QUESTION
-        assert (response.question or "").startswith("Nombre.")
+        from guided_character_body import field_for
+        assert response.question == field_for("1º", "nombre").question
         assert state and state.settled_fields == []
         assert state.candidate.observations["deseo"] == "entender a Ganic"
 
@@ -527,7 +530,8 @@ def test_fields_plan_never_turns_an_in_plan_delta_into_a_proposal() -> None:
             capabilities(),
         )
         assert response.outcome is Outcome.QUESTION
-        assert (response.question or "").startswith("Raza/Especie.")
+        from guided_character_body import field_for
+        assert response.question == field_for("1º", "raza").question
         assert state and state.candidate.proposals == {}
 
     asyncio.run(scenario())
@@ -650,7 +654,8 @@ def test_a_placeholder_delta_does_not_settle_the_field() -> None:
                 store, provider, fields_request(0, "nombre", progress), capabilities(),
             )
             assert response.outcome is Outcome.QUESTION
-            assert (response.question or "").startswith("Nombre.")
+            from guided_character_body import field_for
+            assert response.question == field_for("1º", "nombre").question
             assert state and state.settled_fields == []
 
     asyncio.run(scenario())
@@ -716,7 +721,8 @@ def test_a_correction_rides_a_non_settling_delta_and_keeps_the_cursor() -> None:
         assert "fortalezas" not in state.candidate.accepted_canon
         # The cursor did not move.
         assert state.settled_fields == settled
-        assert (response.question or "").startswith("Debilidades.")
+        from guided_character_body import field_for
+        assert response.question == field_for("1º", "debilidades").question
         assert state.turn_decision is not None
         assert state.turn_decision.corrected_fields == (
             {"key": "fortalezas", "label": "Fortalezas"},
@@ -748,7 +754,8 @@ def test_a_mention_of_a_not_yet_asked_field_is_not_a_correction() -> None:
         assert state.candidate.observations["deseo"] == "entender a Ganic"
         assert "deseo" not in state.candidate.proposals
         assert state.settled_fields == []
-        assert (response.question or "").startswith("Nombre.")
+        from guided_character_body import field_for
+        assert response.question == field_for("1º", "nombre").question
         assert state.turn_decision is not None
         assert state.turn_decision.corrected_fields == ()
 
@@ -776,7 +783,8 @@ def test_a_delta_that_settles_the_current_field_still_settles_and_advances() -> 
         )
         assert state is not None
         assert state.settled_fields == ["nombre"]
-        assert (response.question or "").startswith("Apodo.")
+        from guided_character_body import field_for
+        assert response.question == field_for("1º", "apodo").question
         assert state.turn_decision is not None
         assert state.turn_decision.corrected_fields == ()
         assert "nombre" not in state.candidate.proposals
@@ -806,7 +814,8 @@ def test_the_drift_fallback_keeps_the_provider_delta() -> None:
             store, provider, fields_request(0, "nombre", progress), capabilities(),
         )
         assert response.field_key == "nombre"
-        assert (response.question or "").startswith("Nombre.")
+        from guided_character_body import field_for
+        assert response.question == field_for("1º", "nombre").question
         assert response.delta == {"deseo": "entender a Ganic"}
         assert state is not None and state.settled_fields == []
 
@@ -927,7 +936,8 @@ def test_fork_copies_the_draft_and_starts_a_fresh_transcript() -> None:
     assert forked.reference_name == "Hesia"
     assert forked.relation_goal == "hermana"
     assert forked.pending_question == question
-    assert question.startswith(f"{field.label}.")
+    assert question == field.question
+    assert "?" in question
     assert forked.turn_decision == decision
     assert forked.turn_decision is not None
     assert forked.turn_decision.kind == "field"
@@ -1001,3 +1011,22 @@ def test_fork_of_a_complete_plan_carries_the_complete_decision() -> None:
     assert forked.turn_decision is not None
     assert forked.turn_decision.kind == "complete"
     assert forked.revision == 0
+
+
+def test_a_provider_crash_is_logged_with_its_cause(caplog) -> None:
+    """Live incident 2026-11-22: a gateway 401 surfaced only as opaque "internal"."""
+    import logging as _logging
+
+    async def boom(_request, _token):
+        raise RuntimeError("gateway rejected the api key (401)")
+
+    store = _fields_store()
+    field, progress = _field_cursor(store)
+    assert field is not None
+    with caplog.at_level(_logging.WARNING):
+        response, _state = asyncio.run(
+            continue_session(store, boom, fields_request(0, field.key, progress), capabilities()),
+        )
+    assert response.outcome is Outcome.ERROR
+    assert "401" in caplog.text
+    assert "RuntimeError" in caplog.text
