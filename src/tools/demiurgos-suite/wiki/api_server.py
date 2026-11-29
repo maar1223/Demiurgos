@@ -13548,7 +13548,63 @@ app.include_router(
 # sync-endpoint threadpool (the old ``asyncio.run`` bridge crashed with a
 # cross-event-loop RuntimeError that was silently swallowed, masking every
 # import-card enrichment).
+# Phase 4 (T4.2): one-shot enrichment (text->JSON) prefers the configured
+# provider directly. Hermes keeps the conversational runs path; the gateway
+# stays as the fallback until T4.4 reduces it to ``/v1/runs`` only, so an
+# incomplete or legacy profile never regresses. Tests disable this seam
+# (``tests/conftest.py``) because resolving the operator's real profile must
+# never happen inside the suite.
+DIRECT_ONESHOT_ENABLED = True
+#: Test/ops injection point: a callable ``prompt -> raw text``. ``None`` means
+#: "resolve the active profile per call".
+DIRECT_ONESHOT_SEAM: Callable[[str], str] | None = None
+
+
+def _direct_enrichment(prompt: str) -> str | None:
+    """One enrichment prompt through the configured provider, or ``None``.
+
+    ``None`` means "use the gateway": no usable profile, the direct path is
+    disabled, or the call failed. Failures are logged with their closed
+    category only — the funnel's fail-open behaviour is unchanged.
+    """
+    if not DIRECT_ONESHOT_ENABLED:
+        return None
+    try:
+        if DIRECT_ONESHOT_SEAM is not None:
+            return DIRECT_ONESHOT_SEAM(prompt)
+        from assistant_direct_provider import (
+            DirectProviderClient,
+            read_direct_provider_config,
+        )
+        from import_enrichment import DEFAULT_TIMEOUT_SECONDS
+
+        config = read_direct_provider_config()
+        if config is None:
+            return None
+        # The funnel parses the reply itself (tolerant + validating), so the
+        # client returns raw text; json_mode only asks the provider for an
+        # object. The per-call timeout is the importer's own budget, so an
+        # overshoot aborts the request instead of billing in the background.
+        return DirectProviderClient(config).complete_sync(
+            prompt, json_mode=True, timeout=DEFAULT_TIMEOUT_SECONDS
+        )
+    except Exception as exc:  # noqa: BLE001 — fail-open to the gateway
+        logger.warning(
+            "direct enricher unavailable (%s); using the gateway",
+            getattr(exc, "category", type(exc).__name__),
+        )
+        return None
+
+
 def _sync_hermes_enricher(prompt: str, session_id: str) -> str:
+    """One-shot enrichment: direct provider first, gateway as fallback."""
+    direct = _direct_enrichment(prompt)
+    if direct is not None:
+        return direct
+    return _gateway_enricher(prompt, session_id)
+
+
+def _gateway_enricher(prompt: str, session_id: str) -> str:
     """Synchronous Hermes bridge honoring the extended total budget.
 
     Runs ``_run_hermes_sync`` on a worker thread so the extended total budget

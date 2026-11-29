@@ -165,6 +165,21 @@ def quiet_skill_router(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(api_server, "_SKILL_ROUTER", None, raising=False)
 
 
+@pytest.fixture(autouse=True)
+def quiet_direct_oneshot(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep one-shot calls on the gateway seam in tests (Phase 4, T4.2).
+
+    The production enrichment path prefers the configured provider directly,
+    resolving the operator's real profile from ``HERMES_HOME``. A test must
+    never read that profile or spend the operator's provider quota, so the
+    direct path is off unless a test opts in through the module flags.
+    """
+    api_server = sys.modules.get("api_server")
+    if api_server is not None:
+        monkeypatch.setattr(api_server, "DIRECT_ONESHOT_ENABLED", False, raising=False)
+        monkeypatch.setattr(api_server, "DIRECT_ONESHOT_SEAM", None, raising=False)
+
+
 def _reset_state_bound_caches() -> None:
     """Drop every cached object that captured the PREVIOUS test's state path.
 
