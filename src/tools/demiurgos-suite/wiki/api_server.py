@@ -8942,56 +8942,6 @@ def _hermes_api_base(url: str) -> str:
     return url.rstrip("/")
 
 
-# Phase 4 (T4.2): one-shot calls (text->text / text->JSON) prefer the
-# configured provider directly. Hermes keeps the conversational runs path; the
-# gateway stays as the fallback until T4.4 reduces it to ``/v1/runs`` only, so
-# an incomplete or legacy profile never regresses. Tests disable this seam
-# (``tests/conftest.py``) because resolving the operator's real profile must
-# never happen inside the suite.
-DIRECT_ONESHOT_ENABLED = True
-#: Test/ops injection point for single-shot prompts: ``prompt -> raw text``.
-#: ``None`` means "resolve the active profile per call".
-DIRECT_ONESHOT_SEAM: Callable[[str], str] | None = None
-
-
-async def _direct_text_completion(
-    prompt: str,
-    *,
-    reasoning_effort: str | None = None,
-    timeout: float | None = None,
-) -> str | None:
-    """One short prompt through the configured provider, or ``None``.
-
-    ``None`` means "use the gateway": the direct path is disabled, the profile
-    is incomplete/legacy, or the call failed. Callers keep their own fallback
-    and error semantics untouched. The request shape mirrors the gateway path
-    it replaces (same user-only message, no system prompt, no response_format)
-    because that shape is what parity was measured against.
-    """
-    if not DIRECT_ONESHOT_ENABLED:
-        return None
-    try:
-        if DIRECT_ONESHOT_SEAM is not None:
-            return DIRECT_ONESHOT_SEAM(prompt)
-        from assistant_direct_provider import (
-            DirectProviderClient,
-            read_direct_provider_config,
-        )
-
-        config = read_direct_provider_config()
-        if config is None:
-            return None
-        return await DirectProviderClient(config).complete(
-            prompt, reasoning_effort=reasoning_effort, timeout=timeout
-        )
-    except Exception as exc:  # noqa: BLE001 — fail-open to the gateway
-        logger.warning(
-            "direct one-shot unavailable (%s); using the gateway",
-            getattr(exc, "category", type(exc).__name__),
-        )
-        return None
-
-
 ACTIVITY_ADAPTER = HermesRunsActivityAdapter(
     _hermes_api_base(_GATEWAY_URL),
     api_key=_GATEWAY_KEY,
@@ -9294,24 +9244,13 @@ def _memory_world(mundo: str) -> str:
     return "" if mundo == GLOBAL_ASSISTANT_CONTEXT else str(mundo or "")
 
 
-async def _complete_memory(prompt: str) -> str:
-    """Memory extraction: configured provider first, gateway as fallback.
-
-    Structural parity was measured live (same candidate count/kinds/scopes and
-    comparable statement lengths); the gateway path stays as the fallback for
-    incomplete profiles and provider failures.
-    """
-    direct = await _direct_text_completion(prompt, reasoning_effort="none")
-    if direct is not None:
-        return direct
-    return await _run_hermes(prompt, reasoning_effort="none")
-
-
 def _memory_curator() -> MemoryCurator:
     """Lazy curator seam; tests replace ``_MEMORY_CURATOR`` directly."""
     global _MEMORY_CURATOR
     if _MEMORY_CURATOR is None:
-        _MEMORY_CURATOR = MemoryCurator(complete=_complete_memory)
+        _MEMORY_CURATOR = MemoryCurator(
+            complete=lambda prompt: _run_hermes(prompt, reasoning_effort="none"),
+        )
     return _MEMORY_CURATOR
 
 
@@ -13606,6 +13545,21 @@ app.include_router(
 # localized ``unavailable_copy`` when the gateway is unreachable so the
 # importer's fail-open contract holds end-to-end. The sync path never reuses
 # the async client singleton, so the bridge is safe to run from FastAPI's
+# sync-endpoint threadpool (the old ``asyncio.run`` bridge crashed with a
+# cross-event-loop RuntimeError that was silently swallowed, masking every
+# import-card enrichment).
+# Phase 4 (T4.2): one-shot enrichment (text->JSON) prefers the configured
+# provider directly. Hermes keeps the conversational runs path; the gateway
+# stays as the fallback until T4.4 reduces it to ``/v1/runs`` only, so an
+# incomplete or legacy profile never regresses. Tests disable this seam
+# (``tests/conftest.py``) because resolving the operator's real profile must
+# never happen inside the suite.
+DIRECT_ONESHOT_ENABLED = True
+#: Test/ops injection point: a callable ``prompt -> raw text``. ``None`` means
+#: "resolve the active profile per call".
+DIRECT_ONESHOT_SEAM: Callable[[str], str] | None = None
+
+
 def _direct_enrichment(prompt: str) -> str | None:
     """One enrichment prompt through the configured provider, or ``None``.
 
@@ -13650,9 +13604,6 @@ def _sync_hermes_enricher(prompt: str, session_id: str) -> str:
     return _gateway_enricher(prompt, session_id)
 
 
-# Sync-endpoint threadpool (the old ``asyncio.run`` bridge crashed with a
-# cross-event-loop RuntimeError that was silently swallowed, masking every
-# import-card enrichment).
 def _gateway_enricher(prompt: str, session_id: str) -> str:
     """Synchronous Hermes bridge honoring the extended total budget.
 
