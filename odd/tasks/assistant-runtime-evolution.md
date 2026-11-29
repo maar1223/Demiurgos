@@ -579,3 +579,21 @@ Phase 1 exit gate: **met** — a report produced after more than 64 KB of logs c
 - Nine non-blocking advisories, later work (never a reason to re-run this candidate): R1 cleartext-HTTP key transit (pre-existing adapter rule, already A5 in L39); R1 provider error body logged bounded (accepted pattern); **R2-001 the parity tool's `[candidate]` marker is clobbered when `variable_fields` is non-empty** (a real output defect of the new tool — fix next); R2-002 `run_site` is dead helper logic; R2-003 `_sync_hermes_enricher` still reads Hermes-only; R2-004 the parity probe hardcodes 120 s; R3-002 the worker-thread sync bridge is unproved (the named test runs on the main thread); R3-003 the fail-open guard stops before `default_base_url`/`_endpoint`, so an unknown provider with no base_url is untested; R3-004 the parity docstring names `_complete_memory` but the memory mode builds its own client.
 - Manifest: the correction's `time` import moved the recorded `sync_lore` evidence line, so `payload_manifest.json` was regenerated in `1b766d9`; `--check` green (197 files). Full suite at closure: **5,564 passed / 37 skipped / 0 failed**.
 - Delivery remains ordinary policy: everything is local; no push, no PR, no merge. The next assessed boundary is `1b766d9`.
+
+**L48 (review follow-ups closed, 2026-11-28):** commit `31bc7f0` closes the actionable advisories from L47.
+
+- R2-001 fixed: the parity tool accumulates the output markers, so a candidate site keeps `[candidate]` even when it has variable fields (test added).
+- R2-002 fixed: the unused `run_site` helper is gone.
+- R2-004 fixed: the memory probe uses `DEFAULT_TIMEOUT_SECONDS` instead of a bare `120.0`.
+- R3-004 fixed: the tool docstring now states that a candidate site calls the client directly because the product still routes it through the gateway.
+- R3-003 fixed: endpoint resolution lives inside `read_direct_provider_config`'s fail-open contract (unknown provider, no default and no base_url → `None`, never a raise; test added).
+- R3-002 addressed with a test that runs `complete_sync` from a `ThreadPoolExecutor` worker, mirroring the import bridge.
+- R2-003 (rename `_sync_hermes_enricher`) deliberately not done: it would touch ~20 references across tests for no behaviour change; the docstring names the routing.
+- `payload_manifest.json` regenerated in the same commit (the guard moved the recorded import line). Full suite: **5,567 passed / 37 skipped / 0 failed**.
+
+**L49 (T4.2 edit-suggest measured — kept on the gateway, 2026-11-28):** the last unmapped one-shot site was measured with the same live protocol and does not pass the differential either.
+
+- Fixture: existing `lore/faro-de-vael.md` ficha, base revision from its bytes, request "corrige el año a 1187 AE y agrega un párrafo sobre el incendio de 1210 AE". Validation used the product's own `_extract_proposal_json` + `_validate_proposal_payload`.
+- Both routes produced a **contract-valid proposal** on every sample, both mentioned 1187 and 1210 and kept the title. Content length: gateway 653, 641, 641, 641, 623, 516, 585 chars (it varies between its own runs); direct 368, 336, 382 (~55 % of the gateway's typical output). A session-id probe (623/516/585) ruled out a stable cache as the explanation.
+- The proposal content *is* the product here, so a systematically shorter proposal is the same class of quality change as materialization (L43). Decision: **edit-suggest stays on the gateway**. The parity tool keeps no candidate mode for it (it is not a structural site); re-measuring it is only needed if the product prompt is ever hardened to be self-sufficient.
+- T4.2 is now fully mapped: **import enrichment migrated**; materialization (L43), memory (L46) and edit-suggest (this entry) measured and kept on the gateway; vision already direct; semantic intent and skill routing already `/v1/runs` (T4.4's decision).
