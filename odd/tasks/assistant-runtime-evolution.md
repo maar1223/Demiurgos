@@ -507,3 +507,9 @@ Phase 1 exit gate: **met** — a report produced after more than 64 KB of logs c
 - **R3-001 closed by evidence, not by guessing:** `provision-hermes.sh` sets `set -euo pipefail` (line 33), so a failing `sha256_hex` propagates through the pipeline and the `||` branch does fire. Added an explicit non-empty `key` guard anyway so an empty hash can never become a path segment, and the warning now names the expected tools. Text-pinned in the tests.
 - Tests (text contracts on both platforms, same style as the existing provisioner contract tests): `test_provision_hermes.py` gained `test_provisioner_failures_name_expected_found_and_remedy` and `test_installer_and_boot_gates_name_expected_found_and_remedy`. Evidence: 225 passed / 5 skipped (provision, profile, installer contract) and 68 passed (launcher suites).
 - Route: inline (message contracts across the existing gates, tests alongside). Risk: item 5 (installer/launcher is the delivery surface). No behavior change beyond the wording and the defensive guard.
+
+**L38 (native review of T3.3, 2026-11-25):** approved, receipt burned, no blockers.
+
+- `gentle-ai review assess` on `e93d080..HEAD` → `high` (`process_boundary` + `shell_source`); the Owner granted consent through the native envelope. Lineage `review-3ff8112f833b440a`, target `sha256:6e2b972e…a4b4`, 7 paths / 99 lines, lenses `review-risk` + `review-readability` + `review-reliability`. Risk found nothing; state **approved**; `gentle-ai.review-acknowledged/v1` → `authority: burned`.
+- Three non-blocking advisories (later work): R2-001 the empty-key guard duplicates the warn text of the pipeline-failure branch (consolidate); R2-002 the POSIX pin-mismatch renders `nothing` while PS1 renders the raw empty value (align); R3 the empty-key branch itself is not executed by a test (only the warning text is pinned).
+- Delivery: the Owner authorized the push after the phase closed.
