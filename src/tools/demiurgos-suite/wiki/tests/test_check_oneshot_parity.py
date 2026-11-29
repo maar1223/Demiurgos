@@ -203,3 +203,26 @@ def test_cli_reports_failure_and_nonzero_exit(monkeypatch, capsys):
     assert exit_code == 1
     assert "FAIL" in out
     assert "overall: FAIL" in out
+
+
+def test_candidate_marker_survives_the_variable_fields(monkeypatch, capsys):
+    """R2-001: the [candidate] marker must not be clobbered by variable=. """
+    monkeypatch.setattr(
+        RUNNER_MODULE,
+        "run_site_many",
+        lambda site, count: [
+            {
+                "site": site,
+                "migrated": False,
+                "parity": True,
+                "variable_fields": ["topics"],
+                "mismatches": [],
+            }
+        ],
+    )
+
+    RUNNER_MODULE.main(["--site", "memory"])
+
+    out = capsys.readouterr().out
+    assert "[candidate]" in out
+    assert "variable=topics" in out

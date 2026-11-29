@@ -465,3 +465,35 @@ def test_total_budget_bounds_every_retry_attempt():
     assert excinfo.value.category == "timeout"
     assert len(attempts) == 2  # attempt 3 never starts: the 2 s budget is gone
     assert now[0] == 2.0
+
+
+def test_unknown_provider_without_base_url_fails_open(tmp_path):
+    """R3-003: endpoint resolution is inside the fail-open contract."""
+    config_path = _write_profile(
+        tmp_path,
+        "model:\n  provider: custom\n  default: deepseek-v4-flash\n",
+        "ASSISTANT_PROVIDER_API_KEY=sk-custom\n",
+    )
+
+    assert read_direct_provider_config(config_path) is None
+
+
+def test_sync_bridge_runs_from_a_pool_worker_thread():
+    """R3-002: the production bridge runs complete_sync on a threadpool worker."""
+    import concurrent.futures
+
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={
+            "choices": [{"message": {"content": "ok"}}],
+        })
+
+    client = _client(handler, _config())
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        result = pool.submit(client.complete_sync, "x").result(timeout=10)
+
+    assert result == "ok"
+    assert len(seen) == 1

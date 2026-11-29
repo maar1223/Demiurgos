@@ -201,8 +201,14 @@ def read_direct_provider_config(
 
     # Unknown ids (the legacy Hermes ``custom``) are still OpenAI-compatible
     # endpoints: validate the configured URL with the ``compatible`` rules.
-    endpoint_provider = provider if provider in _PROVIDERS else "compatible"
-    base_url = _endpoint(endpoint_provider, raw_base or default_base_url(provider))
+    # The resolution stays inside the fail-open contract: a provider with no
+    # default and no base_url is "cannot call directly", never a raise.
+    try:
+        endpoint_provider = provider if provider in _PROVIDERS else "compatible"
+        base_url = _endpoint(endpoint_provider, raw_base or default_base_url(provider))
+    except Exception as exc:  # noqa: BLE001 — fail-open: never block a caller
+        logger.info("Direct provider endpoint resolution failed: %s", exc)
+        return None
     if base_url is None:
         logger.info("Direct provider endpoint refused for provider %s", provider)
         return None

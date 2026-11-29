@@ -20,8 +20,9 @@ The runner calls the product's own functions, not a reimplementation:
 
 - gateway: ``api_server._run_hermes_sync`` (enrichment) and
   ``api_server._run_hermes`` (memory), the exact payloads the product sends;
-- direct: ``api_server._direct_enrichment`` and ``api_server._complete_memory``,
-  the direct-first paths added by T4.2.
+- direct: ``api_server._direct_enrichment`` for the migrated site, and for a
+  candidate site (memory) the exact ``DirectProviderClient`` call a migration
+  would make, because the product still routes that site through the gateway.
 
 It is read-only, uses only synthetic fixtures (no author content), never
 prints a credential, and is not part of the install payload.
@@ -297,6 +298,7 @@ def run_site_many(site: str, count: int) -> list[dict[str, Any]]:
     async def _direct_candidate() -> str:
         """The call a memory migration WOULD make (measured, not shipped)."""
         from assistant_direct_provider import (
+            DEFAULT_TIMEOUT_SECONDS,
             DirectProviderClient,
             read_direct_provider_config,
         )
@@ -305,7 +307,7 @@ def run_site_many(site: str, count: int) -> list[dict[str, Any]]:
         if config is None:
             return ""
         return await DirectProviderClient(config).complete(
-            prompt, reasoning_effort="none", timeout=120.0
+            prompt, reasoning_effort="none", timeout=DEFAULT_TIMEOUT_SECONDS
         )
 
     async def _many() -> list[dict[str, Any]]:
@@ -318,11 +320,6 @@ def run_site_many(site: str, count: int) -> list[dict[str, Any]]:
         return out
 
     return asyncio.run(_many())
-
-
-def run_site(site: str) -> dict[str, Any]:
-    """One run of a single site (tests and diagnostics)."""
-    return run_site_many(site, 1)[0]
 
 
 # ---------------------------------------------------------------------------
@@ -358,11 +355,14 @@ def main(argv: list[str] | None = None) -> int:
         for report in reports:
             status = "PASS" if report.get("parity") else "FAIL"
             metric = report.get("metric") or report.get("error") or ""
-            extra = "" if report.get("migrated", True) else " [candidate]"
+            parts = []
+            if not report.get("migrated", True):
+                parts.append("[candidate]")
             if report.get("variable_fields"):
-                extra = f" variable={','.join(report['variable_fields'])}"
+                parts.append(f"variable={','.join(report['variable_fields'])}")
             if report.get("mismatches"):
-                extra += f" mismatches={','.join(report['mismatches'])}"
+                parts.append(f"mismatches={','.join(report['mismatches'])}")
+            extra = (" " + " ".join(parts)) if parts else ""
             print(f"  {report['site']:<11} run {report['run']}  {status}  {metric}{extra}")
         print(f"overall: {'PASS' if ok else 'FAIL'}")
     return 0 if ok else 1
