@@ -116,21 +116,21 @@ function Invoke-FetchPinnedCheckout([string]$dest) {
         Fail "invalid pinned commit '$pin' (expected 40 hexadecimal characters)"
     }
     & $gitBin init -q $dest
-    if ($LASTEXITCODE -ne 0) { Fail "cannot initialise the runtime checkout at $dest (is git installed?)" }
+    if ($LASTEXITCODE -ne 0) { Fail "cannot initialise the runtime checkout at $dest (expected a usable git on PATH); install git, or fix permissions at $dest, and re-run" }
     & $gitBin -C $dest remote add origin $forkUrl
-    if ($LASTEXITCODE -ne 0) { Fail "cannot configure the runtime fork remote ($forkUrl)" }
+    if ($LASTEXITCODE -ne 0) { Fail "cannot configure the runtime fork remote in $dest (expected origin $forkUrl); fix permissions or disk space at $dest and re-run" }
     & $gitBin -C $dest fetch --depth 1 origin $pin
-    if ($LASTEXITCODE -ne 0) { Fail "cannot fetch the pinned commit $pin from $forkUrl" }
+    if ($LASTEXITCODE -ne 0) { Fail "cannot fetch the pinned commit $pin from $forkUrl (expected the fork to serve that commit); check network access and re-run" }
     & $gitBin -C $dest checkout -q FETCH_HEAD
-    if ($LASTEXITCODE -ne 0) { Fail "cannot check out the pinned commit $pin" }
+    if ($LASTEXITCODE -ne 0) { Fail "cannot check out the pinned commit $pin in $dest (expected the fetched tree to contain it); re-run" }
     if ((Get-CheckoutHead $dest) -ne $pin) {
-        Fail "expected pin $pin, the fetched checkout reports $(Get-CheckoutHead $dest)"
+        Fail "expected pin $pin, the fetched checkout reports $(Get-CheckoutHead $dest); fix the pin or the fork and re-run"
     }
     # S3: the Demiurgos patch (tool_choice "none" -> empty toolset) must be in
     # the pinned tree, not merely in the fork's history.
     $server = Join-Path $dest "gateway\platforms\api_server.py"
     if (-not (Select-String -LiteralPath $server -Pattern "no_tools" -Quiet)) {
-        Fail "the pinned tree at $dest does not carry the Demiurgos no_tools patch (S3)"
+        Fail "expected the Demiurgos no_tools patch in the tree at $dest, found none; fix the pin and re-run"
     }
 }
 

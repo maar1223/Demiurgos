@@ -810,7 +810,7 @@ verify_product_runtime() {
     local checker="$SCRIPT_DIR/provision-hermes.sh"
     [ -f "$checker" ] || return 0
     if ! bash "$checker" --check --install-root "$PRODUCT_ROOT"; then
-        printf 'Hermes runtime rejected: the product checkout is not at the expected pin (S7).\n' >&2
+        printf 'Hermes runtime rejected: the product checkout is not at the expected pin (S7); re-run the Demiurgos installer to repair it, or point HERMES_BIN at a usable runtime.\n' >&2
         HERMES_BIN=""
     fi
 }

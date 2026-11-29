@@ -430,3 +430,32 @@ def test_installers_disable_browser_and_computer_use_toolsets():
     for rel in ("scripts/install-demiurgos.sh", "scripts/install-demiurgos.ps1", "install.sh"):
         text = _text(REPO_ROOT / rel)
         assert "merge_disabled_toolsets" in text, rel
+
+
+# ---------------------------------------------------------------------------
+# T3.3: install/boot failures name expected-vs-found and a remedy
+# ---------------------------------------------------------------------------
+
+
+def test_provisioner_failures_name_expected_found_and_remedy():
+    sh = _text(PROVISION_SH)
+    assert "expected a usable git on PATH" in sh
+    assert "expected the fork to serve that commit" in sh
+    assert "expected the Demiurgos no_tools patch" in sh
+    assert "expected sha256sum or shasum" in sh
+    ps = _text(PROVISION_PS1)
+    assert "expected a usable git on PATH" in ps
+    assert "expected the fork to serve that commit" in ps
+    assert "expected the Demiurgos no_tools patch" in ps
+
+
+def test_installer_and_boot_gates_name_expected_found_and_remedy():
+    sh = _text(REPO_ROOT / "scripts" / "install-demiurgos.sh")
+    assert "expected x86_64 or aarch64" in sh
+    assert "expected an atomic rename inside" in sh
+    assert "expected a JSON data-root record" in sh
+    ps = _text(REPO_ROOT / "scripts" / "install-demiurgos.ps1")
+    assert "expected a junction created by this installer" in ps
+    assert "expected a JSON data-root record" in ps
+    launcher = _text(REPO_ROOT / "scripts" / "start-demiurgos.sh")
+    assert "re-run the Demiurgos installer to repair it" in launcher

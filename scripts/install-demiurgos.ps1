@@ -580,7 +580,7 @@ function Invoke-CommitStaging {
         if ($currentItem.LinkType) {
             $currentItem.Delete()
         } else {
-            Fail "current exists and is not a junction; refusing to clobber it"
+            Fail "current exists and is not a junction (expected a junction created by this installer); remove or repair it, then re-run"
         }
     }
     New-Item -ItemType Junction -Path $current -Target $target | Out-Null
@@ -728,7 +728,7 @@ function Get-PointerValue {
         if ($record.data_root) { return [string]$record.data_root }
         return ""
     } catch {
-        Fail "data-root pointer $pointerFile is unreadable; refusing to guess"
+        Fail "data-root pointer $pointerFile is unreadable (expected a JSON data-root record); fix or delete it and re-run"
     }
 }
 

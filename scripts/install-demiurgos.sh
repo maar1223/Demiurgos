@@ -206,7 +206,7 @@ uv_arch() {
     case "$ARCH" in
         x86_64|amd64) printf 'x86_64' ;;
         aarch64|arm64) printf 'aarch64' ;;
-        *) fail "unsupported architecture: $ARCH" ;;
+        *) fail "unsupported architecture: expected x86_64 or aarch64, found $ARCH; use a supported machine or the manual install alternative from the installation guide" ;;
     esac
 }
 
@@ -578,7 +578,7 @@ commit_staging() {
         || { rm -rf "$STAGE_DIR"; fail "cannot move the staged app into app/$VERSION (staging is on the same filesystem); re-run"; }
     STAGE_DIR=""
     ln -sfn "app/$VERSION" "$INSTALL_ROOT/current" \
-        || fail "cannot flip current -> app/$VERSION; the previous version (if any) is untouched"
+        || fail "cannot flip current -> app/$VERSION (expected an atomic rename inside $INSTALL_ROOT); fix permissions there and re-run — the previous version, if any, is untouched"
     printf 'install-demiurgos: installed %s at %s/current\n' "$VERSION" "$INSTALL_ROOT" >&2
 }
 
@@ -795,7 +795,7 @@ bootstrap_data_root() {
             seed_methodology_payload
             return 0
         fi
-        fail "data-root pointer $POINTER_FILE is unreadable; refusing to guess"
+        fail "data-root pointer $POINTER_FILE is unreadable (expected a JSON data-root record); fix or delete it and re-run"
     fi
 
     # 4. Bootstrap-once the default <documents>/Demiurgos.

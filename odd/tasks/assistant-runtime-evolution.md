@@ -80,7 +80,7 @@ Acceptance: (a) a dead gateway is restarted automatically with bounded backoff a
 | T2.4 | Wire the golden set into the update/release checklist | S7 | inline | done | see L31 |
 | T3.1 | Measure the install budget: steps, components, sizes, prerequisites | S4 | inline | done (L33) | see L33 |
 | T3.2 | Remove provisioning nothing consumes; keep the one-command path | S3, S4 | inline | done (L35; browser+cua cut; ffmpeg/node are required PM packages) | see L35 |
-| T3.3 | Actionable failures: expected-vs-found with remedy on every install/boot gate | S4 | inline | pending | — |
+| T3.3 | Actionable failures: expected-vs-found with remedy on every install/boot gate | S4 | inline | done (L37) | see L37 |
 | T3.4 | Publish before/after measurements in the install docs | S4 | inline | done (L35, before/after in `docs/install/INSTALL_BUDGET.md`) | see L35 |
 | T4.1 | Provider client for single-shot calls (reuse `assistant_provider_adapters` defaults) | S1, S3 | inline | pending | — |
 | T4.2 | Migrate one-shot call sites: import enrichment, semantic intent, edit-suggest, materialization, memory, vision | S1, S3 | inline | pending | — |
@@ -499,3 +499,11 @@ Phase 1 exit gate: **met** — a report produced after more than 64 KB of logs c
   - **R3-003 (SUGGESTION)** the parity fix still pins the count (`== 2`); deriving the expected count from the scanner source would be stronger.
   - **R3-004 (SUGGESTION)** a non-mapping user config is replaced by a minimal mapping (the module's existing deliberate behavior); warn/refuse would be safer.
 - Delivery remains ordinary policy: the commits are local and unpushed until the Owner says so.
+
+**L37 (T3.3 actionable failures + R3-001, 2026-11-25):** audited every hard failure on the install and boot gates; closed the ones that did not name expected-vs-found plus a remedy.
+
+- Already compliant before this task (kept as-is): floors (`computer says macOS X, glibc Y, free disk Z` vs the required constant), version resolve, download/signature/checksum failures, uv provisioning, staged require-hashes install, `check_runtime` (runtime path, pin and launcher each with expected/found/re-run).
+- Improved (now expected-vs-found + remedy), POSIX and PS1 in parity: `provision-hermes` git/remote/fetch/checkout/pin-mismatch/no_tools-patch/move-aside/install-checkout failures; core `unsupported architecture` (expected x86_64/aarch64, found the actual), `current` flip (expected an atomic rename inside the install root), unreadable data-root pointer (expected a JSON record; fix or delete); PS1 `current` not-a-junction (expected the installer's junction); launcher pin rejection now names the repair action.
+- **R3-001 closed by evidence, not by guessing:** `provision-hermes.sh` sets `set -euo pipefail` (line 33), so a failing `sha256_hex` propagates through the pipeline and the `||` branch does fire. Added an explicit non-empty `key` guard anyway so an empty hash can never become a path segment, and the warning now names the expected tools. Text-pinned in the tests.
+- Tests (text contracts on both platforms, same style as the existing provisioner contract tests): `test_provision_hermes.py` gained `test_provisioner_failures_name_expected_found_and_remedy` and `test_installer_and_boot_gates_name_expected_found_and_remedy`. Evidence: 225 passed / 5 skipped (provision, profile, installer contract) and 68 passed (launcher suites).
+- Route: inline (message contracts across the existing gates, tests alongside). Risk: item 5 (installer/launcher is the delivery surface). No behavior change beyond the wording and the defensive guard.

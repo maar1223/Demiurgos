@@ -130,19 +130,19 @@ fetch_pinned_checkout() {
     is_valid_pin "$HERMES_PIN" \
         || fail "invalid pinned commit '$HERMES_PIN' (expected 40 hexadecimal characters)"
     "$GIT_BIN" init -q "$dest" \
-        || fail "cannot initialise the runtime checkout at $dest (is git installed?)"
+        || fail "cannot initialise the runtime checkout at $dest (expected a usable git on PATH); install git, or fix permissions at $dest, and re-run"
     "$GIT_BIN" -C "$dest" remote add origin "$HERMES_FORK_URL" \
-        || fail "cannot configure the runtime fork remote ($HERMES_FORK_URL)"
+        || fail "cannot configure the runtime fork remote in $dest (expected origin $HERMES_FORK_URL); fix permissions or disk space at $dest and re-run"
     "$GIT_BIN" -C "$dest" fetch --depth 1 origin "$HERMES_PIN" \
-        || fail "cannot fetch the pinned commit $HERMES_PIN from $HERMES_FORK_URL"
+        || fail "cannot fetch the pinned commit $HERMES_PIN from $HERMES_FORK_URL (expected the fork to serve that commit); check network access and re-run"
     "$GIT_BIN" -C "$dest" checkout -q FETCH_HEAD \
-        || fail "cannot check out the pinned commit $HERMES_PIN"
+        || fail "cannot check out the pinned commit $HERMES_PIN in $dest (expected the fetched tree to contain it); re-run"
     [ "$(checkout_head "$dest")" = "$HERMES_PIN" ] \
-        || fail "expected pin $HERMES_PIN, the fetched checkout reports $(checkout_head "$dest")"
+        || fail "expected pin $HERMES_PIN, the fetched checkout reports $(checkout_head "$dest" || echo nothing); fix the pin or the fork and re-run"
     # S3: the Demiurgos patch (tool_choice "none" -> empty toolset) must be
     # present in the pinned tree, not merely in the fork's history.
     grep -q 'no_tools' "$dest/gateway/platforms/api_server.py" \
-        || fail "the pinned tree at $dest does not carry the Demiurgos no_tools patch (S3)"
+        || fail "expected the Demiurgos no_tools patch in the tree at $dest, found none; fix the pin and re-run"
 }
 
 # Replace a stale checkout only after the pinned tree is fully fetched.
@@ -160,11 +160,11 @@ provision_checkout() {
     if [ -e "$AGENT_ROOT" ]; then
         backup="$INSTALL_ROOT/hermes-agent.previous-$(date +%Y%m%d%H%M%S)"
         mv "$AGENT_ROOT" "$backup" \
-            || { rm -rf "$staging"; fail "cannot move the previous checkout aside to $backup"; }
+            || { rm -rf "$staging"; fail "cannot move the previous checkout aside to $backup (expected write access at $INSTALL_ROOT); fix permissions and re-run"; }
         warn "previous runtime checkout moved to $backup"
     fi
     mv "$staging/tree" "$AGENT_ROOT" \
-        || { rm -rf "$staging"; fail "cannot install the pinned checkout at $AGENT_ROOT"; }
+        || { rm -rf "$staging"; fail "cannot install the pinned checkout at $AGENT_ROOT (expected write access there); fix permissions and re-run"; }
     rm -rf "$staging"
 }
 
@@ -251,7 +251,15 @@ seed_declined_packages() {
         return 0
     }
     key="$(printf '%s' "$agent_abs" | sha256_hex | cut -c1-16)" || {
-        warn "no sha256 tool available; browser and cua-driver will install"
+        warn "no sha256 tool available (expected sha256sum or shasum); browser and cua-driver will install"
+        return 0
+    }
+    # pipefail makes the pipeline fail when no hash tool exists, but the empty
+    # hash must never become a key: an empty key would write the record beside
+    # the installs directory and report a success that PM ignores (review
+    # R3-001).
+    [ -n "$key" ] || {
+        warn "no sha256 tool available (expected sha256sum or shasum); browser and cua-driver will install"
         return 0
     }
     state="$HERMES_HOME/installs/$key"
