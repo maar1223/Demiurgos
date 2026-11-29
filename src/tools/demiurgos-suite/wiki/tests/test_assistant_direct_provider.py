@@ -438,3 +438,30 @@ def test_error_text_never_carries_the_api_key():
         asyncio.run(client.complete("x"))
 
     assert key not in str(excinfo.value) + repr(excinfo.value)
+
+
+
+def test_total_budget_bounds_every_retry_attempt():
+    """R3-001: the caller's budget is TOTAL, not per attempt."""
+    now = [0.0]
+    attempts: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        attempts.append(1)
+        raise httpx.ReadTimeout("stall", request=request)
+
+    client = DirectProviderClient(
+        _config(timeout=2.0),
+        transport=httpx.MockTransport(handler),
+        sleep=lambda seconds: now.__setitem__(0, now[0] + seconds),
+        clock=lambda: now[0],
+        max_attempts=5,
+    )
+    import asyncio
+
+    with pytest.raises(ProviderCallError) as excinfo:
+        asyncio.run(client.complete("x"))
+
+    assert excinfo.value.category == "timeout"
+    assert len(attempts) == 2  # attempt 3 never starts: the 2 s budget is gone
+    assert now[0] == 2.0

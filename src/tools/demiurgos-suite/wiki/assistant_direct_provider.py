@@ -32,6 +32,7 @@ import inspect
 import json
 import logging
 import os
+import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -296,22 +297,34 @@ class DirectProviderClient:
         *,
         transport: httpx.AsyncBaseTransport | httpx.BaseTransport | None = None,
         sleep: Callable[[float], Any] | None = None,
+        clock: Callable[[], float] | None = None,
         max_attempts: int = MAX_ATTEMPTS,
     ) -> None:
         self._config = config
         self._transport = transport
         self._sleep = sleep or asyncio.sleep
+        self._clock = clock or time.monotonic
         self._max_attempts = max(1, int(max_attempts))
 
     @property
     def config(self) -> DirectProviderConfig:
         return self._config
 
-    async def _backoff(self, attempt: int) -> None:
-        delay = _RETRY_BACKOFF_BASE_SECONDS * (2 ** (attempt - 1))
+    async def _wait_for_retry(self, attempt: int, deadline: float) -> bool:
+        """Sleep the bounded backoff only while the TOTAL budget still allows it.
+
+        The budget belongs to the whole call, not to each attempt: three
+        attempts at a 120 s budget must still finish near 120 s, never near
+        363 s, before the caller's gateway fallback runs.
+        """
+        remaining = deadline - self._clock()
+        if remaining <= 0:
+            return False
+        delay = min(_RETRY_BACKOFF_BASE_SECONDS * (2 ** (attempt - 1)), remaining)
         result = self._sleep(delay)
         if inspect.isawaitable(result):
             await result
+        return True
 
     async def complete(
         self,
@@ -334,17 +347,21 @@ class DirectProviderClient:
         url = f"{self._config.base_url.rstrip('/')}/chat/completions"
         headers = _headers(self._config, session_id)
         budget = timeout if timeout is not None else self._config.timeout
+        deadline = self._clock() + budget
 
-        async with httpx.AsyncClient(
-            transport=self._transport,
-            timeout=httpx.Timeout(budget, connect=min(10.0, budget)),
-        ) as client:
+        async with httpx.AsyncClient(transport=self._transport) as client:
             for attempt in range(1, self._max_attempts + 1):
+                remaining = deadline - self._clock()
+                if remaining <= 0:
+                    logger.error("Direct provider budget exhausted: %s", self._config.provider)
+                    raise ProviderCallError("timeout") from None
                 try:
-                    response = await client.post(url, json=payload, headers=headers)
+                    response = await client.post(
+                        url, json=payload, headers=headers,
+                        timeout=httpx.Timeout(remaining, connect=min(10.0, remaining)),
+                    )
                 except (httpx.TimeoutException, TimeoutError):
-                    if attempt < self._max_attempts:
-                        await self._backoff(attempt)
+                    if attempt < self._max_attempts and await self._wait_for_retry(attempt, deadline):
                         continue
                     logger.error("Direct provider timeout: %s", self._config.provider)
                     raise ProviderCallError("timeout") from None
@@ -353,8 +370,7 @@ class DirectProviderClient:
                     # proxy) maps to one category. Letting an httpx error escape
                     # would leak the request — and its Authorization header —
                     # through the exception's ``request`` attribute.
-                    if attempt < self._max_attempts:
-                        await self._backoff(attempt)
+                    if attempt < self._max_attempts and await self._wait_for_retry(attempt, deadline):
                         continue
                     logger.error(
                         "Direct provider unreachable (%s): %s",
@@ -376,8 +392,8 @@ class DirectProviderClient:
                     if (
                         response.status_code in _RETRYABLE_STATUS
                         and attempt < self._max_attempts
+                        and await self._wait_for_retry(attempt, deadline)
                     ):
-                        await self._backoff(attempt)
                         continue
                     raise ProviderCallError(
                         category, status_code=response.status_code
