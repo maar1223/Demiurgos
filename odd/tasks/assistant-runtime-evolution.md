@@ -83,9 +83,9 @@ Acceptance: (a) a dead gateway is restarted automatically with bounded backoff a
 | T3.3 | Actionable failures: expected-vs-found with remedy on every install/boot gate | S4 | inline | done (L37) | see L37 |
 | T3.4 | Publish before/after measurements in the install docs | S4 | inline | done (L35, before/after in `docs/install/INSTALL_BUDGET.md`) | see L35 |
 | T4.1 | Provider client for single-shot calls (reuse `assistant_provider_adapters` defaults) | S1, S3 | inline | done (L39) | cd81ab0 |
-| T4.2 | Migrate one-shot call sites: import enrichment, semantic intent, edit-suggest, materialization, memory, vision | S1, S3 | inline | in progress: import enrichment + memory done (L40-L41, L44); materialization measured and kept on the gateway (L43); 3 sites pending | 3517144, d7c6511 |
+| T4.2 | Migrate one-shot call sites: import enrichment, semantic intent, edit-suggest, materialization, memory, vision | S1, S3 | inline | in progress: import enrichment done (L40-L41); materialization (L43) and memory (L46) measured and kept on the gateway; edit-suggest pending measurement | 3517144 |
 | T4.3 | Differential parity: identical output per migrated prompt vs the gateway path | S3, S7 | inline | pending | — |
-| T4.4 | Reduce Hermes to `/v1/runs` only; document the reduced contract | S1, S9 | inline | pending | — |
+| T4.4 | Reduce Hermes to `/v1/runs` only; document the reduced contract | S1, S9 | inline | pending — premise revised in L46: system-prompt-dependent sites may have to stay or be hardened first | — |
 | T5.1 | `OwnRunsAdapter` skeleton behind the Protocol (MCP client, model client, SSE) | S1, S9 | inline | pending | — |
 | T5.2 | First-party session store and history replay | S1 | inline | pending | — |
 | T5.3 | Config switch with Hermes as default and a one-line kill switch | S3, S9 | inline | pending | — |
@@ -236,6 +236,7 @@ Every phase states entry criteria, exit criteria, estimated sessions (estimate, 
 7. Recovery surface: non-blocking banner in the assistant panel, or a modal dialog? (A modal interrupts imports and edits in progress; a banner does not.)
 8. Backoff parameters: is 3 attempts at 5 s / 15 s / 45 s the right starting point, or should the last attempt be manual-only?
 9. Does a gateway-only restart suffice for `pendingReload` (the new configuration is read on start), or does that state still require a platform restart?
+10. **T4.4 premise (raised by L43/L46):** several one-shot sites depend on the Hermes agent system prompt (generative prose, memory-kind taxonomy). Do they stay on `chat-completions` (T4.4 becomes "document the reduced contract" instead of "remove it"), or does each product prompt get hardened to be self-sufficient and re-measured with `scripts/check_oneshot_parity.py`?
 
 ## Resume protocol (for future sessions)
 
@@ -560,3 +561,12 @@ Phase 1 exit gate: **met** — a report produced after more than 64 KB of logs c
 **L45 (RDD assessment of the open slice after T4.2 memory, 2026-11-28):** `assess --base-ref 976b05b --committed-only` → `risk: medium` (`executable_change`), `review_due: false`, `review_due_reason: under_budget`; the reviewed boundary remains `976b05b` and the Phase 4 slice stays pending.
 
 **Remaining T4.2 map (deliberate):** import enrichment and memory extraction are migrated. `materialization` stays on the gateway (L43: generative prose depends on the Hermes agent system prompt). `edit-suggest` is generative JSON and must be measured the same way before any migration. `vision` is already direct (`sync_lore.providers.llm`). `semantic intent` and skill routing already use `/v1/runs` and belong to T4.4's reduced-contract decision.
+
+**L46 (T4.3 control-based differential: memory reverted, tool shipped, 2026-11-28):** a single gateway-vs-direct comparison cannot separate a regression from an LLM's normal variance, so the check was redesigned with a control.
+
+- New dev tool `scripts/check_oneshot_parity.py` (not in the payload): runs the gateway path TWICE as a control and excludes from the verdict every field that already varies between those two gateway runs; the verdict covers the stable fields only. It calls the product's own functions (`_run_hermes_sync`/`_run_hermes`, `_direct_enrichment`, and for a candidate site the call a migration would make), uses synthetic fixtures only, prints PASS/FAIL per run or `--json`, and exits non-zero on divergence. 10 unit tests cover the control semantics and the CLI.
+- Result on the migrated site: **enrichment PASSED 3/3 runs and 2/2 reruns** (classifications stable and equal; relationships were variable in the control, so they were correctly excluded). The direct path stays for enrichment.
+- Result on memory: the control (two gateway runs) produced the stable pair `[canon, preference]` in 4/4 dedicated samples, while the direct path labelled the canon correction as `fact` in roughly half its runs (3 of 5 earlier samples, 1 of 2 in the tool). `kind` drives the topic key and the persistence policy, so this is a real behaviour change, not wording variance. **Commit `d7c6511` was reverted (`cb3dbb6`)**; memory extraction stays on the gateway. The cause is the same as L43: the gateway runs the full Hermes agent with its own system prompt, and that guidance is what keeps the kind taxonomy stable.
+- The probe keeps a `memory` **candidate** mode (`[candidate]` in the output, not migrated) so a future prompt-hardening change can be measured before it ships.
+- Consequence for T4.4: the exit "Hermes only `/v1/runs`" is not reachable as written while system-prompt-dependent sites exist. Either those sites stay on `chat-completions` (T4.4 documents the reduced contract instead of removing it) or each product prompt is hardened to be self-sufficient and re-measured. Recorded as open question 10; it is the Owner's decision at T4.4.
+- State after this entry: T4.2 has one migrated site (import enrichment); materialization (L43) and memory (this entry) are measured and kept on the gateway; `edit-suggest` still needs a measurement; `vision` is already direct; semantic intent and skill routing already use `/v1/runs`. Full suite green with the revert and the tool; manifest unchanged.
