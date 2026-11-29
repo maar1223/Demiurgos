@@ -942,3 +942,65 @@ def test_provision_writes_api_server_markdown_hint(tmp_path):
     }
     assert "Markdown" in API_SERVER_PLATFORM_HINT
     assert "No markdown formatting" not in API_SERVER_PLATFORM_HINT
+
+
+# -- merge_disabled_toolsets (Phase 3 T3.2: research-only assistant) ---------
+
+
+def test_merge_disabled_toolsets_adds_the_names_and_preserves_siblings(tmp_path):
+    """Spec 'research only, no browser automation/desktop control': the browser
+    and computer_use toolsets are appended to agent.disabled_toolsets; every
+    prior entry and every other key survives, and a re-run is a no-op."""
+    from hermes_profile_config import merge_disabled_toolsets
+
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        textwrap.dedent(
+            """\
+            model: test-model
+            agent:
+              disabled_toolsets:
+                - kanban
+            """
+        ),
+        encoding="utf-8",
+    )
+
+    assert merge_disabled_toolsets(config, ("browser", "computer_use")) is True
+
+    data = _read_yaml(config)
+    assert data["agent"]["disabled_toolsets"] == ["kanban", "browser", "computer_use"]
+    assert data["model"] == "test-model"
+    assert not list(config.parent.glob(f".{config.name}.*.tmp"))
+
+    assert merge_disabled_toolsets(config, ("browser", "computer_use")) is False
+    assert _read_yaml(config)["agent"]["disabled_toolsets"] == [
+        "kanban",
+        "browser",
+        "computer_use",
+    ]
+
+
+def test_merge_disabled_toolsets_creates_missing_blocks(tmp_path):
+    """A config without agent/disabled_toolsets gets them created, never a crash."""
+    from hermes_profile_config import merge_disabled_toolsets
+
+    config = tmp_path / "nested" / "config.yaml"
+    assert merge_disabled_toolsets(config, ("browser",)) is True
+    assert _read_yaml(config)["agent"]["disabled_toolsets"] == ["browser"]
+
+
+def test_merge_disabled_toolsets_coerces_a_scalar_and_ignores_non_mappings(tmp_path):
+    """A scalar disabled_toolsets is coerced to a list; a non-mapping document
+    becomes a valid mapping instead of raising."""
+    from hermes_profile_config import merge_disabled_toolsets
+
+    scalar = tmp_path / "scalar.yaml"
+    scalar.write_text("agent:\n  disabled_toolsets: kanban\n", encoding="utf-8")
+    assert merge_disabled_toolsets(scalar, ("browser",)) is True
+    assert _read_yaml(scalar)["agent"]["disabled_toolsets"] == ["kanban", "browser"]
+
+    broken = tmp_path / "list.yaml"
+    broken.write_text("- just\n- a list\n", encoding="utf-8")
+    assert merge_disabled_toolsets(broken, ("browser",)) is True
+    assert _read_yaml(broken)["agent"]["disabled_toolsets"] == ["browser"]

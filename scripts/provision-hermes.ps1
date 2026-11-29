@@ -206,9 +206,42 @@ function Invoke-SeedProfile {
     }
 }
 
+function Invoke-SeedDeclinedPackages {
+    # Research-only assistant (Phase 3 T3.2): decline Hermes' optional defaults,
+    # Chromium (browser automation) and cua-driver (desktop control), through
+    # PM's own per-installation record so a bare pm install/update never re-adds
+    # them. An existing record is the user's explicit choice and is never
+    # overwritten. web_search/web_extract (research) need neither binary.
+    if (-not (Test-Path -LiteralPath $agentRoot -PathType Container)) {
+        Write-Warn "cannot resolve the runtime checkout; optional-package declines not recorded"
+        return
+    }
+    $agentAbs = (Resolve-Path -LiteralPath $agentRoot).Path
+    $hasher = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $bytes = $hasher.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($agentAbs))
+    } finally {
+        $hasher.Dispose()
+    }
+    $key = (-join ($bytes | ForEach-Object { $_.ToString("x2") })).Substring(0, 16)
+    $state = Join-Path (Join-Path $hermesHome "installs") $key
+    $record = Join-Path $state "declined-packages.json"
+    if (Test-Path -LiteralPath $record -PathType Leaf) {
+        Write-Log "optional-package declines already recorded at $record (left untouched)"
+        return
+    }
+    New-Item -ItemType Directory -Force -Path $state | Out-Null
+    $json = "{`n  `"schema`": 1,`n  `"declined`": [`n    `"chromium`",`n    `"cua-driver`"`n  ]`n}`n"
+    Set-Content -LiteralPath $record -Value $json -Encoding ASCII -NoNewline
+    Write-Log "declined optional packages: chromium (browser automation), cua-driver (desktop control)"
+}
+
 function Invoke-Provision {
     Report-PriorInstall
     if (Test-Provisioned) {
+        # Checkout exists: record the declines even on the fast path so a later
+        # update of an existing install never re-adds the packages.
+        Invoke-SeedDeclinedPackages
         Write-Log "runtime already provisioned at $agentRoot (pin $pin)"
         Invoke-SeedProfile
         return
@@ -217,6 +250,9 @@ function Invoke-Provision {
         Fail "invalid pinned commit '$pin' (expected 40 hexadecimal characters)"
     }
     Install-PinnedCheckout
+    # The checkout now exists (PM keys its state by its path), so the decline
+    # lands before the bare pm install that the setup runs.
+    Invoke-SeedDeclinedPackages
     Invoke-HermesSetup
     if (-not (Test-Runtime)) {
         Fail "post-install verification failed; the assistant runtime is not usable"

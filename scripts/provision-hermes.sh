@@ -225,9 +225,54 @@ seed_profile() {
     chmod 600 "$env_file" 2>/dev/null || true
 }
 
+# --- optional default packages (Phase 3 T3.2) ------------------------------
+# The Demiurgos assistant only researches and reads pages, so the product
+# declines Hermes' optional default packages: Chromium (browser automation) and
+# cua-driver (desktop control). PM records the decline per installation and
+# honors it on the bare `pm install` that setup-hermes.sh runs and on every
+# later update, so the binaries are neither downloaded nor re-added. Research
+# is unaffected: web_search/web_extract are part of the separate `web` toolset
+# and need no binary. An existing record is the user's explicit choice and is
+# never overwritten.
+sha256_hex() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum | cut -d' ' -f1
+    elif command -v shasum >/dev/null 2>&1; then
+        shasum -a 256 | cut -d' ' -f1
+    else
+        return 1
+    fi
+}
+
+seed_declined_packages() {
+    local agent_abs key state record
+    agent_abs="$(cd "$AGENT_ROOT" 2>/dev/null && pwd -P)" || {
+        warn "cannot resolve the runtime checkout; optional-package declines not recorded"
+        return 0
+    }
+    key="$(printf '%s' "$agent_abs" | sha256_hex | cut -c1-16)" || {
+        warn "no sha256 tool available; browser and cua-driver will install"
+        return 0
+    }
+    state="$HERMES_HOME/installs/$key"
+    record="$state/declined-packages.json"
+    if [ -f "$record" ]; then
+        log "optional-package declines already recorded at $record (left untouched)"
+        return 0
+    fi
+    mkdir -p "$state" \
+        || { warn "cannot create $state; browser and cua-driver will install"; return 0; }
+    printf '{\n  "schema": 1,\n  "declined": [\n    "chromium",\n    "cua-driver"\n  ]\n}\n' > "$record" \
+        || { warn "cannot write $record; browser and cua-driver will install"; return 0; }
+    log "declined optional packages: chromium (browser automation), cua-driver (desktop control)"
+}
+
 provision() {
     report_prior_install
     if is_provisioned; then
+        # Checkout exists: record the declines even on the fast path so a later
+        # update of an existing install never re-adds the packages.
+        seed_declined_packages
         log "runtime already provisioned at $AGENT_ROOT (pin $HERMES_PIN)"
         seed_profile
         return 0
@@ -235,6 +280,9 @@ provision() {
     is_valid_pin "$HERMES_PIN" \
         || fail "invalid pinned commit '$HERMES_PIN' (expected 40 hexadecimal characters)"
     provision_checkout
+    # The checkout now exists (PM keys its state by its path), so the decline
+    # lands before the bare `pm install` that setup-hermes.sh runs.
+    seed_declined_packages
     run_setup
     check_runtime \
         || fail "post-install verification failed; the assistant runtime is not usable"

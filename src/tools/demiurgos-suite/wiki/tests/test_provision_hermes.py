@@ -19,6 +19,8 @@ no network, home directory, or personal profile is touched.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -109,6 +111,7 @@ def test_windows_provisioner_mirrors_the_contract():
     assert ".hermes\\bin\\hermes.exe" in text
     assert "$env:HERMES_HOME = $hermesHome" in text
     assert "$env:HERMES_AGENT_ROOT = $agentRoot" in text
+    assert "Invoke-SeedDeclinedPackages" in text
     raw = PROVISION_PS1.read_bytes()
     raw.decode("ascii")  # PS 5.1 BOM-less UTF-8 contract
 
@@ -360,3 +363,70 @@ def test_seed_profile_preserves_an_env_file_without_a_trailing_newline(tmp_path:
     lines = (hermes / ".env").read_text(encoding="utf-8").splitlines()
     assert "X=1" in lines
     assert "API_SERVER_ENABLED=true" in lines
+
+
+# ---------------------------------------------------------------------------
+# Research-only assistant: decline browser automation and desktop control
+# ---------------------------------------------------------------------------
+
+
+def _install_key(agent_root: Path) -> str:
+    canonical = str(agent_root.resolve())
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
+
+
+@_BASH
+def test_seed_declined_packages_writes_the_pm_record(tmp_path: Path):
+    """The product profile declines chromium and cua-driver through PM's own
+    per-installation record, so a bare `pm install`/update never re-adds them."""
+    install = tmp_path / "install"
+    agent = install / "hermes-agent"
+    agent.mkdir(parents=True)
+    env = {
+        "HOME": str(tmp_path / "home"),
+        "DEMIURGOS_HOME": str(install),
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+    }
+
+    result = _run_probe('source "$1"; resolve_paths ""; seed_declined_packages', env)
+
+    assert result.returncode == 0, result.stderr
+    record = (
+        install / "hermes" / "installs" / _install_key(agent) / "declined-packages.json"
+    )
+    assert json.loads(record.read_text(encoding="utf-8")) == {
+        "schema": 1,
+        "declined": ["chromium", "cua-driver"],
+    }
+
+
+@_BASH
+def test_seed_declined_packages_respects_an_existing_record(tmp_path: Path):
+    """A user who explicitly re-enabled a package keeps that choice: an existing
+    record is never overwritten."""
+    install = tmp_path / "install"
+    agent = install / "hermes-agent"
+    agent.mkdir(parents=True)
+    record = (
+        install / "hermes" / "installs" / _install_key(agent) / "declined-packages.json"
+    )
+    record.parent.mkdir(parents=True)
+    record.write_text('{"schema": 1, "declined": []}\n', encoding="utf-8")
+    env = {
+        "HOME": str(tmp_path / "home"),
+        "DEMIURGOS_HOME": str(install),
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+    }
+
+    result = _run_probe('source "$1"; resolve_paths ""; seed_declined_packages', env)
+
+    assert result.returncode == 0, result.stderr
+    assert json.loads(record.read_text(encoding="utf-8"))["declined"] == []
+
+
+def test_installers_disable_browser_and_computer_use_toolsets():
+    """Every installer that wires the dedicated profile also disables the
+    toolsets whose binaries the product no longer provisions."""
+    for rel in ("scripts/install-demiurgos.sh", "scripts/install-demiurgos.ps1", "install.sh"):
+        text = _text(REPO_ROOT / rel)
+        assert "merge_disabled_toolsets" in text, rel

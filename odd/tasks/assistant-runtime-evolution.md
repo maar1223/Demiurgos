@@ -79,9 +79,9 @@ Acceptance: (a) a dead gateway is restarted automatically with bounded backoff a
 | T2.3 | Run and record the baseline on the current install | S7 | inline | done (baseline in L30; report local) | — |
 | T2.4 | Wire the golden set into the update/release checklist | S7 | inline | done | see L31 |
 | T3.1 | Measure the install budget: steps, components, sizes, prerequisites | S4 | inline | done (L33) | see L33 |
-| T3.2 | Remove provisioning nothing consumes; keep the one-command path | S3, S4 | inline | pending | — |
+| T3.2 | Remove provisioning nothing consumes; keep the one-command path | S3, S4 | inline | done (L35; browser+cua cut; ffmpeg/node are required PM packages) | see L35 |
 | T3.3 | Actionable failures: expected-vs-found with remedy on every install/boot gate | S4 | inline | pending | — |
-| T3.4 | Publish before/after measurements in the install docs | S4 | inline | pending | — |
+| T3.4 | Publish before/after measurements in the install docs | S4 | inline | done (L35, before/after in `docs/install/INSTALL_BUDGET.md`) | see L35 |
 | T4.1 | Provider client for single-shot calls (reuse `assistant_provider_adapters` defaults) | S1, S3 | inline | pending | — |
 | T4.2 | Migrate one-shot call sites: import enrichment, semantic intent, edit-suggest, materialization, memory, vision | S1, S3 | inline | pending | — |
 | T4.3 | Differential parity: identical output per migrated prompt vs the gateway path | S3, S7 | inline | pending | — |
@@ -479,3 +479,13 @@ Phase 1 exit gate: **met** — a report produced after more than 64 KB of logs c
 - Consequence: T3.2 cannot cut on "nothing consumes it" from the installer side. The decision needs the product side — which capabilities the Demiurgos assistant is allowed to expose. T5.5 already records that Telegram/TTS/vision stay on Hermes (so ffmpeg/media may be consumed), while browser and computer-use have no Demiurgos feature attached. That is an Owner product decision, not an implementation detail; recorded here instead of guessing.
 - Route: inline, read-only. Risk: none — nothing was modified.
 
+
+**L35 (Owner decision + T3.2/T3.4 research-only assistant, 2026-11-25):** the cut is implemented, measured and documented.
+
+- Owner decision, verbatim: *"no, solo que pueda investigar y leer paginas, no quiero nada de eso otro"*. Scope: keep `web_search`/`web_extract` (HTTP research), drop browser automation, desktop control and audio. Research never needed the bundled Chromium: `tools/web_tools.py` drives pluggable search/extract vendor backends over HTTP, while `browser_*` is a separate toolset that drives Playwright/Chromium.
+- Provisioning (`scripts/provision-hermes.sh` + `.ps1`): `seed_declined_packages` / `Invoke-SeedDeclinedPackages` write PM's own per-installation record (`<HERMES_HOME>/installs/<sha256(checkout)[:16]>/declined-packages.json`, schema 1, `chromium` + `cua-driver`) **after the checkout exists and before the setup's bare `pm install`**. That is the same persisted mechanism `install.sh --skip-browser/--skip-computer-use` uses, so updates never re-add them; an existing record (a user's explicit choice) is left untouched. Key ordering mattered: seeding before the checkout silently warned and did nothing — the first fresh run proved it and the call moved after `provision_checkout`.
+- Profile (`hermes_profile_config.merge_disabled_toolsets`): `agent.disabled_toolsets` gains `browser` + `computer_use` (idempotent, preserves siblings, atomic write, tolerant of scalar/non-mapping YAML). Wired in `scripts/install-demiurgos.{sh,ps1}`, the CLI-stack `install.sh`, and `provision_test_profile`. The gateway reads that list per turn, so no tool is offered whose binary is absent.
+- Tests authored first (RED: 6 failures), then GREEN: `test_hermes_profile_config.py` (3 merge cases) and `test_provision_hermes.py` (seed writes the exact record, respects an existing one, PS1 mirror, installer wiring). Focused 90 passed; installer/provision/profile files green.
+- Measured on a fresh install root (real PM install, runtime check pass): `hermes/tools` **1,4 GiB → 973 MiB** (−450 MiB), profile **2,0 → 1,6 GiB**, assistant root **2,4 → 2,0 GiB**; projected default total **2,8 → ~2,4 GiB**. `chromium-*`/`cua-driver-*` absent from the store. Wall time unchanged (network-bound, 4m16s). Before/after published in `docs/install/INSTALL_BUDGET.md` (T3.4).
+- Limits stated plainly: `ffmpeg` (438 MiB), `node` (225 MiB), `npm`, the pm CPython 3.14 and `ripgrep` are **required** PM packages — `pm install --without` refuses them, and cutting them needs a fork change, which S8 forbids without a Demiurgos feature that requires it (recorded as a fork-level follow-up). Existing installs keep chromium/cua because PM records the decline but does not prune staged binaries. The checkout's `tests`/`website`/`apps` (185 MiB) and `hermes/cache` stay as candidates pending proof.
+- Route: inline (multi-file but one coherent behavior, tests alongside). Risk: item 5 (installer/provisioning is the delivery surface). Focused verification run; RDD assessment recorded after the commit.

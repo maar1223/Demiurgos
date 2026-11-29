@@ -48,7 +48,7 @@ extras are fetched in the same pass.
 version tree, so the on-disk app budget is **2 × 317 MiB ≈ 634 MiB** once a
 second version exists.
 
-## Default (with the assistant runtime)
+## Default (with the assistant runtime) — baseline before T3.2
 
 | Component | Installed | Notes |
 |---|---|---|
@@ -64,6 +64,42 @@ second version exists.
 
 The three `hermes/` subdirectories overlap through hardlinks (the `pm` install
 links from its cache), so they do not add up to the 2.0 GiB profile total.
+
+## After T3.2 — research-only assistant
+
+Owner decision (2026-11-25, verbatim): *"no, solo que pueda investigar y leer
+paginas, no quiero nada de eso otro"*. The assistant keeps `web_search` /
+`web_extract` (HTTP research, no browser binary) and loses browser automation
+and desktop control.
+
+`scripts/provision-hermes.{sh,ps1}` now decline Hermes' optional default
+packages through PM's own per-installation record
+(`<HERMES_HOME>/installs/<key>/declined-packages.json`, the same file PM writes
+from `install.sh --skip-browser` / `--skip-computer-use`). The bare
+`pm install` that the setup runs honors it, and so does every later update.
+The profile also disables the `browser` and `computer_use` toolsets
+(`agent.disabled_toolsets`), so no tool is offered whose binary is absent.
+
+| Component | Before | After | Delta |
+|---|---|---|---|
+| `hermes/tools` | 1,4 GiB | **973 MiB** | −450 MiB (chromium 363 + cua-driver 87) |
+| `hermes/` profile | 2,0 GiB | **1,6 GiB** | |
+| Assistant install root (`hermes-agent` + profile) | 2,4 GiB | **2,0 GiB** | |
+| Projected default total (app 430 MiB + above) | 2,8 GiB | **~2,4 GiB** | |
+| Assistant provisioning wall time | 4 min 10 s | 4 min 16 s | — (network-bound) |
+
+Measured on the same machine with a fresh install root (`provision-hermes.sh`
+→ PM install → runtime check pass; `chromium-*` and `cua-driver-*` absent from
+the tool store). Existing installs keep the two packages until the next fresh
+install: PM records the decline but does not prune binaries already staged.
+
+**Still installed, and why it is not cut here:** `ffmpeg` (438 MiB), `node`
+(225 MiB), `npm` (16 MiB), the pm CPython 3.14 (253 MiB) and `ripgrep` are
+*required* PM packages, not optional defaults; `hermes pm install --without`
+refuses them. Cutting them needs a change in the pinned Hermes fork, which S8
+forbids without a Demiurgos feature that requires it — recorded as a
+fork-level follow-up, not a build step. The checkout's `tests`/`website`/`apps`
+(185 MiB) and `hermes/cache` remain candidates pending their own proof.
 
 ## What the budget says
 
