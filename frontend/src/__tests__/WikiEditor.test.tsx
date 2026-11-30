@@ -44,22 +44,27 @@ vi.mock("@/hooks/useImages", () => ({
 
 vi.mock("@/components/organisms/AIAssistantSidebar", () => ({
   AIAssistantSidebar: ({
-    onProposeEdit,
     onGuidedReview,
+    onEditProposal,
   }: {
-    onProposeEdit?: (request: { prompt: string; sessionId: string }) => void;
     onGuidedReview?: (proposal: unknown) => void;
+    onEditProposal?: (proposal: unknown) => void;
   }) => (
     <div>
-      {onProposeEdit && (
+      {onEditProposal && (
         <button
           type="button"
-          onClick={() => onProposeEdit({
-            prompt: "Improve the opening",
-            sessionId: "assistant-session",
+          onClick={() => onEditProposal({
+            proposal_id: "assistant-proposal",
+            target: "lore/capitulos/cap1.md",
+            base_revision: "base-revision",
+            proposed_content: "# AI revised",
+            proposed_digest: "ai-digest",
+            rationale: "Improve the opening",
+            is_new_file: false,
           })}
         >
-          Proponer edición
+          Probar propuesta del asistente
         </button>
       )}
       {onGuidedReview && (
@@ -978,50 +983,27 @@ describe("WikiEditor", () => {
     });
   });
 
-  it("routes an AI proposal to the same diff and accept/reject surface", async () => {
+  it("routes an assistant-driven proposal to the same diff and accept/reject surface", async () => {
     (useFileContent as Mock).mockReturnValue({
       file: mockFileContent,
       isLoading: false,
       error: null,
       mutate: vi.fn(),
     });
-    (suggestEdit as Mock).mockResolvedValue({
-      proposal: {
-        proposal_id: "ai-proposal",
-        target: "lore/capitulos/cap1.md",
-        base_revision: "base-revision",
-        proposed_content: "# AI revised",
-        proposed_digest: "ai-digest",
-        rationale: "Improve the opening",
-        is_new_file: false,
-      },
-      attempts: 1,
-      outcome: "proposal",
-    });
 
     const user = userEvent.setup();
     renderWikiEditor(["/wiki/Vibrantes/lore/capitulos/cap1.md"]);
 
-    await user.click(screen.getByRole("button", { name: "Proponer edición" }));
+    await user.click(
+      screen.getByRole("button", { name: "Probar propuesta del asistente" }),
+    );
 
     expect(await screen.findByTestId("live-diff-editor")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: CATALOGUE.es["wiki.review.accept"] })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: CATALOGUE.es["wiki.review.reject"] })).toBeInTheDocument();
     expect(saveFile).not.toHaveBeenCalled();
     expect(saveFileConfirmed).not.toHaveBeenCalled();
-    expect(suggestEdit).toHaveBeenCalledWith("Vibrantes", {
-      section: "lore",
-      path: "capitulos/cap1.md",
-      prompt: "Improve the opening",
-      session_id: "assistant-session",
-    });
-    expect(screen.queryByRole("textbox", { name: "AI edit prompt" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "AI suggestion" })).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: CATALOGUE.es["wiki.review.reject"] }));
-    expect(requestConfirmation).not.toHaveBeenCalled();
-    expect(saveFile).not.toHaveBeenCalled();
-    expect(saveFileConfirmed).not.toHaveBeenCalled();
+    expect(suggestEdit).not.toHaveBeenCalled();
   });
 
   it("reloads and requires a fresh review after a stale 409", async () => {

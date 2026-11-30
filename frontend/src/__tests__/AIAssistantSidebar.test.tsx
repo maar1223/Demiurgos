@@ -14,6 +14,7 @@ import {
   restartAssistant,
 } from "@/api/assistantRecovery";
 import type { GuidedCharacterSession } from "@/api/types";
+import { fetchPendingEdits } from "@/api/assistantEdits";
 
 vi.mock("@/hooks/useAIAssistantSessions", () => ({
   useAIAssistantSessions: vi.fn(),
@@ -22,6 +23,10 @@ vi.mock("@/hooks/useAIAssistantSessions", () => ({
 
 vi.mock("@/hooks/useAppLanguage", () => ({
   useAppLanguage: vi.fn(),
+}));
+
+vi.mock("@/api/assistantEdits", () => ({
+  fetchPendingEdits: vi.fn(async () => ({ count: 0, items: [] })),
 }));
 
 vi.mock("@/api/methodologies", () => ({
@@ -77,6 +82,7 @@ vi.mock("@/hooks/useWhisper", () => ({
 }));
 
 const useSessionsMock = vi.mocked(useAIAssistantSessions);
+const fetchPendingEditsMock = vi.mocked(fetchPendingEdits);
 const getAssistantSettingsMock = vi.mocked(getAssistantSettings);
 const getAssistantRecoveryStatusMock = vi.mocked(getAssistantRecoveryStatus);
 const restartAssistantMock = vi.mocked(restartAssistant);
@@ -159,53 +165,54 @@ describe("AIAssistantSidebar edit action", () => {
     outside.remove();
   });
 
-  it("uses the latest user prompt, active session, and contextual file", async () => {
-    const onProposeEdit = vi.fn();
-    const user = userEvent.setup();
+  it("opens the assistant's pending proposal when the turn finishes", async () => {
+    const onEditProposal = vi.fn();
+    fetchPendingEditsMock.mockResolvedValueOnce({
+      count: 1,
+      items: [
+        {
+          proposal_id: "edit-1",
+          target: "personajes/ganic.md",
+          base_revision: "rev",
+          proposed_content: "# Ganic\n",
+          proposed_digest: "d".repeat(64),
+          rationale: "r",
+          is_new_file: false,
+        },
+      ],
+    });
 
-    render(
-      <AIAssistantSidebar
-        mundo="Vibrantes"
-        section="lore"
-        filePath="capitulos/cap1.md"
-        onProposeEdit={onProposeEdit}
-      />,
+    useSessionsMock.mockReturnValue({ ...createSessionsState(), isSending: true });
+    const { rerender } = render(
+      <AIAssistantSidebar mundo="Vibrantes" onEditProposal={onEditProposal} />,
+    );
+    useSessionsMock.mockReturnValue({ ...createSessionsState(), isSending: false });
+    rerender(
+      <AIAssistantSidebar mundo="Vibrantes" onEditProposal={onEditProposal} />,
     );
 
-    await user.click(screen.getByRole("button", { name: "Proponer edición" }));
-
-    expect(onProposeEdit).toHaveBeenCalledWith({
-      prompt: "Revise the opening",
-      sessionId: "session-42",
-    });
+    await waitFor(() => expect(onEditProposal).toHaveBeenCalled());
+    expect(fetchPendingEditsMock).toHaveBeenCalledWith(
+      "Vibrantes",
+      expect.any(Number),
+    );
   });
 
-  it("disables the action with guidance when no user prompt exists", () => {
-    useSessionsMock.mockReturnValue({
-      ...createSessionsState(),
-      activeSession: {
-        id: "session-42",
-        title: "Nueva sesión",
-        messages: [],
-        createdAt: 1,
-      },
-    });
+  it("does not open anything when the turn produced no proposal", async () => {
+    const onEditProposal = vi.fn();
+    fetchPendingEditsMock.mockResolvedValueOnce({ count: 0, items: [] });
 
-    render(
-      <AIAssistantSidebar
-        mundo="Vibrantes"
-        section="lore"
-        filePath="capitulos/cap1.md"
-        onProposeEdit={vi.fn()}
-      />,
+    useSessionsMock.mockReturnValue({ ...createSessionsState(), isSending: true });
+    const { rerender } = render(
+      <AIAssistantSidebar mundo="Vibrantes" onEditProposal={onEditProposal} />,
+    );
+    useSessionsMock.mockReturnValue({ ...createSessionsState(), isSending: false });
+    rerender(
+      <AIAssistantSidebar mundo="Vibrantes" onEditProposal={onEditProposal} />,
     );
 
-    const action = screen.getByRole("button", { name: "Proponer edición" });
-    expect(action).toBeDisabled();
-    expect(action).toHaveAttribute(
-      "title",
-      tEs("assistant.propose.disabled.noPrompt"),
-    );
+    await waitFor(() => expect(fetchPendingEditsMock).toHaveBeenCalled());
+    expect(onEditProposal).not.toHaveBeenCalled();
   });
 });
 
@@ -1233,10 +1240,6 @@ describe("AIAssistantSidebar null-mundo (global context)", () => {
       screen.getByRole("button", {
         name: tEs("assistant.suggestion.global.character"),
       }),
-    ).toBeInTheDocument();
-    // No file to edit in the global context — the edit action explains why.
-    expect(
-      screen.getByText("El asistente global no edita archivos de un mundo."),
     ).toBeInTheDocument();
   });
 

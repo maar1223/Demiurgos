@@ -18,6 +18,7 @@ import { useAIAssistantSessions } from "@/hooks/useAIAssistantSessions";
 import { GLOBAL_ASSISTANT_CONTEXT } from "@/hooks/useAIAssistantSessions";
 import type { AssistantTurnMetadata } from "@/hooks/useAIAssistantSessions";
 import { chatAttachmentThumbnailUrl } from "@/api/chatAttachments";
+import { fetchPendingEdits } from "@/api/assistantEdits";
 import { useAppLanguage } from "@/hooks/useAppLanguage";
 import type { TFunction } from "@/i18n/messages";
 import { semanticBlockedText } from "@/lib/semanticIntent";
@@ -41,11 +42,6 @@ import { useWhisper } from "@/hooks/useWhisper";
 /*  Types & Constants                                                  */
 /* ------------------------------------------------------------------ */
 
-export interface AssistantEditRequest {
-  prompt: string;
-  sessionId: string;
-}
-
 interface AIAssistantSidebarProps {
   /** World-scoped context. Omit (or pass null/undefined) for world-agnostic
    *  sessions such as the Taller de Ideas — the hook then uses the stable
@@ -53,7 +49,8 @@ interface AIAssistantSidebarProps {
   mundo?: string;
   section?: string;
   filePath?: string;
-  onProposeEdit?: (request: AssistantEditRequest) => void | Promise<void>;
+  /** The assistant proposed a ficha edit this turn: open its Diff. */
+  onEditProposal?: (proposal: EditProposal) => void;
   onGuidedReview?: (proposal: EditProposal) => void | Promise<void>;
   /** Reports whether a response is in flight, so the editor shell can hold the
    *  panel open while the answer streams. */
@@ -194,7 +191,6 @@ interface ChatScreenProps {
   whisperError: string | null;
   onHistoryClick: () => void;
   onNewChat: () => void;
-  onProposeEdit?: (request: AssistantEditRequest) => void | Promise<void>;
   resolveGuidedProposal: (accept: boolean) => Promise<void>;
   resolveGuidedConsent: (
     accept: boolean,
@@ -439,7 +435,6 @@ function ChatScreen({
   whisperError,
   onHistoryClick,
   onNewChat,
-  onProposeEdit,
   onGuidedReview,
   resolveGuidedProposal,
   resolveGuidedConsent,
@@ -775,9 +770,6 @@ function ChatScreen({
     return consentFlowKey === "character" ? { skill_id: "factory" } : undefined;
   };
   const isSpanish = appLanguage === "es";
-  const latestUserPrompt = [...messages]
-    .reverse()
-    .find((message) => message.role === "user")?.content.trim();
   const suggestions = mundo
     ? [
         t("assistant.suggestion.rhyz"),
@@ -790,23 +782,6 @@ function ChatScreen({
         t("assistant.suggestion.global.plot"),
         t("assistant.suggestion.global.concept"),
       ];
-  const canProposeEdit = Boolean(
-    onProposeEdit &&
-      section &&
-      filePath &&
-      activeSession?.id &&
-      latestUserPrompt &&
-      !isSending,
-  );
-  const proposeEditDisabledReason = !mundo
-    ? t("assistant.propose.disabled.noWorld")
-    : !section || !filePath
-      ? t("assistant.propose.disabled.noFile")
-      : !latestUserPrompt
-        ? t("assistant.propose.disabled.noPrompt")
-        : isSending
-          ? t("assistant.propose.disabled.sending")
-          : t("assistant.propose.enabled");
   const hasAssistantAnswer = messages.some((message) => message.role === "assistant");
   // Legacy sessions stored provider notes (intención, mundo, estado, fase) as
   // proposals; they are session metadata, never Author-facing details.
@@ -864,23 +839,6 @@ function ChatScreen({
     activity.accepted ||
     activity.items.length > 0 ||
     evidence.status !== "neutral";
-
-  const handleProposeEdit = useCallback(() => {
-    if (
-      !onProposeEdit ||
-      !section ||
-      !filePath ||
-      !activeSession?.id ||
-      !latestUserPrompt ||
-      isSending
-    ) {
-      return;
-    }
-    void onProposeEdit({
-      prompt: latestUserPrompt,
-      sessionId: activeSession.id,
-    });
-  }, [activeSession?.id, filePath, isSending, latestUserPrompt, onProposeEdit, section]);
 
   const handleGuidedReview = useCallback(async () => {
     if (!onGuidedReview || isSending) return;
@@ -1554,22 +1512,6 @@ function ChatScreen({
             </button>
           </div>
         </div>
-        <div className="mt-2 flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleProposeEdit}
-            disabled={!canProposeEdit}
-            title={proposeEditDisabledReason}
-            aria-label={t("assistant.propose.aria")}
-            className="flex items-center gap-1.5 rounded-md border border-edge px-2.5 py-1.5 text-xs text-muted transition-colors hover:border-action/40 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Icon name="edit" size={13} />
-            {t("assistant.propose.label")}
-          </button>
-          {!canProposeEdit && (
-            <span className="text-xs text-muted">{proposeEditDisabledReason}</span>
-          )}
-        </div>
         <p className="mt-1 text-xs text-muted">
           {t("assistant.composer.hint")}
         </p>
@@ -1719,8 +1661,8 @@ export function AIAssistantSidebar({
   mundo,
   section,
   filePath,
-  onProposeEdit,
   onGuidedReview,
+  onEditProposal,
   onBusyChange,
 }: AIAssistantSidebarProps) {
   const [screen, setScreen] = useState<Screen>("chat");
@@ -1731,6 +1673,27 @@ export function AIAssistantSidebar({
   useEffect(() => {
     onBusyChange?.(isSending);
   }, [isSending, onBusyChange]);
+  // Assistant-driven ficha edits: when a turn finishes, fetch the pending
+  // proposal it produced (created at/after the turn start) and open its Diff.
+  // Read-only here; the author still confirms the confirmation-gated write.
+  const wasSendingRef = useRef(false);
+  const turnStartedAtRef = useRef(0);
+  useEffect(() => {
+    if (isSending && !wasSendingRef.current) {
+      turnStartedAtRef.current = Date.now();
+    } else if (!isSending && wasSendingRef.current && mundo && onEditProposal) {
+      const since = turnStartedAtRef.current;
+      void fetchPendingEdits(mundo, since)
+        .then((response) => {
+          const proposal = response.items[0];
+          if (proposal) onEditProposal(proposal);
+        })
+        .catch(() => {
+          /* fail-open: no proposal just means the chat stands alone */
+        });
+    }
+    wasSendingRef.current = isSending;
+  }, [isSending, mundo, onEditProposal]);
   const [guidedMethods, setGuidedMethods] = useState<GuidedMethodOption[]>([]);
   const [guidedMethodDefault, setGuidedMethodDefault] = useState<
     { skill_id: string; version: string } | null
@@ -1801,7 +1764,6 @@ export function AIAssistantSidebar({
           whisperError={whisper.error}
           onHistoryClick={switchToHistory}
           onNewChat={sessions.createSession}
-          onProposeEdit={onProposeEdit}
           onGuidedReview={onGuidedReview}
           resolveGuidedProposal={sessions.resolveGuidedProposal}
           resolveGuidedConsent={sessions.resolveGuidedConsent}
