@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated_by": "scripts/derive_payload_manifest.py",
-  "source_commit": "46a904b",
+  "source_commit": "f6ed40f",
   "entrypoints": [
     "src/tools/demiurgos-suite/wiki/api_server.py",
     "src/tools/demiurgos-suite/wiki/idea_capture_ui.py",
@@ -87,6 +87,7 @@
     "src/tools/demiurgos-suite/wiki/demiurgos_personality.py",
     "src/tools/demiurgos-suite/wiki/diagnostics.py",
     "src/tools/demiurgos-suite/wiki/docx_export.py",
+    "src/tools/demiurgos-suite/wiki/edit_proposals.py",
     "src/tools/demiurgos-suite/wiki/emergency_key.py",
     "src/tools/demiurgos-suite/wiki/error_codes.py",
     "src/tools/demiurgos-suite/wiki/folder_dialog.py",
@@ -342,7 +343,7 @@
     "idea_capture": [
       {
         "file": "src/tools/demiurgos-suite/wiki/api_server.py",
-        "line": 1724
+        "line": 1726
       },
       {
         "file": "src/tools/demiurgos-suite/wiki/idea_capture_ui.py",

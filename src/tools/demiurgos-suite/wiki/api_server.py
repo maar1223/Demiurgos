@@ -93,6 +93,8 @@ from import_relations import (
 from relation_candidates import scan_candidates
 from relation_proposing import quote_in_body
 from relation_proposals import load_proposals, remove_proposal
+from edit_proposals import load_proposals as load_edit_proposals
+from edit_proposals import remove_proposal as remove_edit_proposal
 from relation_curation import pin as pin_curated_relation
 from relation_curation import unpin as unpin_curated_relation
 from relation_reconcile import build_global_plan, create_preimage_backup
@@ -11661,6 +11663,32 @@ _RESPONSE_STYLE_GUIDANCE = (
 )
 
 
+#: Assistant-driven ficha edits (assistant-propose-ficha-edit): the assistant
+#: calls the product MCP tool ``propose_ficha_edit`` when the author asks to
+#: change or create a ficha. The tool never writes; it records a pending
+#: proposal the author reviews as a Diff and confirms. Appended after the
+#: citation guidance so it is the last instruction.
+_EDIT_PROPOSAL_GUIDANCE: dict[str, str] = {
+    "es": (
+        "[Ediciones de fichas — solo cuando la persona autora te pide modificar o "
+        "crear una ficha: llamá a la herramienta `propose_ficha_edit` con `target` "
+        "(el path exacto, p. ej. `personajes/ganic.md`), `content` (el contenido "
+        "COMPLETO propuesto del archivo, con su frontmatter) y `rationale` (una "
+        "frase). Nunca digas que ya la editaste ni que la guardaste: vos proponés y "
+        "la persona autora confirma un Diff. Si el pedido no es una edición de "
+        "ficha, respondé normal y no llames la herramienta.]"
+    ),
+    "en": (
+        "[Sheet edits — only when the author asks you to modify or create a ficha: "
+        "call the `propose_ficha_edit` tool with `target` (the exact path, e.g. "
+        "`personajes/ganic.md`), `content` (the COMPLETE proposed file content, "
+        "frontmatter included) and `rationale` (one sentence). Never claim you "
+        "edited or saved it: you propose and the author confirms a Diff. If the "
+        "request is not a sheet edit, answer normally and do not call the tool.]"
+    ),
+}
+
+
 def _build_ai_ask_prompt(
     mundo: str, body: AskRequest, ficha_context: str | None = None,
     reference_name: str | None = None,
@@ -11783,6 +11811,9 @@ def _build_ai_ask_prompt(
     if not global_context and mundo:
         parts.append(
             _CITATION_GUIDANCE.get(conversation_language, _CITATION_GUIDANCE["es"])
+        )
+        parts.append(
+            _EDIT_PROPOSAL_GUIDANCE.get(conversation_language, _EDIT_PROPOSAL_GUIDANCE["es"])
         )
     if parts:
         joined = "\n".join(parts)
@@ -12698,6 +12729,49 @@ async def ai_edit_suggest(mundo: str, body: dict, request: Request):
                         "Edita el archivo manualmente o consulta al asistente."),
         }
     return {"proposal": proposal, "attempts": attempts, "outcome": "proposal"}
+
+
+@app.get("/api/{mundo}/edits/pending")
+def edits_pending(mundo: str, since: int = 0):
+    """Pending assistant edit proposals, newest first.
+
+    ``since`` (epoch milliseconds) keeps only proposals created at or after the
+    turn start, so the frontend opens the one this turn produced, not a stale
+    one. Read-only: accepting the Diff still goes through the confirmation-gated
+    write.
+    """
+    mundo_dir = _resolve_mundo_dir(mundo)
+    if mundo_dir is None:
+        raise problem("world.not_found")
+    proposals = load_edit_proposals(mundo_dir)
+    if since:
+        proposals = [p for p in proposals if p.created_at_ms >= since]
+    items = [
+        {
+            "proposal_id": p.proposal_id,
+            "target": p.target,
+            "base_revision": p.base_revision,
+            "proposed_content": p.proposed_content,
+            "proposed_digest": p.proposed_digest,
+            "rationale": p.rationale,
+            "is_new_file": p.is_new_file,
+        }
+        for p in proposals[:5]
+    ]
+    return {"count": len(items), "items": items}
+
+
+@app.post("/api/{mundo}/edits/dismiss")
+def edits_dismiss(mundo: str, body: dict):
+    """Drop a pending assistant edit proposal by id (reject/no-op)."""
+    mundo_dir = _resolve_mundo_dir(mundo)
+    if mundo_dir is None:
+        raise problem("world.not_found")
+    proposal_id = body.get("proposal_id") if isinstance(body, dict) else None
+    if not isinstance(proposal_id, str) or not proposal_id.strip():
+        raise HTTPException(status_code=400, detail="proposal_id requerido")
+    removed = remove_edit_proposal(mundo_dir, proposal_id.strip())
+    return {"removed": bool(removed)}
 
 
 # ---------------------------------------------------------------------------
