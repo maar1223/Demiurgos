@@ -84,7 +84,7 @@ Acceptance: (a) a dead gateway is restarted automatically with bounded backoff a
 | T3.4 | Publish before/after measurements in the install docs | S4 | inline | done (L35, before/after in `docs/install/INSTALL_BUDGET.md`) | see L35 |
 | T4.1 | Provider client for single-shot calls (reuse `assistant_provider_adapters` defaults) | S1, S3 | inline | done (L39) | cd81ab0 |
 | T4.2 | Migrate one-shot call sites: import enrichment, semantic intent, edit-suggest, materialization, memory, vision | S1, S3 | inline | done: import enrichment migrated (L40-L41); materialization (L43), memory (L46) and edit-suggest (L49) measured and kept on the gateway; vision already direct; semantic intent and skill routing already `/v1/runs` (T4.4) | 3517144 |
-| T4.3 | Differential parity: identical output per migrated prompt vs the gateway path | S3, S7 | inline | pending | — |
+| T4.3 | Differential parity: identical output per migrated prompt vs the gateway path | S3, S7 | inline | done (L46: tool `scripts/check_oneshot_parity.py` with a gateway-vs-gateway control; enrichment PASS 3/3, candidates measured L43/L46/L49) | fd781aa |
 | T4.4 | Document the reduced Hermes contract (`/v1/runs` + `chat-completions` for 3 agent-shaped sites + direct provider for structural sites) | S1, S3, S9 | inline | done (L52) | see L52 |
 | T5.1 | `OwnRunsAdapter` skeleton behind the Protocol (MCP client, model client, SSE) | S1, S9 | inline | pending | — |
 | T5.2 | First-party session store and history replay | S1 | inline | pending | — |
