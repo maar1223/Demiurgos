@@ -611,3 +611,4 @@ Phase 1 exit gate: **met** — a report produced after more than 64 KB of logs c
 - **R3-002:** added `test_candidate_marker_survives_the_mismatches` for the `[candidate]` + `mismatches=` ordering. The behaviour was already correct (the test is green immediately); this closes the coverage gap the reviewer named, not a bug.
 - **Manifest:** the extra comment lines moved the recorded `sync_lore` import from line 237 to 242, so `payload_manifest.json` was regenerated (197 files, `--check` green); `source_commit` follows HEAD as usual.
 - Checks: focused 49 passed; full wiki suite **5569 passed / 37 skipped / 0 failed**. No happy-path behaviour change. Delivery is local only (no push, no PR).
+- Commit `3190550`. RDD assessment `--base-ref 31bc7f0 --committed-only` → `risk: medium` (`executable_change`), `review_due: false` (`under_budget`); the reviewed boundary remains `31bc7f0` and the pending slice accumulates this unit.
