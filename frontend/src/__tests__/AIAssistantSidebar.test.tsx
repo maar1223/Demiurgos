@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import userEvent from "@testing-library/user-event";
 import { AIAssistantSidebar } from "@/components/organisms/AIAssistantSidebar";
 import { useAIAssistantSessions } from "@/hooks/useAIAssistantSessions";
@@ -2858,5 +2859,43 @@ describe("AIAssistantSidebar per-response turn details", () => {
     expect(
       screen.getByRole("region", { name: tEs("assistant.activity.sectionAria") }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("AIAssistantSidebar citation links", () => {
+  beforeEach(() => {
+    useAppLanguageMock.mockReturnValue(lang("es"));
+  });
+
+  it("renders the Fuentes path as a link to the central editor", () => {
+    useSessionsMock.mockReturnValue(
+      createSessionsState({
+        activeSession: {
+          id: "session-42",
+          title: "¿Cuál es la pasión de Hesia?",
+          messages: [
+            { role: "user", content: "¿Cuál es la pasión de Hesia?" },
+            {
+              role: "assistant",
+              content:
+                "Hesia tiene una pasión por la cartografía.\n\nFuentes: `personajes/hesia-vitri.md`",
+            },
+          ],
+          createdAt: 1,
+        },
+      }),
+    );
+
+    render(
+      <MemoryRouter>
+        <AIAssistantSidebar mundo="Vibrantes" />
+      </MemoryRouter>,
+    );
+
+    const link = screen.getByRole("link", { name: "personajes/hesia-vitri.md" });
+    expect(link).toHaveAttribute(
+      "href",
+      "/wiki/Vibrantes/personajes/hesia-vitri.md",
+    );
   });
 });

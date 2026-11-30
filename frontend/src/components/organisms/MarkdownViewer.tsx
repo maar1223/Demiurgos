@@ -2,7 +2,8 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Components } from "react-markdown";
 import { useState } from "react";
-import { cn } from "@/lib/utils";
+import { Link } from "react-router-dom";
+import { cn, encodePathSegment } from "@/lib/utils";
 import { remarkWikiLink } from "@/lib/remarkWikiLink";
 import { WikiLink } from "@/components/atoms/WikiLink";
 import { Spinner } from "@/components/atoms/Spinner";
@@ -14,6 +15,23 @@ import { splitFrontmatter } from "@/lib/frontmatter";
 import { useAppLanguage } from "@/hooks/useAppLanguage";
 
 export type ImageFit = "contain" | "cover";
+
+// Ficha paths the assistant cites in a ``Fuentes:`` line. Only the content
+// roots the wiki actually serves, and only ``.md`` files, may become links.
+const SAFE_FICHA_ROOTS = new Set(["lore", "personajes", "referencias", "media"]);
+const FICHA_PATH_RE = /^(?:[A-Za-z0-9._-]+\/)+[A-Za-z0-9._-]+\.md$/;
+
+/** A path the central editor can open: known root, ``.md``, no traversal. */
+function isSafeFichaPath(value: string): boolean {
+  if (!value || value.includes("\\") || value.startsWith("/")) return false;
+  if (!FICHA_PATH_RE.test(value)) return false;
+  const parts = value.split("/");
+  return (
+    parts.length >= 2 &&
+    SAFE_FICHA_ROOTS.has(parts[0]) &&
+    parts.every((part) => part !== "." && part !== ".." && !part.startsWith("."))
+  );
+}
 
 interface MarkdownViewerProps {
   content?: string | null;
@@ -134,11 +152,18 @@ export function MarkdownBody({
   mundo,
   className,
   imageFit,
+  linkFichaPaths,
 }: {
   content: string;
   mundo?: string;
   className?: string;
   imageFit?: ImageFit;
+  /**
+   * When set, a backticked ficha path (``Fuentes: `lore/x.md` ``) renders as a
+   * link to the central editor instead of inline code. Opt-in so the shared
+   * viewer keeps literal code everywhere else.
+   */
+  linkFichaPaths?: boolean;
 }) {
   const components: Components = {
     a({ href, children, ...props }) {
@@ -155,6 +180,27 @@ export function MarkdownBody({
           {children}
         </a>
       );
+    },
+    code({ className, children }) {
+      const text = String(children ?? "");
+      // Inline code only (block code carries a language className or newlines).
+      if (
+        linkFichaPaths &&
+        mundo &&
+        !className &&
+        !text.includes("\n") &&
+        isSafeFichaPath(text)
+      ) {
+        return (
+          <Link
+            to={`/wiki/${encodeURIComponent(mundo)}/${encodePathSegment(text)}`}
+            className="break-words font-mono text-action underline underline-offset-2 hover:opacity-80"
+          >
+            {text}
+          </Link>
+        );
+      }
+      return <code className={className}>{children}</code>;
     },
     ...(mundo || imageFit
       ? {

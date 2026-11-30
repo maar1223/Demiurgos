@@ -1041,6 +1041,7 @@ function ChatScreen({
                       content={msg.content}
                       mundo={mundo}
                       className="prose-sm"
+                      linkFichaPaths
                     />
                     {msg.turn && <TurnDetails turn={msg.turn} />}
                   </>
