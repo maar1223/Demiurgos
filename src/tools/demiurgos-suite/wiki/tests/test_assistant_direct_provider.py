@@ -13,6 +13,7 @@ every test injects an ``httpx.MockTransport``.
 
 from __future__ import annotations
 
+import logging
 import sys
 from pathlib import Path
 
@@ -476,6 +477,34 @@ def test_unknown_provider_without_base_url_fails_open(tmp_path):
     )
 
     assert read_direct_provider_config(config_path) is None
+
+
+def test_malformed_endpoint_fails_open_and_logs_a_warning(tmp_path, caplog):
+    """R3-001: a genuine resolution defect must not look like an intended skip.
+
+    ``_endpoint`` returns ``None`` for the documented refusals; an unexpected
+    URL parse failure (here an unterminated IPv6 host) is a real defect and has
+    to reach the operator at WARNING with the traceback, while still keeping
+    the fail-open contract (``None``, never a raise).
+    """
+    config_path = _write_profile(
+        tmp_path,
+        'model:\n  provider: compatible\n  base_url: "http://[::1"\n'
+        "  default: deepseek-v4-flash\n",
+        "ASSISTANT_PROVIDER_API_KEY=sk-custom\n",
+    )
+
+    with caplog.at_level(logging.INFO, logger="assistant_direct_provider"):
+        assert read_direct_provider_config(config_path) is None
+
+    defects = [
+        record
+        for record in caplog.records
+        if record.levelno >= logging.WARNING and record.exc_info
+    ]
+    assert any(record.name == "assistant_direct_provider" for record in defects), (
+        caplog.text
+    )
 
 
 def test_sync_bridge_runs_from_a_pool_worker_thread():

@@ -202,12 +202,17 @@ def read_direct_provider_config(
     # Unknown ids (the legacy Hermes ``custom``) are still OpenAI-compatible
     # endpoints: validate the configured URL with the ``compatible`` rules.
     # The resolution stays inside the fail-open contract: a provider with no
-    # default and no base_url is "cannot call directly", never a raise.
+    # default and no base_url is "cannot call directly", never a raise. The
+    # only expected raise is a malformed URL (``urlsplit`` rejects a broken
+    # bracket pair); it is a real configuration defect, so it is logged at
+    # WARNING with the traceback instead of hiding next to the intended skips.
     try:
         endpoint_provider = provider if provider in _PROVIDERS else "compatible"
         base_url = _endpoint(endpoint_provider, raw_base or default_base_url(provider))
-    except Exception as exc:  # noqa: BLE001 — fail-open: never block a caller
-        logger.info("Direct provider endpoint resolution failed: %s", exc)
+    except ValueError as exc:
+        logger.warning(
+            "Direct provider endpoint resolution failed: %s", exc, exc_info=True
+        )
         return None
     if base_url is None:
         logger.info("Direct provider endpoint refused for provider %s", provider)

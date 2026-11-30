@@ -226,3 +226,26 @@ def test_candidate_marker_survives_the_variable_fields(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "[candidate]" in out
     assert "variable=topics" in out
+
+
+def test_candidate_marker_survives_the_mismatches(monkeypatch, capsys):
+    """R3-002: the marker must also survive a non-empty mismatches= suffix."""
+    monkeypatch.setattr(
+        RUNNER_MODULE,
+        "run_site_many",
+        lambda site, count: [
+            {
+                "site": site,
+                "migrated": False,
+                "parity": False,
+                "variable_fields": [],
+                "mismatches": ["kinds"],
+            }
+        ],
+    )
+
+    RUNNER_MODULE.main(["--site", "memory"])
+
+    out = capsys.readouterr().out
+    assert "[candidate]" in out
+    assert "mismatches=kinds" in out
