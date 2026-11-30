@@ -85,7 +85,7 @@ Acceptance: (a) a dead gateway is restarted automatically with bounded backoff a
 | T4.1 | Provider client for single-shot calls (reuse `assistant_provider_adapters` defaults) | S1, S3 | inline | done (L39) | cd81ab0 |
 | T4.2 | Migrate one-shot call sites: import enrichment, semantic intent, edit-suggest, materialization, memory, vision | S1, S3 | inline | done: import enrichment migrated (L40-L41); materialization (L43), memory (L46) and edit-suggest (L49) measured and kept on the gateway; vision already direct; semantic intent and skill routing already `/v1/runs` (T4.4) | 3517144 |
 | T4.3 | Differential parity: identical output per migrated prompt vs the gateway path | S3, S7 | inline | pending | — |
-| T4.4 | Reduce Hermes to `/v1/runs` only; document the reduced contract | S1, S9 | inline | pending — premise revised in L46: system-prompt-dependent sites may have to stay or be hardened first | — |
+| T4.4 | Document the reduced Hermes contract (`/v1/runs` + `chat-completions` for 3 agent-shaped sites + direct provider for structural sites) | S1, S3, S9 | inline | done (L52) | see L52 |
 | T5.1 | `OwnRunsAdapter` skeleton behind the Protocol (MCP client, model client, SSE) | S1, S9 | inline | pending | — |
 | T5.2 | First-party session store and history replay | S1 | inline | pending | — |
 | T5.3 | Config switch with Hermes as default and a one-line kill switch | S3, S9 | inline | pending | — |
@@ -158,11 +158,11 @@ Every phase states entry criteria, exit criteria, estimated sessions (estimate, 
 
 ### Phase 4 — Direct provider for one-shot calls (2–4 sessions)
 
-- **What:** talk to the configured provider directly for text→JSON and text→text calls; keep Hermes only for `/v1/runs`.
+- **What:** talk to the configured provider directly for structural text→JSON and text→text calls; keep Hermes for `/v1/runs` (revised L52: also `chat-completions` for three measured agent-shaped sites).
 - **Why:** removes most gateway call sites, the `tool_choice: none` fork dependency for those paths, and one class of failure.
 - **Constraint:** one call site per commit, each with a differential check proving the same output for the same prompt.
 - **Entry:** Phase 2 baseline recorded.
-- **Exit:** all listed call sites migrated; the gateway is optional for them; parity evidence recorded.
+- **Exit:** structural one-shot sites migrated to the direct provider (import enrichment; vision already direct); the three agent-shaped sites measured and deliberately kept on `chat-completions` (L43/L46/L49); the reduced contract documented in `docs/architecture/assistant-engine-contract.md` (L52).
 - **Risk:** medium-low. **Rollback:** per-call-site revert.
 
 ### Phase 5 — Own engine behind the Protocol (8–15 sessions, optional)
@@ -236,7 +236,7 @@ Every phase states entry criteria, exit criteria, estimated sessions (estimate, 
 7. Recovery surface: non-blocking banner in the assistant panel, or a modal dialog? (A modal interrupts imports and edits in progress; a banner does not.)
 8. Backoff parameters: is 3 attempts at 5 s / 15 s / 45 s the right starting point, or should the last attempt be manual-only?
 9. Does a gateway-only restart suffice for `pendingReload` (the new configuration is read on start), or does that state still require a platform restart?
-10. **T4.4 premise (raised by L43/L46):** several one-shot sites depend on the Hermes agent system prompt (generative prose, memory-kind taxonomy). Do they stay on `chat-completions` (T4.4 becomes "document the reduced contract" instead of "remove it"), or does each product prompt get hardened to be self-sufficient and re-measured with `scripts/check_oneshot_parity.py`?
+10. ~~**T4.4 premise (raised by L43/L46):** several one-shot sites depend on the Hermes agent system prompt (generative prose, memory-kind taxonomy). Do they stay on `chat-completions` (T4.4 becomes "document the reduced contract" instead of "remove it"), or does each product prompt get hardened to be self-sufficient and re-measured with `scripts/check_oneshot_parity.py`?~~ **Resolved 2026-11-29 (L52, Owner):** the three system-prompt-dependent sites stay on `chat-completions`; T4.4 documents the reduced contract. Hardening product prompts is deferred and only revisited per site with `scripts/check_oneshot_parity.py`; the contract lives in `docs/architecture/assistant-engine-contract.md`.
 
 ## Resume protocol (for future sessions)
 
@@ -612,3 +612,11 @@ Phase 1 exit gate: **met** — a report produced after more than 64 KB of logs c
 - **Manifest:** the extra comment lines moved the recorded `sync_lore` import from line 237 to 242, so `payload_manifest.json` was regenerated (197 files, `--check` green); `source_commit` follows HEAD as usual.
 - Checks: focused 49 passed; full wiki suite **5569 passed / 37 skipped / 0 failed**. No happy-path behaviour change. Delivery is local only (no push, no PR).
 - Commit `3190550`. RDD assessment `--base-ref 31bc7f0 --committed-only` → `risk: medium` (`executable_change`), `review_due: false` (`under_budget`); the reviewed boundary remains `31bc7f0` and the pending slice accumulates this unit.
+
+**L52 (T4.4 decision: the reduced contract, 2026-11-29):** the Owner resolved open question 10 in favour of keeping the measured sites.
+
+- Owner asked "que es lo que me recomiendas?" and, after the recommendation, accepted with "ok hagamos eso": the three system-prompt-dependent one-shot sites (materialization L43, memory L46, edit-suggest L49) **stay on `chat-completions`**; T4.4 becomes "document the reduced contract", not "remove `chat-completions`".
+- Rationale kept in the record: the deltas are systematic behaviour (the gateway-vs-gateway control already excludes model variance), not wording noise; replicating the Hermes agent system prompt inside product prompts couples the product to engine internals and breaks on every prompt change, contradicting S3 (zero-regression) and S9 (never import engine internals); Hermes is retired in Phase 5/6 anyway, so optimizing `chat-completions` now is effort that is thrown away. The parity tool stays as the per-site revisit instrument.
+- New doc `docs/architecture/assistant-engine-contract.md`: the endpoint inventory (`/v1/runs` conversational; `chat-completions` for materialization, memory and edit-suggest; direct provider for import enrichment and vision), the measured deltas and their cause, the direct seam's fail-open contract (including the L51 `ValueError`/WARNING behaviour), and how to revisit a site with `scripts/check_oneshot_parity.py`.
+- T4.4 marked done; the Phase 4 exit records the reduced contract; open question 10 closed.
+- Checks: docs-only — the proportional check is structural readback (new doc links resolve, cited records and commands match the code); no payload change (docs are not shipped) so `payload_manifest.json --check` stays green. T4.4 has no runnable RED; this is the documented passive-documentation exception.
