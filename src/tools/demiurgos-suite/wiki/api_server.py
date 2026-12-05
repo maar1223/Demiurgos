@@ -10855,6 +10855,43 @@ def _guided_entity_title(state) -> str | None:
     return _candidate_identity_value(state)
 
 
+def _record_guided_turn(
+    *, mundo: str, result: object, has_reference: bool, run_ms: float,
+) -> None:
+    """One bounded, fail-open turn record for the guided path (S5/T1.4).
+
+    A guided-session failure used to be invisible to a bug report. This builds
+    the same metadata-only record the streaming path writes: no prompt, no
+    answer, no raw provider error. A successful guided result (a public-state
+    dict) is ``completed``; any other result is ``failed`` and normalized to the
+    closed ``stream_error`` reason. ``provider_run_id`` is used when the result
+    carries one. Recording can never break the turn.
+    """
+    try:
+        successful = isinstance(result, dict) and "session_id" in result
+        provider_run_id = None
+        if isinstance(result, dict):
+            raw_run_id = result.get("provider_run_id")
+            if isinstance(raw_run_id, str) and raw_run_id.strip():
+                provider_run_id = raw_run_id.strip()
+        request_id = f"guided-{uuid.uuid4().hex}"
+        record_assistant_turn(
+            _build_assistant_turn(
+                request_id=request_id,
+                run_id=provider_run_id or "",
+                world=mundo,
+                model=_assistant_model_name(),
+                completed=successful,
+                tools=[],
+                context_count=1 if has_reference else 0,
+                run_ms=run_ms,
+                close_reason=None if successful else "stream_error",
+            )
+        )
+    except Exception:  # noqa: BLE001 — observability never breaks a turn
+        logger.warning("guided assistant turn record failed (world=%s)", mundo)
+
+
 async def _internal_guided_turn(mundo: str, body: AskRequest, request: Request):
     """Demiurgos guided-session continuation policy, applied only AFTER a
     validated Hermes interpretation of the same message.
@@ -10878,11 +10915,18 @@ async def _internal_guided_turn(mundo: str, body: AskRequest, request: Request):
         return _guided_error_response(StructuredError(
             ErrorCode.REVISION_CONFLICT, "The session revision is stale.", True,
         ))
+    started_at = time.monotonic()
     result = await _guided_continue(
         mundo, body.guided_session_id, body.guided_revision, body.prompt,
         principal,
         reference_context=state.reference_context or "",
         reference_name=state.reference_name,
+    )
+    _record_guided_turn(
+        mundo=mundo,
+        result=result,
+        has_reference=bool(state.reference_context),
+        run_ms=(time.monotonic() - started_at) * 1000.0,
     )
     if isinstance(result, dict) and "session_id" in result:
         result["response"] = _guided_response_text(result)

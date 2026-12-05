@@ -122,12 +122,13 @@ export interface Env {
 /**
  * Wire contract versions this relay understands, newest first.
  *
- * 2 adds the `context` block (where in the app the bug happened). Both are
- * accepted so a backend that still speaks 1 keeps delivering while the relay is
- * rolled out ahead of it: a version mismatch here would drop reports, and a
- * dropped report is worse than a report without context.
+ * 2 adds the `context` block (where in the app the bug happened); 3 adds the
+ * server-built `diagnostics` document. All three are accepted so a backend that
+ * still speaks an older version keeps delivering while the relay is rolled out
+ * ahead of it: a version mismatch here would drop reports, and a dropped report
+ * is worse than a report without context or diagnostics.
  */
-const RELAY_SCHEMAS = new Set([1, 2]);
+const RELAY_SCHEMAS = new Set([1, 2, 3]);
 
 /** The only top-level keys the contract allows. */
 const ALLOWED_FIELDS = new Set([
@@ -138,6 +139,7 @@ const ALLOWED_FIELDS = new Set([
   "contact",
   "logs",
   "context",
+  "diagnostics",
 ]);
 
 /** The only platform facts the contract allows. */
@@ -177,6 +179,13 @@ interface Report {
   logs: string | null;
   /** Where in the app it happened; empty on a schema-1 client. */
   context: Record<string, string>;
+  /**
+   * The server-built diagnostics document (schema 3). Already redacted and
+   * bounded by the app; the 98 KB payload cap is the only additional bound the
+   * relay needs. Null on a schema-1/2 client and on a report that sent none, so
+   * the older bundle shape stays unchanged.
+   */
+  diagnostics: Record<string, unknown> | null;
 }
 
 /** Internal error carrying the HTTP status and non-secret relay code. */
@@ -278,6 +287,18 @@ function validateReport(raw: unknown): Report {
   const contact = normalizeOptional(raw.contact, "relay.invalid_payload");
   const logs = normalizeOptional(raw.logs, "relay.invalid_payload");
 
+  // The diagnostics document (schema 3) is already redacted and bounded by the
+  // app, so the relay only enforces its shape: a plain object or absent. An
+  // explicit null is not a document, and anything else would widen the
+  // contract, so both are refused instead of silently dropped.
+  let diagnostics: Record<string, unknown> | null = null;
+  if (raw.diagnostics !== undefined) {
+    if (!isPlainObject(raw.diagnostics)) {
+      throw new RelayError(400, "relay.invalid_payload");
+    }
+    diagnostics = raw.diagnostics;
+  }
+
   if (description.length > DESCRIPTION_MAX_CHARS) {
     throw new RelayError(413, "relay.too_large");
   }
@@ -296,6 +317,7 @@ function validateReport(raw: unknown): Report {
     platform,
     description,
     context,
+    diagnostics,
     contact,
     logs,
   };

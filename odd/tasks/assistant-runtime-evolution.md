@@ -70,8 +70,8 @@ Acceptance: (a) a dead gateway is restarted automatically with bounded backoff a
 | T1.1 | Size-based rotation for `demiurgos-api.log`, `demiurgos-gateway.log`, `launcher.log` | S5 | inline | done | e48bb3f, 94dd98c |
 | T1.2 | Replace all-or-nothing log assembly with a most-recent tail budget | S5 | inline | done | 88db7c6 |
 | T1.3 | Persist an operations ring buffer (endpoint, world, status, duration, error code, run_id) | S5 | inline | done | 2329bd5 |
-| T1.4 | Record the assistant turn (run_id, tools, evidence, gate decision, model, timings) | S5 | inline | done (activity turn; guided turn pending) | c0f61ea |
-| T1.5 | Add `diagnostics.json` to the report contract; bump the relay schema with the relay owner | S5, S6 | delegated (worker + independent verifier) | done in the app; relay side pending deployment | 57e7b77 |
+| T1.4 | Record the assistant turn (run_id, tools, evidence, gate decision, model, timings) | S5 | inline | done (activity + guided turns, L53) | c0f61ea |
+| T1.5 | Add `diagnostics.json` to the report contract; bump the relay schema with the relay owner | S5, S6 | delegated (worker + independent verifier) | done in the app and the relay code (schema 3, L53); Worker deploy pending | 57e7b77 |
 | T1.6 | Content policy: metadata default, content opt-in, redaction verified | S6 | inline | done | 413dbde |
 | T1.7 | Tests: rotation, tail budget, redaction, cap behaviour, never-500 | S5, S6 | inline | done (inventory in L23; two never-500 gaps closed) | 413dbde |
 | T2.1 | Define the golden-set corpus format (question, expected facts, must-not, level) | S7 | inline | done | bef30c9 |
@@ -621,3 +621,10 @@ Phase 1 exit gate: **met** — a report produced after more than 64 KB of logs c
 - T4.4 marked done; the Phase 4 exit records the reduced contract; open question 10 closed.
 - Checks: docs-only — the proportional check is structural readback (new doc links resolve, cited records and commands match the code); no payload change (docs are not shipped) so `payload_manifest.json --check` stays green. T4.4 has no runnable RED; this is the documented passive-documentation exception.
 - Commit `0642905`. RDD assessment of the accumulated pending slice `--base-ref 31bc7f0 --committed-only` → `risk: medium` (`executable_change`), 6 paths / 208 lines, `review_due: false` (`under_budget`); no native review; the reviewed boundary stays `31bc7f0` and the slice keeps accumulating.
+
+**L53 (Phase 1 pendings closed, 2026-11-30):** T1.4 and T1.5 are complete.
+
+- **T1.4 guided turn.** `_record_guided_turn` in `api_server.py` writes a bounded, fail-open assistant-turn record for the guided path (`_internal_guided_turn` around `_guided_continue`), reusing `assistant_turns.build_turn`/`record_turn`: request_id, run_id (`provider_run_id` when reachable, else `""`), world (hashed by build_turn), model, tools `[]`, context_count from the recovered reference context, run_ms around the guided turn, and `completed`/`failed` with the closed `stream_error` reason. Recording never breaks the turn. 4 tests (RED→GREEN). Honest limit: `_guided_continue` returns the public-state dict, not `provider_run_id`, so run_id stays `""` unless a future change surfaces it.
+- **T1.5 relay schema 3.** The relay (`relay/`) accepts `schema: 3` and carries the app's `diagnostics` document into the full Telegram bundle as a labelled JSON section; schemas 1/2 stay byte-identical (differential check); a non-object diagnostics is refused; unknown top-level keys and the 98 KB cap are unchanged. 146/146 relay tests. The actual `wrangler deploy` is still a deployment step, so reports keep downgrading to schema 2 until the Worker is deployed.
+- Checks: full wiki suite **5587 passed / 37 skipped / 0 failed**; relay **146/146**; manifest fresh (198 files).
+- Route: two delegated bounded writers with disjoint surfaces (backend vs relay); parent spot checks: new guided test 4 passed, relay 146 passed.

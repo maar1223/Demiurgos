@@ -48,6 +48,11 @@ export interface PublishableReport {
   /** Where in the app it happened; empty when the client sent none. */
   context: Record<string, string>;
   /**
+   * The server-built diagnostics document (schema 3). Absent on a schema-1/2
+   * report, so the older bundle keeps the exact shape it had before.
+   */
+  diagnostics?: Record<string, unknown> | null;
+  /**
    * Who sent it and how that was established. Required on purpose: every
    * delivery path must state it, and the compiler refuses a report that forgot.
    */
@@ -132,6 +137,16 @@ export function bundleText(report: PublishableReport, reportId: string): string 
     "",
     "Logs (already content-scanned by the client):",
     report.logs ?? "(none)",
+    // Omitted when no diagnostics travelled (a schema-1/2 report), so the
+    // document keeps the exact shape it had before schema 3. The block is
+    // bounded by the same 98 KB payload cap that bounds the whole report.
+    ...(report.diagnostics === undefined || report.diagnostics === null
+      ? []
+      : [
+          "",
+          "Diagnostics (JSON):",
+          JSON.stringify(report.diagnostics, null, 2),
+        ]),
   ].join("\n");
 }
 
