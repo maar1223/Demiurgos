@@ -292,6 +292,63 @@ def ensure_skills_toolset(config_path: Path, *, enabled: bool) -> bool:
     return True
 
 
+#: Toolsets the product never exposes to the assistant (Phase 3 T3.2, S4).
+#: Browser automation needs the Chromium build the installer now declines, and
+#: desktop control needs the cua-driver binary declined the same way. Research
+#: stays available through the separate ``web`` toolset (``web_search`` /
+#: ``web_extract``), which does not depend on either binary.
+PRODUCT_DISABLED_TOOLSETS = ("browser", "computer_use")
+
+
+def merge_disabled_toolsets(
+    config_path: Path, toolset_names: tuple[str, ...] = PRODUCT_DISABLED_TOOLSETS
+) -> bool:
+    """Ensure ``agent.disabled_toolsets`` contains every name (idempotent).
+
+    The gateway reads the list per turn (``gateway/run_turn.py``), so the
+    assistant never offers a tool whose binary the installer declined. Like the
+    other merges in this module: preserve sibling entries and every top-level
+    key, coerce a scalar list, write through a temp sibling with
+    ``os.replace``, and never crash on a missing/empty/non-mapping config.
+
+    Returns True when the file was written, False when every name was already
+    disabled (so a repeated install leaves the profile byte-identical).
+    """
+    import yaml
+
+    data = {}
+    if config_path.is_file():
+        loaded = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+        if isinstance(loaded, dict):
+            data = loaded
+    agent = data.get("agent")
+    if not isinstance(agent, dict):
+        agent = {}
+        data["agent"] = agent
+    disabled = agent.get("disabled_toolsets")
+    if not isinstance(disabled, list):
+        disabled = [disabled] if isinstance(disabled, str) else []
+    missing = [name for name in toolset_names if name not in disabled]
+    if not missing:
+        return False
+    disabled = [*disabled, *missing]
+    agent["disabled_toolsets"] = disabled
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = config_path.with_name(f".{config_path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        tmp.write_text(
+            yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8"
+        )
+        os.replace(str(tmp), str(config_path))
+    except BaseException:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+    return True
+
+
 def merge_platform_disabled(config_path: Path, platform_name: str) -> bool:
     """Ensure ``platforms.<platform_name>.enabled`` is ``False`` (idempotent).
 
@@ -446,7 +503,8 @@ def provision_test_profile(root: Path, repo_root: Path) -> Path:
     Writes ``<root>/config.yaml`` with the contract required by the live
     probe's config-level evidence: the ``demiurgos-idea-capture`` plugin opt-in
     (REQ-TPP-1), the ``skills`` toolset in ``platform_toolsets.api_server``
-    (REQ-TPP-2), the owned ``skills.external_dirs`` (REQ-TPP-3), a telegram-free
+    (REQ-TPP-2), the owned ``skills.external_dirs`` (REQ-TPP-3), the product's
+    disabled toolsets (browser/computer_use, matching the installer), a telegram-free
     platform block (REQ-TPP-6), the ``api_server`` platform hint that permits
     GFM markdown (assistant response style), and ``logging.level: DEBUG``
     (REQ-LPH-8) so the gateway's hook-registration lines become observable in
@@ -466,6 +524,7 @@ def provision_test_profile(root: Path, repo_root: Path) -> Path:
     config = root / "config.yaml"
     merge_plugins_enabled(config, PLUGIN_NAME)
     ensure_skills_toolset(config, enabled=True)
+    merge_disabled_toolsets(config)
     merge_skills_external_dirs(config, resolve_skills_dir(repo_root))
     merge_platform_disabled(config, "telegram")
     merge_platform_hints(config, "api_server", replace=API_SERVER_PLATFORM_HINT)

@@ -19,16 +19,22 @@ import { useAIAssistantSessions } from "@/hooks/useAIAssistantSessions";
 import { GLOBAL_ASSISTANT_CONTEXT } from "@/hooks/useAIAssistantSessions";
 import type { AssistantTurnMetadata } from "@/hooks/useAIAssistantSessions";
 import { chatAttachmentThumbnailUrl } from "@/api/chatAttachments";
+import { fetchPendingEdits } from "@/api/assistantEdits";
 import { useAppLanguage } from "@/hooks/useAppLanguage";
 import type { TFunction } from "@/i18n/messages";
 import { semanticBlockedText } from "@/lib/semanticIntent";
 import type {
+  AssistantRecoveryStatus,
   AssistantSettingsStatus,
   EditProposal,
   GuidedFlowEcho,
   GuidedMethodOption,
 } from "@/api/types";
 import { getAssistantSettings } from "@/api/assistantSettings";
+import {
+  getAssistantRecoveryStatus,
+  restartAssistant,
+} from "@/api/assistantRecovery";
 import type { GuidedMethodChoice } from "@/api/guidedCharacter";
 import { getGuidedMethods } from "@/api/methodologies";
 import { useWhisper } from "@/hooks/useWhisper";
@@ -37,11 +43,6 @@ import { useWhisper } from "@/hooks/useWhisper";
 /*  Types & Constants                                                  */
 /* ------------------------------------------------------------------ */
 
-export interface AssistantEditRequest {
-  prompt: string;
-  sessionId: string;
-}
-
 interface AIAssistantSidebarProps {
   /** World-scoped context. Omit (or pass null/undefined) for world-agnostic
    *  sessions such as the Taller de Ideas — the hook then uses the stable
@@ -49,7 +50,8 @@ interface AIAssistantSidebarProps {
   mundo?: string;
   section?: string;
   filePath?: string;
-  onProposeEdit?: (request: AssistantEditRequest) => void | Promise<void>;
+  /** The assistant proposed a ficha edit this turn: open its Diff. */
+  onEditProposal?: (proposal: EditProposal) => void;
   onGuidedReview?: (proposal: EditProposal) => void | Promise<void>;
   /** Reports whether a response is in flight, so the editor shell can hold the
    *  panel open while the answer streams. */
@@ -190,7 +192,6 @@ interface ChatScreenProps {
   whisperError: string | null;
   onHistoryClick: () => void;
   onNewChat: () => void;
-  onProposeEdit?: (request: AssistantEditRequest) => void | Promise<void>;
   resolveGuidedProposal: (accept: boolean) => Promise<void>;
   resolveGuidedConsent: (
     accept: boolean,
@@ -437,7 +438,6 @@ function ChatScreen({
   whisperError,
   onHistoryClick,
   onNewChat,
-  onProposeEdit,
   onGuidedReview,
   resolveGuidedProposal,
   resolveGuidedConsent,
@@ -462,12 +462,28 @@ function ChatScreen({
   // banner for an auth or network error).
   const [health, setHealth] = useState<AssistantSettingsStatus | null>(null);
   const [healthChecked, setHealthChecked] = useState(false);
+  // S11 recovery: the server-owned cause for a down gateway plus the
+  // assistant-only restart action. Fetched only while degraded.
+  const [recovery, setRecovery] = useState<AssistantRecoveryStatus | null>(null);
+  const [restarting, setRestarting] = useState(false);
+  const [restartFailed, setRestartFailed] = useState(false);
 
   const checkHealth = useCallback(async () => {
     try {
-      setHealth(await getAssistantSettings());
+      const status = await getAssistantSettings();
+      setHealth(status);
+      if (status.gateway_running === false) {
+        try {
+          setRecovery(await getAssistantRecoveryStatus());
+        } catch {
+          setRecovery(null);
+        }
+      } else {
+        setRecovery(null);
+      }
     } catch {
       setHealth(null);
+      setRecovery(null);
     } finally {
       setHealthChecked(true);
     }
@@ -478,12 +494,20 @@ function ChatScreen({
   }, [checkHealth]);
 
   // A down gateway is the one degraded state that heals by itself: the
-  // launcher restarts Hermes without touching this page. Poll only while it
-  // is down (a healthy panel stays idle) and stop as soon as it recovers.
+  // launcher restarts the assistant without touching this page. Poll only
+  // while degraded (a healthy panel stays idle) and stop as soon as it
+  // recovers. A saved-but-unproven configuration also becomes active on its
+  // own after the bounded acceptance convergence, so it polls too.
   const gatewayDown = health?.gateway_running === false;
+  const needsActivation =
+    health !== null &&
+    health.key_configured !== false &&
+    !gatewayDown &&
+    health.runtime_state !== "active";
+  const degraded = gatewayDown || needsActivation;
 
   useEffect(() => {
-    if (!gatewayDown) return;
+    if (!degraded) return;
     const onFocus = () => void checkHealth();
     const interval = window.setInterval(() => void checkHealth(), HEALTH_RECHECK_MS);
     window.addEventListener("focus", onFocus);
@@ -491,7 +515,28 @@ function ChatScreen({
       window.clearInterval(interval);
       window.removeEventListener("focus", onFocus);
     };
-  }, [gatewayDown, checkHealth]);
+  }, [degraded, checkHealth]);
+
+  // Restart ONLY the assistant: the server dispatches the launcher's
+  // `restart-assistant`, so the API and the author's in-flight work survive.
+  // A coalesced request is accepted; the periodic recheck clears the banner
+  // once the runtime is back (background-first).
+  const handleRestartAssistant = useCallback(async () => {
+    setRestarting(true);
+    setRestartFailed(false);
+    try {
+      const result = await restartAssistant();
+      if (!result.accepted) {
+        setRestartFailed(true);
+        return;
+      }
+      await checkHealth();
+    } catch {
+      setRestartFailed(true);
+    } finally {
+      setRestarting(false);
+    }
+  }, [checkHealth]);
 
 
   // Type-to-focus: when the Author starts typing while reading (focus on the
@@ -542,14 +587,27 @@ function ChatScreen({
 
   const { language: appLanguage, t } = useAppLanguage();
 
+  // A refusal a restart cannot fix reports its remedy instead of offering the
+  // restart action (S11d): an unusable configuration, a runtime the server says
+  // cannot be restarted, or no configured credentials (the Profile remedy).
+  const missingCredentials = health?.key_configured === false;
+  const restartBlockedByCause =
+    gatewayDown && recovery !== null && recovery.can_restart === false;
+  const canRestartAssistant =
+    !missingCredentials &&
+    (needsActivation || (gatewayDown && !restartBlockedByCause));
   const healthWarning =
     !healthChecked || health === null
       ? null
       : health.key_configured === false
         ? t("assistant.health.notConfigured")
-        : health.gateway_running === false
-          ? t("assistant.health.gatewayDown")
-          : health.runtime_state === "saved-not-active"
+        : gatewayDown
+          ? restartBlockedByCause
+            ? recovery?.cause === "config_invalid"
+              ? t("assistant.health.configInvalid")
+              : t("assistant.health.unavailable")
+            : t("assistant.health.gatewayDown")
+          : needsActivation
             ? t("assistant.health.pendingReload")
             : null;
   const attachments = activeSession?.attachments ?? [];
@@ -720,9 +778,6 @@ function ChatScreen({
     return consentFlowKey === "character" ? { skill_id: "factory" } : undefined;
   };
   const isSpanish = appLanguage === "es";
-  const latestUserPrompt = [...messages]
-    .reverse()
-    .find((message) => message.role === "user")?.content.trim();
   const suggestions = mundo
     ? [
         t("assistant.suggestion.rhyz"),
@@ -735,23 +790,6 @@ function ChatScreen({
         t("assistant.suggestion.global.plot"),
         t("assistant.suggestion.global.concept"),
       ];
-  const canProposeEdit = Boolean(
-    onProposeEdit &&
-      section &&
-      filePath &&
-      activeSession?.id &&
-      latestUserPrompt &&
-      !isSending,
-  );
-  const proposeEditDisabledReason = !mundo
-    ? t("assistant.propose.disabled.noWorld")
-    : !section || !filePath
-      ? t("assistant.propose.disabled.noFile")
-      : !latestUserPrompt
-        ? t("assistant.propose.disabled.noPrompt")
-        : isSending
-          ? t("assistant.propose.disabled.sending")
-          : t("assistant.propose.enabled");
   const hasAssistantAnswer = messages.some((message) => message.role === "assistant");
   // Legacy sessions stored provider notes (intención, mundo, estado, fase) as
   // proposals; they are session metadata, never Author-facing details.
@@ -812,23 +850,6 @@ function ChatScreen({
     activity.accepted ||
     activity.items.length > 0 ||
     evidence.status !== "neutral";
-
-  const handleProposeEdit = useCallback(() => {
-    if (
-      !onProposeEdit ||
-      !section ||
-      !filePath ||
-      !activeSession?.id ||
-      !latestUserPrompt ||
-      isSending
-    ) {
-      return;
-    }
-    void onProposeEdit({
-      prompt: latestUserPrompt,
-      sessionId: activeSession.id,
-    });
-  }, [activeSession?.id, filePath, isSending, latestUserPrompt, onProposeEdit, section]);
 
   const handleGuidedReview = useCallback(async () => {
     if (!onGuidedReview || isSending) return;
@@ -894,14 +915,34 @@ function ChatScreen({
           data-testid="assistant-health-banner"
           className="flex items-start gap-2 border-b border-edge bg-surface-raised px-4 py-2 text-xs text-muted shrink-0"
         >
-          <p className="flex-1">{healthWarning}</p>
-          <button
-            type="button"
-            onClick={() => void checkHealth()}
-            className="shrink-0 rounded-md px-2 py-0.5 font-medium text-primary underline-offset-2 hover:underline"
-          >
-            {t("assistant.health.retry")}
-          </button>
+          <div className="flex-1">
+            <p>{healthWarning}</p>
+            {restartFailed ? (
+              <p data-testid="assistant-health-restart-failed" className="mt-1">
+                {t("assistant.health.restartFailed")}
+              </p>
+            ) : null}
+          </div>
+          {canRestartAssistant ? (
+            <button
+              type="button"
+              onClick={() => void handleRestartAssistant()}
+              disabled={restarting}
+              className="shrink-0 rounded-md px-2 py-0.5 font-medium text-primary underline-offset-2 hover:underline disabled:opacity-40"
+            >
+              {restarting
+                ? t("assistant.health.restarting")
+                : t("assistant.health.restart")}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void checkHealth()}
+              className="shrink-0 rounded-md px-2 py-0.5 font-medium text-primary underline-offset-2 hover:underline"
+            >
+              {t("assistant.health.retry")}
+            </button>
+          )}
         </div>
       ) : null}
 
@@ -969,6 +1010,7 @@ function ChatScreen({
                       content={msg.content}
                       mundo={mundo}
                       className="prose-sm"
+                      linkFichaPaths
                     />
                     {msg.turn && <TurnDetails turn={msg.turn} />}
                   </>
@@ -1526,22 +1568,6 @@ function ChatScreen({
             </button>
           </div>
         </div>
-        <div className="mt-2 flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleProposeEdit}
-            disabled={!canProposeEdit}
-            title={proposeEditDisabledReason}
-            aria-label={t("assistant.propose.aria")}
-            className="flex items-center gap-1.5 rounded-md border border-edge px-2.5 py-1.5 text-xs text-muted transition-colors hover:border-action/40 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Icon name="edit" size={13} />
-            {t("assistant.propose.label")}
-          </button>
-          {!canProposeEdit && (
-            <span className="text-xs text-muted">{proposeEditDisabledReason}</span>
-          )}
-        </div>
         <p className="mt-1 text-xs text-muted">
           {t("assistant.composer.hint")}
         </p>
@@ -1761,8 +1787,8 @@ export function AIAssistantSidebar({
   mundo,
   section,
   filePath,
-  onProposeEdit,
   onGuidedReview,
+  onEditProposal,
   onBusyChange,
 }: AIAssistantSidebarProps) {
   const [screen, setScreen] = useState<Screen>("chat");
@@ -1773,6 +1799,27 @@ export function AIAssistantSidebar({
   useEffect(() => {
     onBusyChange?.(isSending);
   }, [isSending, onBusyChange]);
+  // Assistant-driven ficha edits: when a turn finishes, fetch the pending
+  // proposal it produced (created at/after the turn start) and open its Diff.
+  // Read-only here; the author still confirms the confirmation-gated write.
+  const wasSendingRef = useRef(false);
+  const turnStartedAtRef = useRef(0);
+  useEffect(() => {
+    if (isSending && !wasSendingRef.current) {
+      turnStartedAtRef.current = Date.now();
+    } else if (!isSending && wasSendingRef.current && mundo && onEditProposal) {
+      const since = turnStartedAtRef.current;
+      void fetchPendingEdits(mundo, since)
+        .then((response) => {
+          const proposal = response.items[0];
+          if (proposal) onEditProposal(proposal);
+        })
+        .catch(() => {
+          /* fail-open: no proposal just means the chat stands alone */
+        });
+    }
+    wasSendingRef.current = isSending;
+  }, [isSending, mundo, onEditProposal]);
   const [guidedMethods, setGuidedMethods] = useState<GuidedMethodOption[]>([]);
   const [guidedMethodDefault, setGuidedMethodDefault] = useState<
     { skill_id: string; version: string } | null
@@ -1843,7 +1890,6 @@ export function AIAssistantSidebar({
           whisperError={whisper.error}
           onHistoryClick={switchToHistory}
           onNewChat={sessions.createSession}
-          onProposeEdit={onProposeEdit}
           onGuidedReview={onGuidedReview}
           resolveGuidedProposal={sessions.resolveGuidedProposal}
           resolveGuidedConsent={sessions.resolveGuidedConsent}

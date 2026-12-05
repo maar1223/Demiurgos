@@ -24,7 +24,6 @@ import { Toast } from "@/components/atoms/Toast";
 import { EntitySearchPanel } from "@/components/organisms/EntitySearchPanel";
 import {
   AIAssistantSidebar,
-  type AssistantEditRequest,
 } from "@/components/organisms/AIAssistantSidebar";
 import { PapeleraPanel } from "@/components/organisms/PapeleraPanel";
 import { HistoryPanel } from "@/components/organisms/HistoryPanel";
@@ -861,28 +860,6 @@ export default function WikiEditor() {
     [frontmatter, pendingNewFile, review.status, review.updateProposal],
   );
 
-  const handleAssistantEditProposal = useCallback(async ({
-    prompt,
-    sessionId,
-  }: AssistantEditRequest) => {
-    if (!filePath) return;
-    setSaveError(null);
-    try {
-      const response = await review.suggest(prompt, sessionId);
-      if (!response.proposal) {
-        setSaveError(response.message ?? t("wiki.error.noProposal"));
-        return;
-      }
-      const { body: suggestedBody } = splitFrontmatter(response.proposal.proposed_content);
-      setEditedContent(suggestedBody);
-      setIsEditing(true);
-      setPreviewOpen(true);
-    } catch (error) {
-      const apiError = error as ApiError;
-      setSaveError(getErrorMessage(apiError.status, apiError.detail));
-    }
-  }, [filePath, review, t]);
-
   /**
    * ONE review path for both assistant outcomes: a brand-new ficha and an edit
    * of an existing one. The target comes from the proposal (server-owned), so
@@ -1159,7 +1136,7 @@ export default function WikiEditor() {
           mundo={mundo!}
           section={section}
           filePath={filePath}
-          onProposeEdit={handleAssistantEditProposal}
+          onEditProposal={handleGuidedReview}
           onGuidedReview={handleGuidedReview}
           onBusyChange={setAssistantBusy}
         />

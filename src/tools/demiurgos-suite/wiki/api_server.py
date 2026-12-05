@@ -93,6 +93,8 @@ from import_relations import (
 from relation_candidates import scan_candidates
 from relation_proposing import quote_in_body
 from relation_proposals import load_proposals, remove_proposal
+from edit_proposals import load_proposals as load_edit_proposals
+from edit_proposals import remove_proposal as remove_edit_proposal
 from relation_curation import pin as pin_curated_relation
 from relation_curation import unpin as unpin_curated_relation
 from relation_reconcile import build_global_plan, create_preimage_backup
@@ -279,6 +281,12 @@ import world_recycle_bin  # flat sibling module (world-level recycle bin)
 from backup import runner as backup_runner  # the ONE run implementation
 from backup.engine import BackupEngine  # in-process backup trigger (WU-11)
 from backup.middleware import DataChangeNotifierMiddleware  # write signal + quiesce gate
+from operations_ring import OperationRecorderMiddleware  # operations ring (S5)
+from assistant_turns import (  # assistant turn record (S5)
+    build_turn as _build_assistant_turn,
+    read_model_name as _read_profile_model_name,
+    record_turn as record_assistant_turn,
+)
 from backup.router import create_backup_router  # /api/backup/* (WU-14)
 from backup.state import backup_state  # backup card dedicated contract (WU-14)
 from content_move_service import read_last_move  # the move record (step 5)
@@ -409,6 +417,12 @@ async def _lifespan(app: FastAPI):
         ).start()
     except Exception:  # noqa: BLE001 — never block startup
         logger.warning("assistant graph warmup could not start")
+    # Bound the launcher logs (Phase 1, S5): rotation is best-effort maintenance,
+    # so a failure here is logged and never blocks startup.
+    try:
+        _start_log_rotation()
+    except Exception:  # noqa: BLE001 — never block startup
+        logger.warning("log rotation could not start")
     try:
         yield
     finally:
@@ -456,6 +470,12 @@ app.add_middleware(
 # with zero per-route work. The same middleware is the quiesce gate that answers
 # mutating ``/api/*`` with 503 while a restore owns the data root (REQ-RS-3).
 app.add_middleware(DataChangeNotifierMiddleware)
+
+# Operations ring (Phase 1, S5): one append-only, bounded JSONL of what the API
+# was asked to do and where it failed, so a bug report can carry it. Failures
+# and mutating requests only — the UI's polling GETs would otherwise evict every
+# real operation. Recording is best effort and never touches the response.
+app.add_middleware(OperationRecorderMiddleware)
 
 # UI-bound errors carry stable codes + params (AD-4/AD-5): routes raise
 # ``problem("import.job_not_found")`` and this handler renders
@@ -824,6 +844,17 @@ def _install_root() -> Path | None:
     if _CODE_ROOT.parent.name == "app":
         return _CODE_ROOT.parent.parent
     return None
+
+
+def _start_log_rotation() -> threading.Thread | None:
+    """Start the bounded launcher-log rotation (Phase 1, S5), or None when off.
+
+    The import is late on purpose: it keeps the rotation module's lifecycle seam
+    patchable in tests, and the rotation code is only needed once per boot.
+    """
+    from log_rotation import start_rotation
+
+    return start_rotation(install_root=_install_root(), code_root=_CODE_ROOT)
 
 
 def _app_version() -> str:
@@ -1213,6 +1244,49 @@ def _resolve_assistant_runtime_state(revision: int) -> str:
     return "pending-reload"
 
 
+def _assistant_recovery_status() -> dict[str, Any]:
+    """Assistant recovery read model (S11): liveness plus the supervisor cause.
+
+    The view carries the closed cause vocabulary only; raw log or provider text
+    never crosses this boundary. A missing or corrupt status file is "no
+    status", which the view reports as ``not_started`` (restart available).
+    """
+    try:
+        return recovery_view(
+            _assistant_gateway_probe().is_running(),
+            read_supervisor_status(),
+        )
+    except Exception:  # noqa: BLE001 — recovery must never 500 the status read
+        logger.warning("assistant recovery status read failed", exc_info=True)
+        return recovery_view(False, None)
+
+
+_ASSISTANT_CONVERGENCE_THREAD: threading.Thread | None = None
+_ASSISTANT_CONVERGENCE_LOCK = threading.Lock()
+
+
+def _schedule_assistant_convergence() -> None:
+    """Re-run the bounded acceptance convergence after an assistant restart.
+
+    A gateway-only restart loads the new ``config.yaml``, but the runtime state
+    only becomes ``active`` when the current revision has recorded acceptance
+    evidence. Without this, ``pendingReload`` could only clear with a full
+    platform restart. One convergence run at a time; the wait and ceiling are
+    the same bounded values used at boot.
+    """
+    global _ASSISTANT_CONVERGENCE_THREAD
+    with _ASSISTANT_CONVERGENCE_LOCK:
+        if _ASSISTANT_CONVERGENCE_THREAD is not None and _ASSISTANT_CONVERGENCE_THREAD.is_alive():
+            return
+        thread = threading.Thread(
+            target=_converge_assistant_acceptance,
+            name="assistant-acceptance-after-restart",
+            daemon=True,
+        )
+        _ASSISTANT_CONVERGENCE_THREAD = thread
+        thread.start()
+
+
 # ---------------------------------------------------------------------------
 # World recycle bin (REQ-001..007) — world delete, trash list, restore, purge
 #
@@ -1363,6 +1437,16 @@ def _dedicated_profile_config_path() -> Path:
         return _resolve_profile_paths().config
     except Exception:
         return Path("/") / "demiurgos-nonexistent-profile" / "config.yaml"
+
+
+def _assistant_model_name() -> str | None:
+    """The active profile's ``model.default``, or None when unreadable.
+
+    The turn record names the model that answered (S5); the profile is the only
+    owner of that value. A missing or broken profile yields None instead of a
+    guess, and the read is one small file per turn.
+    """
+    return _read_profile_model_name(_dedicated_profile_config_path())
 
 
 def _marker_signature(path: Path) -> tuple[int, int, str]:
@@ -10960,6 +11044,43 @@ def _guided_entity_title(state) -> str | None:
     return _candidate_identity_value(state)
 
 
+def _record_guided_turn(
+    *, mundo: str, result: object, has_reference: bool, run_ms: float,
+) -> None:
+    """One bounded, fail-open turn record for the guided path (S5/T1.4).
+
+    A guided-session failure used to be invisible to a bug report. This builds
+    the same metadata-only record the streaming path writes: no prompt, no
+    answer, no raw provider error. A successful guided result (a public-state
+    dict) is ``completed``; any other result is ``failed`` and normalized to the
+    closed ``stream_error`` reason. ``provider_run_id`` is used when the result
+    carries one. Recording can never break the turn.
+    """
+    try:
+        successful = isinstance(result, dict) and "session_id" in result
+        provider_run_id = None
+        if isinstance(result, dict):
+            raw_run_id = result.get("provider_run_id")
+            if isinstance(raw_run_id, str) and raw_run_id.strip():
+                provider_run_id = raw_run_id.strip()
+        request_id = f"guided-{uuid.uuid4().hex}"
+        record_assistant_turn(
+            _build_assistant_turn(
+                request_id=request_id,
+                run_id=provider_run_id or "",
+                world=mundo,
+                model=_assistant_model_name(),
+                completed=successful,
+                tools=[],
+                context_count=1 if has_reference else 0,
+                run_ms=run_ms,
+                close_reason=None if successful else "stream_error",
+            )
+        )
+    except Exception:  # noqa: BLE001 — observability never breaks a turn
+        logger.warning("guided assistant turn record failed (world=%s)", mundo)
+
+
 async def _internal_guided_turn(mundo: str, body: AskRequest, request: Request):
     """Demiurgos guided-session continuation policy, applied only AFTER a
     validated Hermes interpretation of the same message.
@@ -10983,11 +11104,18 @@ async def _internal_guided_turn(mundo: str, body: AskRequest, request: Request):
         return _guided_error_response(StructuredError(
             ErrorCode.REVISION_CONFLICT, "The session revision is stale.", True,
         ))
+    started_at = time.monotonic()
     result = await _guided_continue(
         mundo, body.guided_session_id, body.guided_revision, body.prompt,
         principal,
         reference_context=state.reference_context or "",
         reference_name=state.reference_name,
+    )
+    _record_guided_turn(
+        mundo=mundo,
+        result=result,
+        has_reference=bool(state.reference_context),
+        run_ms=(time.monotonic() - started_at) * 1000.0,
     )
     if isinstance(result, dict) and "session_id" in result:
         result["response"] = _guided_response_text(result)
@@ -11728,6 +11856,32 @@ _GLOBAL_ASSISTANT_GUIDANCE: dict[str, str] = {
 #: ``_build_ai_ask_prompt`` so it applies over every routed skill method: the
 #: skill owns the content, the platform owns how the assistant converses.
 #: S1-S3 of ``odd/tasks/assistant-response-style.md``.
+# Citations (assistant-citation S1-S4): a world-grounded answer ends with a
+# `Fuentes:` / `Sources:` line naming the ficha paths the assistant actually
+# read. It goes AFTER the style block so it is the last instruction and is not
+# overridden by a routed skill. The world-agnostic `ideas-global` context has
+# no graph and never receives this clause.
+_CITATION_GUIDANCE: dict[str, str] = {
+    "es": (
+        "[Citas — obligatorio para datos del mundo: cuando afirmes un dato tomado "
+        "de una ficha, terminá la respuesta con una sola línea que empiece con "
+        "\"Fuentes:\" y liste los paths exactos de las fichas que realmente leíste "
+        "(los valores que devolvió graph_search/graph_read), separados por comas y "
+        "entre acentos graves; por ejemplo: Fuentes: `lore/regiones/x.md`. Listá "
+        "solo fichas que leíste; nunca inventes un path. Si no usaste ninguna ficha, "
+        "omití la línea.]"
+    ),
+    "en": (
+        "[Citations — required for world data: when you state a fact taken from a "
+        "sheet, end the answer with a single line starting with \"Sources:\" that "
+        "lists the exact paths of the sheets you actually read (the values returned "
+        "by graph_search/graph_read), comma-separated and backticked; for example: "
+        "Sources: `lore/regions/x.md`. Only list sheets you read; never invent a "
+        "path. Omit the line when you used no sheet.]"
+    ),
+}
+
+
 _RESPONSE_STYLE_GUIDANCE = (
     "[Response style (applies over every skill method): answer in 3-6 sentences "
     "(~120 words); expand only when the author asks to explain, compare, "
@@ -11740,6 +11894,32 @@ _RESPONSE_STYLE_GUIDANCE = (
     "decorate a one- or two-line answer. Do not restate what is already known "
     "or re-ask a resolved fact.]"
 )
+
+
+#: Assistant-driven ficha edits (assistant-propose-ficha-edit): the assistant
+#: calls the product MCP tool ``propose_ficha_edit`` when the author asks to
+#: change or create a ficha. The tool never writes; it records a pending
+#: proposal the author reviews as a Diff and confirms. Appended after the
+#: citation guidance so it is the last instruction.
+_EDIT_PROPOSAL_GUIDANCE: dict[str, str] = {
+    "es": (
+        "[Ediciones de fichas — solo cuando la persona autora te pide modificar o "
+        "crear una ficha: llamá a la herramienta `propose_ficha_edit` con `target` "
+        "(el path exacto, p. ej. `personajes/ganic.md`), `content` (el contenido "
+        "COMPLETO propuesto del archivo, con su frontmatter) y `rationale` (una "
+        "frase). Nunca digas que ya la editaste ni que la guardaste: vos proponés y "
+        "la persona autora confirma un Diff. Si el pedido no es una edición de "
+        "ficha, respondé normal y no llames la herramienta.]"
+    ),
+    "en": (
+        "[Sheet edits — only when the author asks you to modify or create a ficha: "
+        "call the `propose_ficha_edit` tool with `target` (the exact path, e.g. "
+        "`personajes/ganic.md`), `content` (the COMPLETE proposed file content, "
+        "frontmatter included) and `rationale` (one sentence). Never claim you "
+        "edited or saved it: you propose and the author confirms a Diff. If the "
+        "request is not a sheet edit, answer normally and do not call the tool.]"
+    ),
+}
 
 
 def _build_ai_ask_prompt(
@@ -11858,6 +12038,16 @@ def _build_ai_ask_prompt(
     # skill owns the method's content. See S1-S3 in
     # odd/tasks/assistant-response-style.md.
     parts.append(_RESPONSE_STYLE_GUIDANCE)
+    # Citations come after the style block so they are the final rule: a
+    # world-grounded answer must end with a `Fuentes:`/`Sources:` line. The
+    # world-agnostic global context has no graph and gets no citation clause.
+    if not global_context and mundo:
+        parts.append(
+            _CITATION_GUIDANCE.get(conversation_language, _CITATION_GUIDANCE["es"])
+        )
+        parts.append(
+            _EDIT_PROPOSAL_GUIDANCE.get(conversation_language, _EDIT_PROPOSAL_GUIDANCE["es"])
+        )
     if parts:
         joined = "\n".join(parts)
         return f"{joined}\n\n{body.prompt}"
@@ -12009,6 +12199,9 @@ async def ai_ask_activity_endpoint(mundo: str, body: AskRequest, request: Reques
         logger.info("ai_ask_activity: 503 context unknown")
         return _activity_unavailable()
     attachments = _resolve_chat_attachments(body.attachment_ids)
+    # The turn record's clock starts before the semantic gate so ``gate_ms``
+    # covers the whole admission wait, not just the provider call.
+    turn_started_at = time.monotonic()
 
     # Mandatory Hermes semantic interpretation FIRST with bounded authorized
     # context. No classifier, action, session, proposal, or write precedes the
@@ -12052,6 +12245,7 @@ async def ai_ask_activity_endpoint(mundo: str, body: AskRequest, request: Reques
         _abandon_route_task(early_route_task)
         raise
     decision = result.decision
+    gate_ms = int(round((time.monotonic() - turn_started_at) * 1000))
     # The S4 truth table decides the transition; no row reads the utterance.
     # "open" and "offer" both hand off to /ai/ask (the offer carries no
     # profile), "answer" streams the gate's answer like a plain turn, and
@@ -12213,8 +12407,30 @@ async def ai_ask_activity_endpoint(mundo: str, body: AskRequest, request: Reques
         # is the only diagnostic for a turn that produced no answer.
         close_reason = "stream_ended"
 
+        # Tool evidence for the turn record: one entry per activity item, with
+        # the duration measured between its first sighting and its terminal
+        # status. Bounded by the module's own cap; no prompt or answer text.
+        tools_seen: list[dict[str, Any]] = []
+        tool_started: dict[str, float] = {}
+
+        def note_activity(event) -> None:
+            if not isinstance(event, ActivityEvent):
+                return
+            now = time.monotonic()
+            started = tool_started.setdefault(event.item_id, now)
+            if event.status not in {"succeeded", "failed"}:
+                return
+            tools_seen.append(
+                {
+                    "name": event.operation,
+                    "ok": event.status == "succeeded",
+                    "duration_ms": int(round((now - started) * 1000)),
+                }
+            )
+
         def emit(event) -> str:
             nonlocal assistant_answer, close_reason
+            note_activity(event)
             if isinstance(event, AnswerEvent):
                 assistant_answer = event.response
             elif isinstance(event, TerminalEvent) and close_reason == "stream_ended":
@@ -12337,6 +12553,7 @@ async def ai_ask_activity_endpoint(mundo: str, body: AskRequest, request: Reques
                     yield emit(event)
         finally:
             answered = bool(assistant_answer)
+            turn_run_ms = int(round((time.monotonic() - started_at) * 1000))
             if not completed:
                 # The only record of WHY a turn produced no answer. Without it
                 # the incident was undiagnosable from the API log: the run was
@@ -12393,6 +12610,28 @@ async def ai_ask_activity_endpoint(mundo: str, body: AskRequest, request: Reques
                     assistant_text=assistant_answer,
                     skill_hints=[skill_id] if skill_id else None,
                 )
+            # The bounded turn record a bug report carries (S5/T1.4): metadata
+            # only, and recording can never break the response.
+            try:
+                record_assistant_turn(
+                    _build_assistant_turn(
+                        request_id=request_id,
+                        run_id=run_id,
+                        world=mundo,
+                        model=_assistant_model_name(),
+                        semantic_state=decision.state,
+                        semantic_action=getattr(decision, "action", None),
+                        completed=completed,
+                        disconnected=disconnected,
+                        tools=tools_seen,
+                        context_count=len(context_sources),
+                        gate_ms=gate_ms,
+                        run_ms=turn_run_ms,
+                        close_reason=close_reason,
+                    )
+                )
+            except Exception:  # noqa: BLE001 — observability never breaks a turn
+                logger.warning("assistant turn record failed (request=%s)", request_id)
 
     return StreamingResponse(
         stream(),
@@ -12725,6 +12964,49 @@ async def ai_edit_suggest(mundo: str, body: dict, request: Request):
     return {"proposal": proposal, "attempts": attempts, "outcome": "proposal"}
 
 
+@app.get("/api/{mundo}/edits/pending")
+def edits_pending(mundo: str, since: int = 0):
+    """Pending assistant edit proposals, newest first.
+
+    ``since`` (epoch milliseconds) keeps only proposals created at or after the
+    turn start, so the frontend opens the one this turn produced, not a stale
+    one. Read-only: accepting the Diff still goes through the confirmation-gated
+    write.
+    """
+    mundo_dir = _resolve_mundo_dir(mundo)
+    if mundo_dir is None:
+        raise problem("world.not_found")
+    proposals = load_edit_proposals(mundo_dir)
+    if since:
+        proposals = [p for p in proposals if p.created_at_ms >= since]
+    items = [
+        {
+            "proposal_id": p.proposal_id,
+            "target": p.target,
+            "base_revision": p.base_revision,
+            "proposed_content": p.proposed_content,
+            "proposed_digest": p.proposed_digest,
+            "rationale": p.rationale,
+            "is_new_file": p.is_new_file,
+        }
+        for p in proposals[:5]
+    ]
+    return {"count": len(items), "items": items}
+
+
+@app.post("/api/{mundo}/edits/dismiss")
+def edits_dismiss(mundo: str, body: dict):
+    """Drop a pending assistant edit proposal by id (reject/no-op)."""
+    mundo_dir = _resolve_mundo_dir(mundo)
+    if mundo_dir is None:
+        raise problem("world.not_found")
+    proposal_id = body.get("proposal_id") if isinstance(body, dict) else None
+    if not isinstance(proposal_id, str) or not proposal_id.strip():
+        raise HTTPException(status_code=400, detail="proposal_id requerido")
+    removed = remove_edit_proposal(mundo_dir, proposal_id.strip())
+    return {"removed": bool(removed)}
+
+
 # ---------------------------------------------------------------------------
 # Idea capture configuration panel — Profile → Integraciones → Captura de ideas
 #
@@ -12749,6 +13031,7 @@ from hermes_run_probe import HermesRunProbe  # noqa: E402
 from migration_settings import create_migration_settings_router  # noqa: E402
 from import_router import create_import_router  # noqa: E402
 from system_control import create_system_control_router  # noqa: E402
+from assistant_recovery import read_supervisor_status, recovery_view  # noqa: E402
 from updater import create_update_router  # noqa: E402
 from bug_report import DEFAULT_ISSUE_URL, create_bug_report_router  # noqa: E402
 from import_store import ImportJobStore  # noqa: E402
@@ -13477,6 +13760,11 @@ app.include_router(
         require_principal=lambda request: _resolve_principal(request),
         launcher_path=_SYSTEM_LAUNCHER,
         launcher_available=None,
+        # S11: assistant-only recovery. The read model exposes the supervisor's
+        # closed cause vocabulary; the restart action dispatches the launcher's
+        # `restart-assistant` and then re-runs the bounded acceptance convergence.
+        assistant_status=_assistant_recovery_status,
+        on_assistant_restart=_schedule_assistant_convergence,
     ),
 )
 
@@ -13567,7 +13855,63 @@ app.include_router(
 # sync-endpoint threadpool (the old ``asyncio.run`` bridge crashed with a
 # cross-event-loop RuntimeError that was silently swallowed, masking every
 # import-card enrichment).
+# Phase 4 (T4.2): one-shot enrichment (text->JSON) prefers the configured
+# provider directly. Hermes keeps the conversational runs path; the gateway
+# stays as the fallback until T4.4 reduces it to ``/v1/runs`` only, so an
+# incomplete or legacy profile never regresses. Tests disable this seam
+# (``tests/conftest.py``) because resolving the operator's real profile must
+# never happen inside the suite.
+DIRECT_ONESHOT_ENABLED = True
+#: Test/ops injection point: a callable ``prompt -> raw text``. ``None`` means
+#: "resolve the active profile per call".
+DIRECT_ONESHOT_SEAM: Callable[[str], str] | None = None
+
+
+def _direct_enrichment(prompt: str) -> str | None:
+    """One enrichment prompt through the configured provider, or ``None``.
+
+    ``None`` means "use the gateway": no usable profile, the direct path is
+    disabled, or the call failed. Failures are logged with their closed
+    category only — the funnel's fail-open behaviour is unchanged.
+    """
+    if not DIRECT_ONESHOT_ENABLED:
+        return None
+    try:
+        if DIRECT_ONESHOT_SEAM is not None:
+            return DIRECT_ONESHOT_SEAM(prompt)
+        from assistant_direct_provider import (
+            DirectProviderClient,
+            read_direct_provider_config,
+        )
+        from import_enrichment import DEFAULT_TIMEOUT_SECONDS
+
+        config = read_direct_provider_config()
+        if config is None:
+            return None
+        # The funnel parses the reply itself (tolerant + validating), so the
+        # client returns raw text; json_mode only asks the provider for an
+        # object. The per-call timeout is the importer's own budget, so an
+        # overshoot aborts the request instead of billing in the background.
+        return DirectProviderClient(config).complete_sync(
+            prompt, json_mode=True, timeout=DEFAULT_TIMEOUT_SECONDS
+        )
+    except Exception as exc:  # noqa: BLE001 — fail-open to the gateway
+        logger.warning(
+            "direct enricher unavailable (%s); using the gateway",
+            getattr(exc, "category", type(exc).__name__),
+        )
+        return None
+
+
 def _sync_hermes_enricher(prompt: str, session_id: str) -> str:
+    """One-shot enrichment: direct provider first, gateway as fallback."""
+    direct = _direct_enrichment(prompt)
+    if direct is not None:
+        return direct
+    return _gateway_enricher(prompt, session_id)
+
+
+def _gateway_enricher(prompt: str, session_id: str) -> str:
     """Synchronous Hermes bridge honoring the extended total budget.
 
     Runs ``_run_hermes_sync`` on a worker thread so the extended total budget

@@ -14,13 +14,14 @@ the relay validates it, rate-limits it, and forwards it to the email provider.
 ```
 POST /   Content-Type: application/json
 {
-  "schema": 2,
+  "schema": 3,
   "app_version": "...",
   "platform": { "os": "...", "os_version": "...", "arch": "...", "python_version": "..." },
   "description": "...",
   "contact": "..." | null,
   "logs": "..." | null,
-  "context": { "route": "...", "view": "...", "ui_area": "...", "world_id": "..." }
+  "context": { "route": "...", "view": "...", "ui_area": "...", "world_id": "..." },
+  "diagnostics": { "schema": "demiurgos.diagnostics/v1", "generated_at": "...", "truncated": false, "redacted_lines": 0, "operations": {...}, "assistant_turns": {...} }
 }
 -> 200 { "ok": true,  "delivery_id": "...", "deduped"?: true }
 -> 4xx/5xx { "ok": false, "code": "<relay code>" }
@@ -59,10 +60,20 @@ the wire shape. Field caps (`description` 4000, `contact` 200, `logs` 65536,
 `context` 200 per value, total 98304 bytes) are identical on both sides.
 
 `context` (schema 2) says **where in the app** the bug happened, so the reporter
-never has to describe it. Both schema **1 and 2** are accepted: a backend without
-context keeps speaking the older contract, and a version mismatch here would drop
-reports — which is worse than a report without context. Unknown context keys are
-refused, so the block cannot become a smuggling channel.
+never has to describe it. `diagnostics` (schema 3) is the server-built document
+shaped like `{"schema", "generated_at", "truncated", "redacted_lines",
+"operations", "assistant_turns"}`: it is already redacted and bounded by the
+backend (~24 KB), so the relay only checks that it is a plain object and lets
+the 98 KB payload cap bound it. It is copied into the **full report document**
+under a `Diagnostics (JSON):` heading; it never goes into the short summary.
+
+Schemas **1, 2 and 3** are all accepted: a backend that still speaks an older
+contract keeps delivering, and a version mismatch here would drop reports —
+which is worse than a report without context or diagnostics. Unknown context
+keys are refused, so the block cannot become a smuggling channel; a
+`diagnostics` that is not a plain object is refused with `relay.invalid_payload`
+rather than silently dropped. A report that sends no `diagnostics` is fine, and
+its bundle keeps exactly the older shape (no diagnostics line).
 
 Relay codes are non-secret and never carry a credential:
 `relay.invalid_payload`, `relay.unsupported_schema`, `relay.too_large`,
@@ -300,8 +311,9 @@ keeps its thread:
    characters; the summary is cut at 3800).
 3. `sendDocument` with `report-<id>.txt` (its caption carries the same level)
    holding the **complete** report —
-   description and up to 65536 characters of logs — because the message alone
-   could never carry them.
+   description, up to 65536 characters of logs, and, when schema 3 sent one, the
+   `Diagnostics (JSON):` section — because the message alone could never carry
+   them.
 
 Degradation is deliberate: a plain group, or a bot without the topic
 permission, still receives the report — without a thread. A failure to send the

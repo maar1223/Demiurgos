@@ -130,19 +130,19 @@ fetch_pinned_checkout() {
     is_valid_pin "$HERMES_PIN" \
         || fail "invalid pinned commit '$HERMES_PIN' (expected 40 hexadecimal characters)"
     "$GIT_BIN" init -q "$dest" \
-        || fail "cannot initialise the runtime checkout at $dest (is git installed?)"
+        || fail "cannot initialise the runtime checkout at $dest (expected a usable git on PATH); install git, or fix permissions at $dest, and re-run"
     "$GIT_BIN" -C "$dest" remote add origin "$HERMES_FORK_URL" \
-        || fail "cannot configure the runtime fork remote ($HERMES_FORK_URL)"
+        || fail "cannot configure the runtime fork remote in $dest (expected origin $HERMES_FORK_URL); fix permissions or disk space at $dest and re-run"
     "$GIT_BIN" -C "$dest" fetch --depth 1 origin "$HERMES_PIN" \
-        || fail "cannot fetch the pinned commit $HERMES_PIN from $HERMES_FORK_URL"
+        || fail "cannot fetch the pinned commit $HERMES_PIN from $HERMES_FORK_URL (expected the fork to serve that commit); check network access and re-run"
     "$GIT_BIN" -C "$dest" checkout -q FETCH_HEAD \
-        || fail "cannot check out the pinned commit $HERMES_PIN"
+        || fail "cannot check out the pinned commit $HERMES_PIN in $dest (expected the fetched tree to contain it); re-run"
     [ "$(checkout_head "$dest")" = "$HERMES_PIN" ] \
-        || fail "expected pin $HERMES_PIN, the fetched checkout reports $(checkout_head "$dest")"
+        || fail "expected pin $HERMES_PIN, the fetched checkout reports $(checkout_head "$dest" || echo nothing); fix the pin or the fork and re-run"
     # S3: the Demiurgos patch (tool_choice "none" -> empty toolset) must be
     # present in the pinned tree, not merely in the fork's history.
     grep -q 'no_tools' "$dest/gateway/platforms/api_server.py" \
-        || fail "the pinned tree at $dest does not carry the Demiurgos no_tools patch (S3)"
+        || fail "expected the Demiurgos no_tools patch in the tree at $dest, found none; fix the pin and re-run"
 }
 
 # Replace a stale checkout only after the pinned tree is fully fetched.
@@ -160,11 +160,11 @@ provision_checkout() {
     if [ -e "$AGENT_ROOT" ]; then
         backup="$INSTALL_ROOT/hermes-agent.previous-$(date +%Y%m%d%H%M%S)"
         mv "$AGENT_ROOT" "$backup" \
-            || { rm -rf "$staging"; fail "cannot move the previous checkout aside to $backup"; }
+            || { rm -rf "$staging"; fail "cannot move the previous checkout aside to $backup (expected write access at $INSTALL_ROOT); fix permissions and re-run"; }
         warn "previous runtime checkout moved to $backup"
     fi
     mv "$staging/tree" "$AGENT_ROOT" \
-        || { rm -rf "$staging"; fail "cannot install the pinned checkout at $AGENT_ROOT"; }
+        || { rm -rf "$staging"; fail "cannot install the pinned checkout at $AGENT_ROOT (expected write access there); fix permissions and re-run"; }
     rm -rf "$staging"
 }
 
@@ -225,9 +225,62 @@ seed_profile() {
     chmod 600 "$env_file" 2>/dev/null || true
 }
 
+# --- optional default packages (Phase 3 T3.2) ------------------------------
+# The Demiurgos assistant only researches and reads pages, so the product
+# declines Hermes' optional default packages: Chromium (browser automation) and
+# cua-driver (desktop control). PM records the decline per installation and
+# honors it on the bare `pm install` that setup-hermes.sh runs and on every
+# later update, so the binaries are neither downloaded nor re-added. Research
+# is unaffected: web_search/web_extract are part of the separate `web` toolset
+# and need no binary. An existing record is the user's explicit choice and is
+# never overwritten.
+sha256_hex() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum | cut -d' ' -f1
+    elif command -v shasum >/dev/null 2>&1; then
+        shasum -a 256 | cut -d' ' -f1
+    else
+        return 1
+    fi
+}
+
+seed_declined_packages() {
+    local agent_abs key state record
+    agent_abs="$(cd "$AGENT_ROOT" 2>/dev/null && pwd -P)" || {
+        warn "cannot resolve the runtime checkout; optional-package declines not recorded"
+        return 0
+    }
+    key="$(printf '%s' "$agent_abs" | sha256_hex | cut -c1-16)" || {
+        warn "no sha256 tool available (expected sha256sum or shasum); browser and cua-driver will install"
+        return 0
+    }
+    # pipefail makes the pipeline fail when no hash tool exists, but the empty
+    # hash must never become a key: an empty key would write the record beside
+    # the installs directory and report a success that PM ignores (review
+    # R3-001).
+    [ -n "$key" ] || {
+        warn "no sha256 tool available (expected sha256sum or shasum); browser and cua-driver will install"
+        return 0
+    }
+    state="$HERMES_HOME/installs/$key"
+    record="$state/declined-packages.json"
+    if [ -f "$record" ]; then
+        log "optional-package declines already recorded at $record (left untouched)"
+        return 0
+    fi
+    mkdir -p "$state" \
+        || { warn "cannot create $state; browser and cua-driver will install"; return 0; }
+    printf '{\n  "schema": 1,\n  "declined": [\n    "chromium",\n    "cua-driver"\n  ]\n}\n' > "$record" \
+        || { warn "cannot write $record; browser and cua-driver will install"; return 0; }
+    log "declined optional packages: chromium (browser automation), cua-driver (desktop control)"
+}
+
 provision() {
     report_prior_install
     if is_provisioned; then
+        # Checkout exists: record the declines even on the fast path so a later
+        # update of an existing install never re-adds the packages.
+        seed_declined_packages
         log "runtime already provisioned at $AGENT_ROOT (pin $HERMES_PIN)"
         seed_profile
         return 0
@@ -235,6 +288,9 @@ provision() {
     is_valid_pin "$HERMES_PIN" \
         || fail "invalid pinned commit '$HERMES_PIN' (expected 40 hexadecimal characters)"
     provision_checkout
+    # The checkout now exists (PM keys its state by its path), so the decline
+    # lands before the bare `pm install` that setup-hermes.sh runs.
+    seed_declined_packages
     run_setup
     check_runtime \
         || fail "post-install verification failed; the assistant runtime is not usable"

@@ -398,10 +398,17 @@ from pathlib import Path
 # Registers mcp_servers.demiurgos-graph -> mcp_launcher.py, which resolves the
 # data root and the world at runtime. Never a hardcoded --mundos-path.
 sys.path.insert(0, sys.argv[1])
-from hermes_profile_config import merge_graph_mcp_server, remove_engram_mcp_server
+from hermes_profile_config import (
+    merge_disabled_toolsets,
+    merge_graph_mcp_server,
+    remove_engram_mcp_server,
+)
 
 config = Path(sys.argv[2])
 merge_graph_mcp_server(config)
+# Research-only assistant (Phase 3 T3.2): the installer declines the Chromium
+# and cua-driver packages, so their toolsets must never be offered.
+merge_disabled_toolsets(config)
 # The product keeps its own assistant memory; drop the legacy Engram server
 # from profiles written by older installers (idempotent, preserves siblings).
 remove_engram_mcp_server(config)
@@ -573,7 +580,7 @@ function Invoke-CommitStaging {
         if ($currentItem.LinkType) {
             $currentItem.Delete()
         } else {
-            Fail "current exists and is not a junction; refusing to clobber it"
+            Fail "current exists and is not a junction (expected a junction created by this installer); remove or repair it, then re-run"
         }
     }
     New-Item -ItemType Junction -Path $current -Target $target | Out-Null
@@ -721,7 +728,7 @@ function Get-PointerValue {
         if ($record.data_root) { return [string]$record.data_root }
         return ""
     } catch {
-        Fail "data-root pointer $pointerFile is unreadable; refusing to guess"
+        Fail "data-root pointer $pointerFile is unreadable (expected a JSON data-root record); fix or delete it and re-run"
     }
 }
 

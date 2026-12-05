@@ -116,21 +116,21 @@ function Invoke-FetchPinnedCheckout([string]$dest) {
         Fail "invalid pinned commit '$pin' (expected 40 hexadecimal characters)"
     }
     & $gitBin init -q $dest
-    if ($LASTEXITCODE -ne 0) { Fail "cannot initialise the runtime checkout at $dest (is git installed?)" }
+    if ($LASTEXITCODE -ne 0) { Fail "cannot initialise the runtime checkout at $dest (expected a usable git on PATH); install git, or fix permissions at $dest, and re-run" }
     & $gitBin -C $dest remote add origin $forkUrl
-    if ($LASTEXITCODE -ne 0) { Fail "cannot configure the runtime fork remote ($forkUrl)" }
+    if ($LASTEXITCODE -ne 0) { Fail "cannot configure the runtime fork remote in $dest (expected origin $forkUrl); fix permissions or disk space at $dest and re-run" }
     & $gitBin -C $dest fetch --depth 1 origin $pin
-    if ($LASTEXITCODE -ne 0) { Fail "cannot fetch the pinned commit $pin from $forkUrl" }
+    if ($LASTEXITCODE -ne 0) { Fail "cannot fetch the pinned commit $pin from $forkUrl (expected the fork to serve that commit); check network access and re-run" }
     & $gitBin -C $dest checkout -q FETCH_HEAD
-    if ($LASTEXITCODE -ne 0) { Fail "cannot check out the pinned commit $pin" }
+    if ($LASTEXITCODE -ne 0) { Fail "cannot check out the pinned commit $pin in $dest (expected the fetched tree to contain it); re-run" }
     if ((Get-CheckoutHead $dest) -ne $pin) {
-        Fail "expected pin $pin, the fetched checkout reports $(Get-CheckoutHead $dest)"
+        Fail "expected pin $pin, the fetched checkout reports $(Get-CheckoutHead $dest); fix the pin or the fork and re-run"
     }
     # S3: the Demiurgos patch (tool_choice "none" -> empty toolset) must be in
     # the pinned tree, not merely in the fork's history.
     $server = Join-Path $dest "gateway\platforms\api_server.py"
     if (-not (Select-String -LiteralPath $server -Pattern "no_tools" -Quiet)) {
-        Fail "the pinned tree at $dest does not carry the Demiurgos no_tools patch (S3)"
+        Fail "expected the Demiurgos no_tools patch in the tree at $dest, found none; fix the pin and re-run"
     }
 }
 
@@ -206,9 +206,42 @@ function Invoke-SeedProfile {
     }
 }
 
+function Invoke-SeedDeclinedPackages {
+    # Research-only assistant (Phase 3 T3.2): decline Hermes' optional defaults,
+    # Chromium (browser automation) and cua-driver (desktop control), through
+    # PM's own per-installation record so a bare pm install/update never re-adds
+    # them. An existing record is the user's explicit choice and is never
+    # overwritten. web_search/web_extract (research) need neither binary.
+    if (-not (Test-Path -LiteralPath $agentRoot -PathType Container)) {
+        Write-Warn "cannot resolve the runtime checkout; optional-package declines not recorded"
+        return
+    }
+    $agentAbs = (Resolve-Path -LiteralPath $agentRoot).Path
+    $hasher = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $bytes = $hasher.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($agentAbs))
+    } finally {
+        $hasher.Dispose()
+    }
+    $key = (-join ($bytes | ForEach-Object { $_.ToString("x2") })).Substring(0, 16)
+    $state = Join-Path (Join-Path $hermesHome "installs") $key
+    $record = Join-Path $state "declined-packages.json"
+    if (Test-Path -LiteralPath $record -PathType Leaf) {
+        Write-Log "optional-package declines already recorded at $record (left untouched)"
+        return
+    }
+    New-Item -ItemType Directory -Force -Path $state | Out-Null
+    $json = "{`n  `"schema`": 1,`n  `"declined`": [`n    `"chromium`",`n    `"cua-driver`"`n  ]`n}`n"
+    Set-Content -LiteralPath $record -Value $json -Encoding ASCII -NoNewline
+    Write-Log "declined optional packages: chromium (browser automation), cua-driver (desktop control)"
+}
+
 function Invoke-Provision {
     Report-PriorInstall
     if (Test-Provisioned) {
+        # Checkout exists: record the declines even on the fast path so a later
+        # update of an existing install never re-adds the packages.
+        Invoke-SeedDeclinedPackages
         Write-Log "runtime already provisioned at $agentRoot (pin $pin)"
         Invoke-SeedProfile
         return
@@ -217,6 +250,9 @@ function Invoke-Provision {
         Fail "invalid pinned commit '$pin' (expected 40 hexadecimal characters)"
     }
     Install-PinnedCheckout
+    # The checkout now exists (PM keys its state by its path), so the decline
+    # lands before the bare pm install that the setup runs.
+    Invoke-SeedDeclinedPackages
     Invoke-HermesSetup
     if (-not (Test-Runtime)) {
         Fail "post-install verification failed; the assistant runtime is not usable"

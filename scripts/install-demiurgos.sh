@@ -206,7 +206,7 @@ uv_arch() {
     case "$ARCH" in
         x86_64|amd64) printf 'x86_64' ;;
         aarch64|arm64) printf 'aarch64' ;;
-        *) fail "unsupported architecture: $ARCH" ;;
+        *) fail "unsupported architecture: expected x86_64 or aarch64, found $ARCH; use a supported machine or the manual install alternative from the installation guide" ;;
     esac
 }
 
@@ -578,7 +578,7 @@ commit_staging() {
         || { rm -rf "$STAGE_DIR"; fail "cannot move the staged app into app/$VERSION (staging is on the same filesystem); re-run"; }
     STAGE_DIR=""
     ln -sfn "app/$VERSION" "$INSTALL_ROOT/current" \
-        || fail "cannot flip current -> app/$VERSION; the previous version (if any) is untouched"
+        || fail "cannot flip current -> app/$VERSION (expected an atomic rename inside $INSTALL_ROOT); fix permissions there and re-run — the previous version, if any, is untouched"
     printf 'install-demiurgos: installed %s at %s/current\n' "$VERSION" "$INSTALL_ROOT" >&2
 }
 
@@ -795,7 +795,7 @@ bootstrap_data_root() {
             seed_methodology_payload
             return 0
         fi
-        fail "data-root pointer $POINTER_FILE is unreadable; refusing to guess"
+        fail "data-root pointer $POINTER_FILE is unreadable (expected a JSON data-root record); fix or delete it and re-run"
     fi
 
     # 4. Bootstrap-once the default <documents>/Demiurgos.
@@ -957,10 +957,17 @@ from pathlib import Path
 # Registers mcp_servers.demiurgos-graph -> mcp_launcher.py, which resolves the
 # data root and the world at runtime. Never a hardcoded --mundos-path.
 sys.path.insert(0, sys.argv[1])
-from hermes_profile_config import merge_graph_mcp_server, remove_engram_mcp_server
+from hermes_profile_config import (
+    merge_disabled_toolsets,
+    merge_graph_mcp_server,
+    remove_engram_mcp_server,
+)
 
 config = Path(sys.argv[2])
 merge_graph_mcp_server(config)
+# Research-only assistant (Phase 3 T3.2): the installer declines the Chromium
+# and cua-driver packages, so their toolsets must never be offered.
+merge_disabled_toolsets(config)
 # The product keeps its own assistant memory; drop the legacy Engram server
 # from profiles written by older installers (idempotent, preserves siblings).
 remove_engram_mcp_server(config)

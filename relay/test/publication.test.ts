@@ -117,6 +117,31 @@ test("a schema-1 report without context still renders and delivers", () => {
   assert.equal(bundleText(report({ context: {} }), "abc-123").includes("Where:"), false);
 });
 
+test("a report without diagnostics keeps the bundle free of any diagnostics section", () => {
+  const text = bundleText(report(), "abc-123");
+
+  assert.equal(text.includes("Diagnostics (JSON):"), false);
+});
+
+test("the bundle carries the diagnostics as a labelled JSON section", () => {
+  const diagnostics = {
+    schema: "demiurgos.diagnostics/v1",
+    generated_at: "2026-12-05T12:00:00Z",
+    truncated: false,
+    redacted_lines: 0,
+    operations: { records: [], kept: 0, limit: 50, max_entries: 500 },
+    assistant_turns: { records: [], kept: 0, limit: 20, max_entries: 100 },
+  };
+
+  const text = bundleText(report({ diagnostics }), "abc-123");
+
+  assert.ok(text.includes("Diagnostics (JSON):"));
+  assert.ok(text.includes('"schema": "demiurgos.diagnostics/v1"'));
+  assert.ok(text.includes('"generated_at": "2026-12-05T12:00:00Z"'));
+  // The short summary must stay a summary: no diagnostics there.
+  assert.equal(summaryText(report({ diagnostics }), "abc-123").includes("Diagnostics"), false);
+});
+
 test("a report with no context omits the line from the summary", () => {
   const text = summaryText(report({ context: {} }));
 
@@ -259,9 +284,80 @@ test("POST / accepts schema 2 with context and refuses an unknown context key", 
 
     const tooLong = await send({ ...base, context: { route: "x".repeat(201) } });
     assert.equal(tooLong.status, 413);
+  } finally {
+    telegram.restore();
+  }
+});
 
-    const unsupported = await send({ ...base, schema: 3 });
+test("POST / accepts schema 3 with diagnostics and refuses a non-object diagnostics", async () => {
+  const kv = new (class {
+    readonly map = new Map<string, string>();
+    async get(key: string) { return this.map.get(key) ?? null; }
+    async put(key: string, value: string) { this.map.set(key, value); }
+    async delete(key: string) { this.map.delete(key); }
+  })();
+  const telegram = stubTelegram();
+  const send = (payload: Record<string, unknown>) =>
+    worker.fetch(
+      new Request("https://relay.example/", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      }),
+      {
+        RATE_LIMIT: kv,
+        LINKS: kv,
+        RELAY_KEY: "k",
+        TELEGRAM_BOT_TOKEN: TOKEN_BOT,
+        TELEGRAM_WEBHOOK_SECRET: "s",
+        TELEGRAM_CHAT_ID: CHAT,
+        BREVO_API_KEY: "",
+        OWNER_INBOX: "",
+        SENDER_FROM: "",
+      } as unknown as Parameters<typeof worker.fetch>[1],
+      {} as never,
+    );
+  const base = {
+    schema: 3,
+    app_version: "0.9.3-alpha",
+    platform: { os: "linux" },
+    description: "boom",
+    contact: null,
+    logs: null,
+  };
+  const diagnostics = {
+    schema: "demiurgos.diagnostics/v1",
+    generated_at: "2026-12-05T12:00:00Z",
+    truncated: false,
+    redacted_lines: 0,
+    operations: { records: [], kept: 0, limit: 50, max_entries: 500 },
+    assistant_turns: { records: [], kept: 0, limit: 20, max_entries: 100 },
+  };
+  try {
+    const accepted = await send({ ...base, diagnostics });
+    assert.equal(accepted.status, 200);
+
+    // The summary stays a summary; the diagnostics ride the full bundle.
+    const summary = JSON.stringify(telegram.calls[1].json);
+    assert.equal(summary.includes("Diagnostics"), false);
+    const document = await (telegram.calls[2].form?.get("document") as Blob).text();
+    assert.ok(document.includes("Diagnostics (JSON):"));
+    assert.ok(document.includes('"schema": "demiurgos.diagnostics/v1"'));
+
+    // A diagnostics that is not a plain object is a bad payload, not a crash.
+    for (const bad of ["nope", ["nope"], 42, true, null]) {
+      const refused = await send({ ...base, diagnostics: bad });
+      assert.equal(refused.status, 400);
+      assert.deepEqual(await refused.json(), { ok: false, code: "relay.invalid_payload" });
+    }
+
+    // An unsupported schema is still refused, diagnostics or not.
+    const unsupported = await send({ ...base, schema: 4 });
     assert.equal(unsupported.status, 400);
+    assert.deepEqual(await unsupported.json(), {
+      ok: false,
+      code: "relay.unsupported_schema",
+    });
   } finally {
     telegram.restore();
   }

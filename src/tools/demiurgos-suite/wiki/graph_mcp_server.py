@@ -31,6 +31,7 @@ Idea-bank tools (world-agnostic, global ``ideas/`` bank — no mundo needed):
 from __future__ import annotations
 
 import argparse
+import hashlib
 import mimetypes
 import re
 import signal
@@ -62,6 +63,8 @@ from mcp.server.fastmcp import FastMCP             # noqa: E402
 mcp = FastMCP("demiurgos-mcp")
 _adapter: GraphMCPAdapter | None = None
 _index: EntityGraphIndex | None = None
+_MUNDOS_PATH: Path | None = None
+_DEFAULT_WORLD: str = ""
 
 
 def init(
@@ -79,9 +82,11 @@ def init(
     Returns (entity_count, error_message).  error_message is None on success.
     Must be called before the MCP server starts accepting connections.
     """
-    global _adapter, _index
+    global _adapter, _index, _MUNDOS_PATH, _DEFAULT_WORLD
 
     _mundos_path = Path(mundos_path).resolve()
+    _MUNDOS_PATH = _mundos_path
+    _DEFAULT_WORLD = mundo or ""
     _index = EntityGraphIndex(_mundos_path)
 
     _adapter = GraphMCPAdapter(
@@ -179,10 +184,78 @@ def graph_rebuild(mundo: str = "") -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Narrative tools (TG-01 through TG-05)
+# Edit proposal tool (assistant-propose-ficha-edit)
 # ---------------------------------------------------------------------------
 
+_EDIT_SECTIONS = frozenset(("lore", "personajes", "referencias"))
 
+
+def _is_safe_edit_target(target: str) -> bool:
+    """A ficha path the editor can open: valid section, ``.md``, no traversal."""
+    if not target or "\\" in target or target.startswith("/"):
+        return False
+    parts = target.split("/")
+    if len(parts) < 2 or parts[0] not in _EDIT_SECTIONS:
+        return False
+    if not parts[-1].endswith(".md"):
+        return False
+    return all(
+        part and part not in (".", "..") and not part.startswith(".")
+        for part in parts
+    )
+
+
+@mcp.tool()
+def propose_ficha_edit(target: str, content: str, rationale: str, mundo: str = "") -> dict:
+    """Propose a new or edited ficha as a pending Diff the author must confirm.
+
+    NEVER writes the ficha. Validates the target and content, computes the base
+    revision from the current on-disk bytes, and records a pending proposal the
+    author reviews and confirms. Call this when the user asks to change or
+    create a ficha; never claim you already wrote it.
+    ``mundo`` defaults to the configured world.
+    """
+    from wiki import edit_proposals
+
+    if _MUNDOS_PATH is None:
+        return {"error": "graph not initialised"}
+    world = (mundo or _DEFAULT_WORLD).strip()
+    if not world:
+        return {"error": "no world selected"}
+    if not _is_safe_edit_target(target):
+        return {"error": "invalid target"}
+    if not isinstance(content, str) or not content.strip():
+        return {"error": "empty content"}
+    world_dir = _MUNDOS_PATH / world
+    if not world_dir.is_dir():
+        return {"error": f"unknown world '{world}'"}
+    full = world_dir / target
+    try:
+        full.resolve().relative_to(world_dir.resolve())
+    except (ValueError, OSError):
+        return {"error": "invalid target"}
+    is_new_file = not full.exists()
+    base_revision = ""
+    if not is_new_file:
+        try:
+            base_revision = hashlib.sha256(full.read_bytes()).hexdigest()
+        except OSError as exc:
+            return {"error": f"cannot read current file: {exc}"}
+    try:
+        proposal = edit_proposals.make_proposal(
+            target, base_revision, content, rationale, is_new_file
+        )
+        edit_proposals.add_proposal(world_dir, proposal)
+    except ValueError as exc:
+        return {"error": str(exc)}
+    except OSError as exc:
+        return {"error": f"cannot store proposal: {exc}"}
+    return {"status": "pending", "proposal_id": proposal.proposal_id, "target": target}
+
+
+# ---------------------------------------------------------------------------
+# Narrative tools (TG-01 through TG-05)
+# ---------------------------------------------------------------------------
 @mcp.tool()
 def lore_search(query: str, mundo: str = "") -> dict:
     """Search the entity graph for entities matching a query.

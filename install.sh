@@ -271,10 +271,16 @@ from pathlib import Path
 # Registro idempotente y correctivo: lanza mcp_launcher.py, que resuelve el data
 # root y el mundo en runtime. Nunca un --mundos-path hardcodeado al árbol de código.
 sys.path.insert(0, sys.argv[1])
-from hermes_profile_config import merge_graph_mcp_server, remove_engram_mcp_server
+from hermes_profile_config import (
+    merge_disabled_toolsets,
+    merge_graph_mcp_server,
+    remove_engram_mcp_server,
+)
 
 config = Path(sys.argv[2])
 merge_graph_mcp_server(config)
+# Research-only assistant (Phase 3 T3.2): no browser automation or desktop control.
+merge_disabled_toolsets(config)
 # La memoria del producto es propia; se retira el servidor Engram heredado.
 remove_engram_mcp_server(config)
 PY
