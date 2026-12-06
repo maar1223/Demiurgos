@@ -3027,7 +3027,7 @@ describe("AIAssistantSidebar per-response turn details", () => {
     render(<AIAssistantSidebar mundo="Vibrantes" />);
 
     const toggle = screen.getByRole("button", {
-      name: "Tardó 27 s · 1 consulta al grafo",
+      name: "Tardó 27 s · 1 consulta en vivo",
     });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(
@@ -3042,8 +3042,9 @@ describe("AIAssistantSidebar per-response turn details", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("Leer del mundo")).toBeInTheDocument();
     // A tool call never carries a path (Hermes does not expose the result), so
-    // no file is claimed for it — only the mechanism is explained.
-    expect(screen.getByText(tEs("assistant.turn.explain"))).toBeInTheDocument();
+    // no file is claimed for it — each mechanism is explained on its own line.
+    expect(screen.getByText(tEs("assistant.turn.explainLive"))).toBeInTheDocument();
+    expect(screen.getByText(tEs("assistant.turn.explainContext"))).toBeInTheDocument();
     expect(screen.queryByText("personajes/rhyz.md")).not.toBeInTheDocument();
   });
 
@@ -3082,7 +3083,7 @@ describe("AIAssistantSidebar per-response turn details", () => {
 
     const user = userEvent.setup();
     const toggle = screen.getByRole("button", {
-      name: "Tardó 27 s · No consultó el grafo · Contexto: 1 ficha",
+      name: "Tardó 27 s · Sin consultas en vivo · Contexto: 1 ficha inyectada",
     });
     await user.click(toggle);
 
@@ -3119,7 +3120,7 @@ describe("AIAssistantSidebar per-response turn details", () => {
     render(<AIAssistantSidebar mundo="Vibrantes" />);
 
     expect(
-      screen.getByRole("button", { name: "Tardó 27 s · No consultó el grafo" }),
+      screen.getByRole("button", { name: "Tardó 27 s · Sin consultas en vivo" }),
     ).toBeInTheDocument();
   });
 

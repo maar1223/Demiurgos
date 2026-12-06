@@ -416,7 +416,8 @@ function TurnDetails({ turn }: { turn: AssistantTurnMetadata }) {
             <p className="text-muted">{t("assistant.turn.noSources")}</p>
           )}
 
-          <p className="text-muted">{t("assistant.turn.explain")}</p>
+          <p className="text-muted">{t("assistant.turn.explainLive")}</p>
+          <p className="text-muted">{t("assistant.turn.explainContext")}</p>
         </div>
       )}
     </div>
