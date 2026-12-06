@@ -11905,19 +11905,25 @@ _EDIT_PROPOSAL_GUIDANCE: dict[str, str] = {
     "es": (
         "[Ediciones de fichas — solo cuando la persona autora te pide modificar o "
         "crear una ficha: llamá a la herramienta `propose_ficha_edit` con `target` "
-        "(el path exacto, p. ej. `personajes/ganic.md`), `content` (el contenido "
-        "COMPLETO propuesto del archivo, con su frontmatter) y `rationale` (una "
-        "frase). Nunca digas que ya la editaste ni que la guardaste: vos proponés y "
-        "la persona autora confirma un Diff. Si el pedido no es una edición de "
-        "ficha, respondé normal y no llames la herramienta.]"
+        "(el path exacto, p. ej. `personajes/ganic.md`), `content` y `rationale` "
+        "(una frase). Si la ficha YA EXISTE, pasá en `content` solo el CUERPO nuevo "
+        "(sin el bloque `---` de frontmatter): el servidor conserva el frontmatter "
+        "actual (id, type, schema_version, status, provenance, relaciones). Si es "
+        "una ficha NUEVA, pasá el contenido completo con su frontmatter. Nunca "
+        "digas que ya la editaste ni que la guardaste: vos proponés y la persona "
+        "autora confirma un Diff. Si el pedido no es una edición de ficha, respondé "
+        "normal y no llames la herramienta.]"
     ),
     "en": (
         "[Sheet edits — only when the author asks you to modify or create a ficha: "
         "call the `propose_ficha_edit` tool with `target` (the exact path, e.g. "
-        "`personajes/ganic.md`), `content` (the COMPLETE proposed file content, "
-        "frontmatter included) and `rationale` (one sentence). Never claim you "
-        "edited or saved it: you propose and the author confirms a Diff. If the "
-        "request is not a sheet edit, answer normally and do not call the tool.]"
+        "`personajes/ganic.md`), `content` and `rationale` (one sentence). If the "
+        "ficha ALREADY EXISTS, pass only the new BODY in `content` (no `---` "
+        "frontmatter block): the server keeps the current frontmatter (id, type, "
+        "schema_version, status, provenance, relaciones). For a NEW ficha, pass the "
+        "complete content with its frontmatter. Never claim you edited or saved it: "
+        "you propose and the author confirms a Diff. If the request is not a sheet "
+        "edit, answer normally and do not call the tool.]"
     ),
 }
 

@@ -213,6 +213,13 @@ def propose_ficha_edit(target: str, content: str, rationale: str, mundo: str = "
     revision from the current on-disk bytes, and records a pending proposal the
     author reviews and confirms. Call this when the user asks to change or
     create a ficha; never claim you already wrote it.
+
+    For an EXISTING ficha, pass only the new BODY in ``content`` (no ``---``
+    frontmatter block). The server keeps the current frontmatter (id, type,
+    schema_version, status, provenance, relaciones) byte-for-byte and merges
+    your body into it, so an edit never rewrites agent-owned metadata. A full
+    file is also accepted, but its frontmatter is discarded. For a NEW ficha,
+    pass the complete content with its frontmatter.
     ``mundo`` defaults to the configured world.
     """
     from wiki import edit_proposals
@@ -236,14 +243,28 @@ def propose_ficha_edit(target: str, content: str, rationale: str, mundo: str = "
         return {"error": "invalid target"}
     is_new_file = not full.exists()
     base_revision = ""
+    proposed_content = content
     if not is_new_file:
         try:
-            base_revision = hashlib.sha256(full.read_bytes()).hexdigest()
+            current_bytes = full.read_bytes()
         except OSError as exc:
             return {"error": f"cannot read current file: {exc}"}
+        base_revision = hashlib.sha256(current_bytes).hexdigest()
+        try:
+            current_content = current_bytes.decode("utf-8")
+        except UnicodeDecodeError:
+            return {"error": "cannot read current file"}
+        # Agent-owned metadata is never rewritten by the assistant: keep the
+        # on-disk frontmatter byte-for-byte and take only the proposed body.
+        proposed_content = edit_proposals.merge_preserving_frontmatter(
+            current_content, content
+        )
+        _, proposed_body = edit_proposals.split_frontmatter(proposed_content)
+        if not proposed_body.strip():
+            return {"error": "empty content"}
     try:
         proposal = edit_proposals.make_proposal(
-            target, base_revision, content, rationale, is_new_file
+            target, base_revision, proposed_content, rationale, is_new_file
         )
         edit_proposals.add_proposal(world_dir, proposal)
     except ValueError as exc:

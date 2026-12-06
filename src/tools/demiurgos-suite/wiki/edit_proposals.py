@@ -19,6 +19,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import threading
 import time
 import uuid
@@ -35,6 +36,39 @@ SCHEMA_VERSION = 1
 _MAX_CONTENT_BYTES = 2 * 1024 * 1024  # same bound as the edit-suggest endpoint
 
 _LOCK = threading.Lock()
+
+_FRONTMATTER_RE = re.compile(r"^---\r?\n([\s\S]*?)^---[ \t]*(?=\r?\n|$)", re.MULTILINE)
+
+
+def split_frontmatter(raw: str) -> tuple[str, str]:
+    """Split a ficha into its raw frontmatter block and body.
+
+    Mirrors ``frontend/src/lib/frontmatter.ts``: the block includes both
+    ``---`` delimiters and the newline after the closing one, so it can be
+    re-joined byte-for-byte. Content without a leading block is all body.
+    """
+    match = _FRONTMATTER_RE.match(raw)
+    if not match:
+        return "", raw
+    end = match.end()
+    if raw[end:end + 2] == "\r\n":
+        end += 2
+    elif raw[end:end + 1] == "\n":
+        end += 1
+    return raw[:end], raw[end:]
+
+
+def merge_preserving_frontmatter(current_content: str, proposed_content: str) -> str:
+    """Keep the on-disk frontmatter and take only the proposed body.
+
+    The assistant never owns ``id``, ``type``, ``schema_version``, ``status``,
+    ``provenance`` or ``relaciones``. Whether the model sends a body-only
+    payload or a full file, only its body is used; the current frontmatter is
+    preserved byte-for-byte.
+    """
+    current_frontmatter, _ = split_frontmatter(current_content)
+    _, proposed_body = split_frontmatter(proposed_content)
+    return current_frontmatter + proposed_body
 
 
 @dataclass(frozen=True)
