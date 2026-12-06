@@ -157,8 +157,72 @@ describe("AIAssistantSidebar edit action", () => {
     render(<AIAssistantSidebar mundo="Vibrantes" />);
 
     expect(
-      screen.queryByRole("button", { name: tEs("assistant.mic.record") }),
+      screen.queryByRole("button", { name: "Revisar y aprobar el diff del personaje" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("offers a persistent draft save while the questionnaire is still open", async () => {
+    const onGuidedReview = vi.fn();
+    const draft = {
+      proposal_id: "draft-1",
+      target: "personajes/hesia.md",
+      base_revision: "",
+      proposed_content: "---\nstatus: draft\n---\n",
+      proposed_digest: "d",
+      rationale: "r",
+      is_new_file: true,
+      partial: true,
+      status: "draft" as const,
+    };
+    const requestGuidedReview = vi.fn().mockResolvedValue(draft);
+    useSessionsMock.mockReturnValue(createSessionsState({
+      requestGuidedReview,
+      activeSession: {
+        id: "session-42",
+        title: "Create a character",
+        messages: [],
+        createdAt: 1,
+        guided: {
+          protocol_version: "guided-character-v1",
+          session_id: "guided-42",
+          world: "Vibrantes",
+          phase: "conversation",
+          mode: "full",
+          depth: "standard",
+          revision: 7,
+          path: "fields",
+          pending_question: null,
+          messages: [],
+          candidate: {
+            accepted_canon: { identidad: { value: { nombre: "Hesia" } } },
+            proposals: { oficio: "repara Dvins" },
+            unresolved_references: [],
+            conflicts: [],
+          },
+          proposal: null,
+          can_save_partial: true,
+          field_progress: {
+            nivel: "2º",
+            index: 4,
+            total: 21,
+            key: "edad",
+            label: "Edad",
+            hint: "Los años que lleva viva.",
+            examples: [],
+            optional: false,
+            covered: ["nombre", "deseo"],
+            skipped: [],
+            complete: false,
+          },
+        },
+      },
+    }));
+
+    render(<AIAssistantSidebar mundo="Vibrantes" onGuidedReview={onGuidedReview} />);
+    const save = screen.getByRole("button", { name: "Guardar lo que hay" });
+    await userEvent.setup().click(save);
+    expect(requestGuidedReview).toHaveBeenCalledWith(true);
+    expect(onGuidedReview).toHaveBeenCalledWith(draft);
   });
 
   it("does not steal focus from another input", async () => {

@@ -118,10 +118,11 @@ export function serializeGuidedCharacter(
   world: string,
   sessionId: string,
   baseRevision: number,
+  partial = false,
 ): Promise<EditProposal> {
   return apiFetch<EditProposal>(url(world, "/proposal/serialize"), {
     method: "POST",
-    body: JSON.stringify({ session_id: sessionId, base_revision: baseRevision }),
+    body: JSON.stringify({ session_id: sessionId, base_revision: baseRevision, partial }),
     timeout: GUIDED_CHARACTER_TIMEOUT_MS,
   });
 }

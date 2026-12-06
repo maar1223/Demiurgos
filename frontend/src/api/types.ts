@@ -807,6 +807,10 @@ export interface GuidedCharacterSession {
   index_status?: GuidedCharacterIndexStatus;
   retryable?: boolean;
   message?: string;
+  /** Additive (S1/S2): the author stopped the questioning this turn. */
+  stopped?: boolean;
+  /** Additive (S2): the session holds material that can be saved as a draft. */
+  can_save_partial?: boolean;
   /** Per-session method echo (S1/S6). Additive: absent on pre-method servers. */
   methodology?: GuidedCharacterMethodology | null;
   /** Additive (S7): present ONLY when the flow's active method version is
@@ -1135,6 +1139,9 @@ export interface EditProposal {
   is_new_file: boolean;
   guided_session_id?: string;
   guided_revision?: number;
+  /** Additive (S2): a partial save carries its draft status. */
+  partial?: boolean;
+  status?: "draft" | "proposed";
 }
 
 // ---------------------------------------------------------------------------

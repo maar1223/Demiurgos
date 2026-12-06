@@ -1098,10 +1098,10 @@ export function useAIAssistantSessions(
     }
   }, [activeSession, activeSessionId, contextMundo, language, t]);
 
-  const requestGuidedReview = useCallback(async () => {
+  const requestGuidedReview = useCallback(async (partial = false) => {
     const guided = activeSession?.guided;
     if (!guided || !activeSessionId) return null;
-    const proposal = await serializeGuidedCharacter(contextMundo, guided.session_id, guided.revision);
+    const proposal = await serializeGuidedCharacter(contextMundo, guided.session_id, guided.revision, partial);
     setSessions((prev) => prev.map((session) => (
       session.id === activeSessionId ? { ...session, pendingReview: proposal } : session
     )));

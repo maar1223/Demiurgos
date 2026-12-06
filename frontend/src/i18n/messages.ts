@@ -749,6 +749,9 @@ export const messages = {
     "guided.create.action": "Crear la ficha",
     "guided.create.hint":
       "Nada se escribe hasta que apruebes el diff.",
+    "guided.partialSave.action": "Guardar lo que hay",
+    "guided.partialSave.hint":
+      "Guarda un borrador con lo que ya tienes; puedes seguir después.",
     "guided.suggestedDetail": "Detalle sugerido",
     "guided.suggestedDetailProgress": "Detalle sugerido · {index} de {total}",
     "guided.reject": "Rechazar",
@@ -3170,6 +3173,9 @@ export const messages = {
     "guided.create.action": "Create the sheet",
     "guided.create.hint":
       "Nothing is written until you approve the diff. Review it first.",
+    "guided.partialSave.action": "Save what we have",
+    "guided.partialSave.hint":
+      "Saves a draft with what you already have; you can continue later.",
     "guided.suggestedDetail": "Suggested detail",
     "guided.suggestedDetailProgress": "Suggested detail · {index} of {total}",
     "guided.reject": "Reject",

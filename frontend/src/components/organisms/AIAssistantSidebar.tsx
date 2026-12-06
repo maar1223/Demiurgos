@@ -211,7 +211,7 @@ interface ChatScreenProps {
   guidedMethodDefault: { skill_id: string; version: string } | null;
   /** Server-resolved flow for the pending consent card (S1). */
   consentFlow?: GuidedFlowEcho;
-  requestGuidedReview?: () => Promise<EditProposal | null>;
+  requestGuidedReview?: (partial?: boolean) => Promise<EditProposal | null>;
   onGuidedReview?: (proposal: EditProposal) => void | Promise<void>;
   /** S3/S7: continue the active guided draft in a new conversation. */
   forkSession: (sessionId: string) => Promise<string | null>;
@@ -854,6 +854,25 @@ function ChatScreen({
       activeSession.guided.phase === "complete"
     ),
   );
+  // S2: the server reports material that can be saved as a draft. The persistent
+  // "save what we have" action is available independently of the rails.
+  const guidedCanSavePartial = Boolean(activeSession?.guided?.can_save_partial);
+  const showFullGuidedReview = Boolean(
+    (hasGuidedCandidate || activeSession?.pendingReview) &&
+      !guidedQuestionnaireOpen &&
+      onGuidedReview &&
+      !isSending &&
+      canReviewInCurrentSection &&
+      !(guidedTargetIsCurrentFile && !activeSession?.pendingReview),
+  );
+  const showPartialGuidedReview = Boolean(
+    guidedCanSavePartial &&
+      !showFullGuidedReview &&
+      onGuidedReview &&
+      requestGuidedReview &&
+      !isSending &&
+      canReviewInCurrentSection,
+  );
   const showActivityEvidence =
     isSending ||
     hasAssistantAnswer ||
@@ -871,6 +890,13 @@ function ChatScreen({
     const proposal = await requestGuidedReview();
     if (proposal) await onGuidedReview(proposal);
   }, [activeSession?.guided, activeSession?.pendingReview, isSending, onGuidedReview, requestGuidedReview]);
+
+  // S2: save the current material as a draft, even before the rails are met.
+  const handleGuidedPartialReview = useCallback(async () => {
+    if (!onGuidedReview || !requestGuidedReview || isSending) return;
+    const proposal = await requestGuidedReview(true);
+    if (proposal) await onGuidedReview(proposal);
+  }, [isSending, onGuidedReview, requestGuidedReview]);
 
   return (
     <>
@@ -1368,7 +1394,7 @@ function ChatScreen({
             </div>
           )}
 
-          {(hasGuidedCandidate || Boolean(activeSession?.pendingReview)) && !guidedQuestionnaireOpen && onGuidedReview && !isSending && canReviewInCurrentSection && !(guidedTargetIsCurrentFile && !activeSession?.pendingReview) && (
+          {showFullGuidedReview && (
             <button
               type="button"
               onClick={() => void handleGuidedReview()}
@@ -1377,6 +1403,18 @@ function ChatScreen({
             >
               <Icon name="edit" size={16} />
               <span>{t("assistant.review.action")}</span>
+            </button>
+          )}
+
+          {showPartialGuidedReview && (
+            <button
+              type="button"
+              onClick={() => void handleGuidedPartialReview()}
+              aria-label={t("guided.partialSave.action")}
+              className="flex w-full items-center gap-2 rounded-lg border border-edge bg-surface px-3 py-2 text-left text-sm font-medium text-primary transition-colors hover:border-action/40 hover:bg-action/10 focus:outline-none focus:ring-2 focus:ring-action/60 active:bg-action/20 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Icon name="edit" size={16} />
+              <span>{t("guided.partialSave.action")}</span>
             </button>
           )}
 

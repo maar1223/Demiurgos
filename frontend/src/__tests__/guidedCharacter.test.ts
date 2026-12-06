@@ -63,10 +63,22 @@ describe("guided character API compatibility", () => {
       JSON.stringify({ session_id: "s1", base_revision: 1, author_input: "freedom" }),
       JSON.stringify({ session_id: "s1", base_revision: 1, key: "desire" }),
       JSON.stringify({ session_id: "s1", base_revision: 1, key: "desire" }),
-      JSON.stringify({ session_id: "s1", base_revision: 1 }),
+      JSON.stringify({ session_id: "s1", base_revision: 1, partial: false }),
       JSON.stringify({ session_id: "s1", base_revision: 1 }),
     ]);
     expect(await startGuidedCharacter("nec", "x")).toEqual(session);
+  });
+
+  it("serializes a partial draft with the partial flag (S2)", async () => {
+    mockApiFetch.mockReset().mockResolvedValueOnce({ proposal_id: "draft-1" });
+    await serializeGuidedCharacter("nec", "s1", 3, true);
+    expect(mockApiFetch).toHaveBeenCalledWith(
+      "/api/nec/guided/proposal/serialize",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ session_id: "s1", base_revision: 3, partial: true }),
+      }),
+    );
   });
 
   it("posts the fork to the session fork route (S4)", async () => {
