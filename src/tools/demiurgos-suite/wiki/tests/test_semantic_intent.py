@@ -572,6 +572,74 @@ def test_continuation_is_rejected_when_guided_is_false() -> None:
     assert_rejected(_continuation_payload("proposal_ready", guided=False))
 
 
+def test_non_guided_continuation_is_salvaged_as_a_plain_answer() -> None:
+    """Regression (2026-12-06): a ficha edit must not fail closed.
+
+    For "antes de seguir quiero que modifiques la ficha con lo que ya
+    aprendimos" the model emitted ``guided: false`` together with a
+    continuation (proposal_ready/delta and require_confirmation/question).
+    The strict validator correctly rejects any continuation on a non-guided
+    decision, so all three attempts failed as ``invalid_output`` and the
+    author got the opaque "could not validate" copy with no proposal.
+
+    ``_normalize_output`` downgrades that meaningless shape to a plain
+    ``allow`` answer: the runtime then proposes the edit through
+    ``propose_ficha_edit`` and the author confirms it in the Diff. The strict
+    validator is unchanged and still rejects the raw shape.
+    """
+    provider = SemanticIntentProvider(object())
+    for state in ("proposal_ready", "require_confirmation"):
+        normalized = provider._normalize_output(_continuation_payload(state, guided=False))
+        result = validate_semantic_decision(normalized)
+        assert result.admitted, state
+        assert result.decision is not None
+        assert result.decision.state == "allow"
+        assert result.decision.continuation is None
+    # The contract itself is unchanged: the raw, non-normalized shape stays
+    # rejected, so the salvage never widens what the strict validator admits.
+    assert_rejected(_continuation_payload("proposal_ready", guided=False))
+
+
+def test_guided_continuation_is_not_downgraded_by_the_salvage() -> None:
+    provider = SemanticIntentProvider(object())
+    normalized = provider._normalize_output(_continuation_payload("proposal_ready", guided=True))
+    result = validate_semantic_decision(normalized)
+    assert result.admitted
+    assert result.decision is not None
+    assert result.decision.state == "proposal_ready"
+    assert result.decision.continuation is not None
+
+
+def test_decide_salvages_the_live_non_guided_ficha_edit_envelope() -> None:
+    """The exact live payload from 2026-12-06 is admitted as ``allow``."""
+    async def scenario() -> None:
+        payload = {
+            "state": "require_confirmation",
+            "response": "Puedo actualizar la ficha de Ganic; ¿confirmas?",
+            "request_id": "request-1",
+            "guided": False,
+            "guided_explicitness": "musing",
+            "continuation": {"outcome": "question", "question": "¿Confirmas?"},
+        }
+        runs = Runs(payload)
+        result = await decide_once(SemanticIntentProvider(runs), runs)
+        assert result.decision is not None
+        assert result.state == "allow"
+        assert result.unavailable is False
+        assert result.attempts == 1
+
+    asyncio.run(scenario())
+
+
+def test_provider_prompt_marks_existing_ficha_edits_as_plain_answers() -> None:
+    prompt = SemanticIntentProvider(Runs())._build_prompt(
+        "modifica la ficha", "request-1", "session-1"
+    )
+    assert "editing or extending an existing ficha" in prompt.lower()
+    assert "with state allow" in prompt.lower()
+    assert "never include continuation when guided is false" in prompt.lower()
+
+
 def test_continuation_question_outcome_requires_a_bounded_question() -> None:
     assert_rejected(_continuation_payload("require_confirmation", continuation={"outcome": "question"}))
     assert_rejected(_continuation_payload("require_confirmation", continuation={"outcome": "question", "question": "  "}))

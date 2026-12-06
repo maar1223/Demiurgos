@@ -660,7 +660,10 @@ class SemanticIntentProvider:
             "the author's own material; an explicit uncertainty such as \"no sé si\" "
             "or \"quizás\"; and a bare imperative with no identifiable entity "
             "(\"hacelo\"), which must be answered with exactly one clarifying "
-            "question. "
+            "question. Editing or extending an existing ficha (a character, "
+            "system, place or other entity the world already has) is NOT a "
+            "guided creation: answer it with state allow; the runtime proposes "
+            "the edit and the author confirms it. "
             "When state is require_confirmation include continuation "
             "{\"outcome\": \"question\", \"question\": \"<one concise confirmation "
             "question>\"}. When state is proposal_ready include continuation "
@@ -668,7 +671,8 @@ class SemanticIntentProvider:
             "fields, at most 50 keys>}}. continuation is allowed only for "
             "require_confirmation and proposal_ready and must not contain target, "
             "digest, revision, authority, reference, acceptance, or accepted_canon "
-            "keys. You have no filesystem, graph, credential, or write access. "
+            "keys. Never include continuation when guided is false. "
+            "You have no filesystem, graph, credential, or write access. "
             "Do not explain your reasoning or analysis; classify and emit only "
             "the JSON object."
             + context_block
@@ -730,6 +734,7 @@ class SemanticIntentProvider:
                     return None
         if isinstance(output, Mapping):
             output = self._normalize_echoed_ids(dict(output))
+            output = self._normalize_non_guided_continuation(output)
         return output
 
     @staticmethod
@@ -761,6 +766,37 @@ class SemanticIntentProvider:
             if isinstance(session_id, str) and session_id.strip():
                 output.setdefault("session_id", session_id.strip())
         return output
+
+    @staticmethod
+    def _normalize_non_guided_continuation(output: dict) -> dict:
+        """Downgrade a meaningless non-guided continuation to a plain answer.
+
+        Observed with deepseek-v4.1-flash on 2026-12-06: for "antes de seguir
+        quiero que modifiques la ficha con lo que ya aprendimos" (editing an
+        existing sheet, never a guided creation) the model emitted ``state``
+        require_confirmation/proposal_ready with ``guided: false`` *and* a
+        ``continuation``. The strict validator correctly rejects any
+        continuation on a non-guided decision, so all three attempts failed
+        closed as ``invalid_output`` and the author got the opaque "could not
+        validate" copy with no proposal.
+
+        A continuation is only ever backed by a guided session, so on a
+        non-guided decision it carries no authority and no meaning. Downgrade
+        the envelope to ``allow`` and drop it: the runtime then proposes the
+        sheet edit through ``propose_ficha_edit`` and the author confirms it in
+        the Diff. The strict validator is untouched and still rejects every
+        other malformed shape.
+        """
+        if output.get("guided") is not False:
+            return output
+        if output.get("state") not in CONTINUATION_STATES:
+            return output
+        if output.get("continuation") is None:
+            return output
+        downgraded = dict(output)
+        downgraded["state"] = "allow"
+        downgraded.pop("continuation", None)
+        return downgraded
 
     async def decide(
         self,
