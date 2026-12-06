@@ -28,6 +28,42 @@ const CHANNEL_LABEL_KEY = {
   Beta: "profile.updates.channel.beta",
 } as const;
 
+/**
+ * The installer clears the session and restarts the stack, so the page reloads
+ * (login) BEFORE the new version is served. That reload would lose the
+ * in-memory apply state and strand the page on the old version. Persist the
+ * baseline so the panel resumes the post-apply poll after the reload and
+ * reloads again only once the served version actually changed.
+ */
+const APPLY_PENDING_KEY = "demiurgos.applyPendingVersion";
+
+function readPendingBaseline(): { pending: boolean; baseline: string | null } {
+  try {
+    const raw = sessionStorage.getItem(APPLY_PENDING_KEY);
+    if (raw === null) return { pending: false, baseline: null };
+    const parsed: unknown = JSON.parse(raw);
+    return { pending: true, baseline: typeof parsed === "string" ? parsed : null };
+  } catch {
+    return { pending: false, baseline: null };
+  }
+}
+
+function writePendingBaseline(baseline: string | null): void {
+  try {
+    sessionStorage.setItem(APPLY_PENDING_KEY, JSON.stringify(baseline));
+  } catch {
+    /* storage unavailable: the in-memory state still drives this page */
+  }
+}
+
+function clearPendingBaseline(): void {
+  try {
+    sessionStorage.removeItem(APPLY_PENDING_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
 /** Resolve a localized message for a caught error, falling back when the
  *  thrown value is not an `ApiError`. */
 function describeError(cause: unknown, fallback: string): string {
@@ -83,13 +119,19 @@ export function UpdateSection() {
   const [applyOpen, setApplyOpen] = useState(false);
   const [applyBusy, setApplyBusy] = useState(false);
   const [applyError, setApplyError] = useState<string | null>(null);
-  const [applying, setApplying] = useState(false);
+  // Resume the post-apply poll after a reload forced by the session/login
+  // reset (the installer clears the session before restarting the stack).
+  const [applying, setApplying] = useState<boolean>(
+    () => readPendingBaseline().pending,
+  );
   const [applyNotice, setApplyNotice] = useState<string | null>(null);
   const applyTimerRef = useRef<number | null>(null);
   // Version the stack served when the apply was confirmed. The post-apply
   // poll reloads only when the served version actually changes; the old
   // backend answering with the same version must never look like success.
-  const applyBaselineRef = useRef<string | null>(null);
+  const applyBaselineRef = useRef<string | null>(
+    readPendingBaseline().baseline,
+  );
 
   // Released fixes: one read on mount, matching the ids this install kept.
   useEffect(() => {
@@ -202,6 +244,10 @@ export function UpdateSection() {
     setApplyBusy(true);
     setApplyError(null);
     applyBaselineRef.current = appVersion ?? status?.current_version ?? null;
+    // Persist BEFORE dispatch: the accepted apply clears the session and the
+    // page can reload (login) before this task resumes; the panel must still
+    // know which served version to wait past.
+    writePendingBaseline(applyBaselineRef.current);
     try {
       // Session safety (spec 'Local session is logged out before apply'): the
       // installer restarts the whole stack, so no session may survive it. The
@@ -214,6 +260,7 @@ export function UpdateSection() {
         // A dropped connection (status 0) means the installer killed the
         // backend mid-dispatch — the EXPECTED outcome once the apply starts.
         if (!(cause instanceof ApiError && cause.status === 0)) {
+          clearPendingBaseline();
           setApplyError(describeError(cause, t("profile.updates.applyError")));
           return;
         }
@@ -223,11 +270,12 @@ export function UpdateSection() {
       setApplyOpen(false);
       setApplying(true);
     } catch (cause: unknown) {
+      clearPendingBaseline();
       setApplyError(describeError(cause, t("profile.updates.applyError")));
     } finally {
       setApplyBusy(false);
     }
-  }, [t]);
+  }, [appVersion, status, t]);
 
   // After an accepted apply the backend goes down (install) and comes back
   // (restart) with the new version. Poll a lightweight endpoint until it
@@ -248,6 +296,7 @@ export function UpdateSection() {
         // on the old version would report a false success.
         if (shouldReloadAfterApply(baseline, config.app_version)) {
           if (applyTimerRef.current) window.clearInterval(applyTimerRef.current);
+          clearPendingBaseline();
           reloadPage();
           return;
         }
@@ -257,6 +306,7 @@ export function UpdateSection() {
       // An install can legitimately take minutes; wait before giving up.
       if (attempts > 150) {
         if (applyTimerRef.current) window.clearInterval(applyTimerRef.current);
+        clearPendingBaseline();
         setApplying(false);
         setApplyNotice(t("profile.updates.applyServerDown"));
       }

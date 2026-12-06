@@ -68,6 +68,7 @@ describe("UpdateSection — Perfil → Actualizaciones", () => {
     (getBugReportReleases as Mock).mockReset();
     (getBugReportReleases as Mock).mockResolvedValue({ releases: [] });
     localStorage.clear();
+    sessionStorage.clear();
     (getAppConfig as Mock).mockReset();
     (getAppConfig as Mock).mockResolvedValue({
       language: "es",
@@ -413,6 +414,30 @@ describe("UpdateSection — Perfil → Actualizaciones", () => {
     ).toBeInTheDocument();
   });
 
+  it("resumes a pending apply after the reload and reloads once the new version is served", async () => {
+    // The installer clears the session and the page reloads (login) before the
+    // new version is up. The persisted baseline lets the panel resume the poll
+    // and reload again only when the served version actually changed.
+    sessionStorage.setItem(
+      "demiurgos.applyPendingVersion",
+      JSON.stringify("0.1.1"),
+    );
+    (getAppConfig as Mock).mockResolvedValue({
+      language: "es",
+      app_version: "0.2.1",
+    });
+
+    render(<UpdateSection />);
+
+    expect(
+      await screen.findByText(/Instalando actualización/),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(reloadPage).toHaveBeenCalled(), {
+      timeout: 6_000,
+    });
+    expect(sessionStorage.getItem("demiurgos.applyPendingVersion")).toBeNull();
+  });
+
   it("posts the apply with the long 90s install timeout (API contract)", async () => {
     const realUpdates = await vi.importActual<
       typeof import("@/api/updates")
@@ -440,6 +465,7 @@ describe("UpdateSection — fixed reports (S12)", () => {
     (getBugReportReleases as Mock).mockReset();
     (getBugReportReleases as Mock).mockResolvedValue({ releases: [] });
     localStorage.clear();
+    sessionStorage.clear();
   });
 
   it("shows the releases that fixed this install's own reports", async () => {
