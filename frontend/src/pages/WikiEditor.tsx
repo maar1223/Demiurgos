@@ -393,11 +393,17 @@ export default function WikiEditor() {
   // double-invocation path.
   const prevFilePathRef = useRef<string | undefined>();
   useEffect(() => {
-    if (filePath && filePath !== prevFilePathRef.current && currentContent) {
-      setEditedContent(currentContent);
-      prevFilePathRef.current = filePath;
-    }
-  }, [filePath, currentContent]);
+    if (!filePath || filePath === prevFilePathRef.current || !currentContent) return;
+    // An assistant/guided proposal owns side B until the author accepts or
+    // rejects it. Navigating to the proposal's own ficha must NOT re-seed
+    // `editedContent` with the on-disk file: doing so silently discarded the
+    // proposal and opened the Diff with both sides identical.
+    const reviewingThisFile =
+      review.status === "reviewing" &&
+      review.proposal?.target === `${section}/${filePath}`;
+    prevFilePathRef.current = filePath;
+    if (!reviewingThisFile) setEditedContent(currentContent);
+  }, [filePath, currentContent, review.status, review.proposal, section]);
 
   // Breadcrumb segments
   const breadcrumbSegments = useMemo(() => {

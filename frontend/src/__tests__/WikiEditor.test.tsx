@@ -52,20 +52,36 @@ vi.mock("@/components/organisms/AIAssistantSidebar", () => ({
   }) => (
     <div>
       {onEditProposal && (
-        <button
-          type="button"
-          onClick={() => onEditProposal({
-            proposal_id: "assistant-proposal",
-            target: "lore/capitulos/cap1.md",
-            base_revision: "base-revision",
-            proposed_content: "# AI revised",
-            proposed_digest: "ai-digest",
-            rationale: "Improve the opening",
-            is_new_file: false,
-          })}
-        >
-          Probar propuesta del asistente
-        </button>
+        <>
+          <button
+            type="button"
+            onClick={() => onEditProposal({
+              proposal_id: "assistant-proposal",
+              target: "lore/capitulos/cap1.md",
+              base_revision: "base-revision",
+              proposed_content: "# AI revised",
+              proposed_digest: "ai-digest",
+              rationale: "Improve the opening",
+              is_new_file: false,
+            })}
+          >
+            Probar propuesta del asistente
+          </button>
+          <button
+            type="button"
+            onClick={() => onEditProposal({
+              proposal_id: "assistant-proposal-other",
+              target: "personajes/ganic.md",
+              base_revision: "base-revision",
+              proposed_content: "# Ganic editado por el asistente",
+              proposed_digest: "ai-digest-other",
+              rationale: "Edit another ficha",
+              is_new_file: false,
+            })}
+          >
+            Probar propuesta en otra ficha
+          </button>
+        </>
       )}
       {onGuidedReview && (
         <>
@@ -1004,6 +1020,28 @@ describe("WikiEditor", () => {
     expect(saveFile).not.toHaveBeenCalled();
     expect(saveFileConfirmed).not.toHaveBeenCalled();
     expect(suggestEdit).not.toHaveBeenCalled();
+  });
+
+  it("keeps the proposed content when the proposal navigates to another ficha", async () => {
+    (useFileContent as Mock).mockReturnValue({
+      file: mockFileContent,
+      revision: "base-revision",
+      isLoading: false,
+      error: null,
+      mutate: vi.fn(),
+    });
+
+    const user = userEvent.setup();
+    renderWikiEditor(["/wiki/Vibrantes/lore/capitulos/cap1.md"]);
+
+    await user.click(
+      screen.getByRole("button", { name: "Probar propuesta en otra ficha" }),
+    );
+
+    const diff = await screen.findByLabelText("Diff editor content");
+    // Navigating to the proposal's own ficha must not re-seed side B with the
+    // on-disk file; the assistant's proposed content owns the diff.
+    expect(diff).toHaveValue("# Ganic editado por el asistente");
   });
 
   it("reloads and requires a fresh review after a stale 409", async () => {
