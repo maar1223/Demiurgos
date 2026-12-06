@@ -2352,6 +2352,43 @@ describe("AIAssistantSidebar document attachments", () => {
   });
 });
 
+describe("AIAssistantSidebar cancel in-flight turn", () => {
+  beforeEach(() => {
+    useAppLanguageMock.mockReturnValue(lang("es"));
+  });
+
+  it("swaps the send action for a stop action while a turn is in flight", async () => {
+    const cancelSend = vi.fn();
+    useSessionsMock.mockReturnValue(
+      createSessionsState({ isSending: true, cancelSend }),
+    );
+    const user = userEvent.setup();
+    render(<AIAssistantSidebar mundo="Vibrantes" />);
+
+    expect(
+      screen.queryByRole("button", { name: tEs("assistant.send.aria") }),
+    ).not.toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: tEs("assistant.stop.aria") }),
+    );
+
+    expect(cancelSend).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers the send action again once the turn finishes", () => {
+    useSessionsMock.mockReturnValue(createSessionsState({ isSending: false }));
+    render(<AIAssistantSidebar mundo="Vibrantes" />);
+
+    expect(
+      screen.getByRole("button", { name: tEs("assistant.send.aria") }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: tEs("assistant.stop.aria") }),
+    ).not.toBeInTheDocument();
+  });
+});
+
 describe("AIAssistantSidebar sent attachments", () => {
   const attachment = {
     id: "att-1",

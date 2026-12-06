@@ -185,6 +185,8 @@ interface ChatScreenProps {
   activity: ReturnType<typeof useAIAssistantSessions>["activity"];
   evidence: ReturnType<typeof useAIAssistantSessions>["evidence"];
   sendMessage: (prompt: string, options?: { displayText?: string }) => void;
+  /** Abort the turn currently streaming (the server also stops the run). */
+  cancelSend: () => void;
   retryLastTurn?: () => Promise<void>;
   attachDocument: (file: File) => Promise<void>;
   removeAttachment: (attachmentId: string) => void;
@@ -431,6 +433,7 @@ function ChatScreen({
   activity,
   evidence,
   sendMessage,
+  cancelSend,
   retryLastTurn,
   attachDocument,
   removeAttachment,
@@ -1555,24 +1558,31 @@ function ChatScreen({
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={handleSend}
-              disabled={
-                confirmationPending ||
-                isSending ||
-                Boolean(attaching) ||
-                (!input.trim() && attachments.length === 0)
-              }
-              className="flex h-9 w-9 items-center justify-center rounded-lg bg-action text-action-text hover:bg-action-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors shrink-0"
-              aria-label={t("assistant.send.aria")}
-            >
-              {isSending ? (
-                <Spinner size="sm" />
-              ) : (
+            {isSending ? (
+              <button
+                type="button"
+                onClick={cancelSend}
+                className="flex h-9 w-9 items-center justify-center rounded-lg bg-action text-action-text hover:bg-action-hover transition-colors shrink-0"
+                aria-label={t("assistant.stop.aria")}
+                title={t("assistant.stop.aria")}
+              >
+                <Icon name="stop" size={16} />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleSend}
+                disabled={
+                  confirmationPending ||
+                  Boolean(attaching) ||
+                  (!input.trim() && attachments.length === 0)
+                }
+                className="flex h-9 w-9 items-center justify-center rounded-lg bg-action text-action-text hover:bg-action-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors shrink-0"
+                aria-label={t("assistant.send.aria")}
+              >
                 <Icon name="chevron-right" size={16} />
-              )}
-            </button>
+              </button>
+            )}
           </div>
         </div>
         <p className="mt-1 text-xs text-muted">
@@ -1885,6 +1895,7 @@ export function AIAssistantSidebar({
           activity={sessions.activity}
           evidence={sessions.evidence}
           sendMessage={sessions.sendMessage}
+          cancelSend={sessions.cancelSend}
           retryLastTurn={sessions.retryLastTurn}
           attachDocument={sessions.attachDocument}
           removeAttachment={sessions.removeAttachment}

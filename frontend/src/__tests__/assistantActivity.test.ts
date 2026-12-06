@@ -498,6 +498,13 @@ describe("assistant activity transport", () => {
     await act(async () => pending);
 
     expect(requestSignal?.aborted).toBe(true);
-    expect(result.current.activeSession?.messages).toHaveLength(1);
+    const messages = result.current.activeSession?.messages ?? [];
+    // The user turn survives and the cancelled turn is marked, so the thread
+    // shows the stop instead of the spinner silently disappearing.
+    expect(messages).toHaveLength(2);
+    expect(messages[messages.length - 1]).toMatchObject({
+      role: "assistant",
+      content: "assistant.cancelled",
+    });
   });
 });

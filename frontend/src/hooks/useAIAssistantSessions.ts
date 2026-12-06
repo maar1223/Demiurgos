@@ -386,6 +386,9 @@ export function useAIAssistantSessions(
   const [error, setError] = useState<string | null>(null);
   const [activity, setActivity] = useState<AssistantActivityState>(INITIAL_ACTIVITY);
   const activityAbortRef = useRef<AbortController | null>(null);
+  /** True only when the Author pressed stop, so an unmount/navigation abort
+   *  never writes a "response stopped" marker into a hidden session. */
+  const cancelRequestedRef = useRef(false);
   /** Prompt of the last failed turn; only set for causes a retry can fix. */
   const retryPromptRef = useRef<string | null>(null);
 
@@ -680,6 +683,7 @@ export function useAIAssistantSessions(
       setActivity(INITIAL_ACTIVITY);
       const controller = new AbortController();
       activityAbortRef.current = controller;
+      cancelRequestedRef.current = false;
       let activityAccepted = false;
       let streamedAnswer: string | null = null;
       let semanticDecision: SemanticDecisionEvent | null = null;
@@ -911,7 +915,14 @@ export function useAIAssistantSessions(
           applyBlocked(t("assistant.failure.invalidOutput"), true, trimmed);
         }
       } catch (err) {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted) {
+          // Only a user-initiated stop leaves a marker. An unmount or a session
+          // switch aborts too, but it must not write into a hidden session.
+          if (cancelRequestedRef.current) {
+            appendAssistantMessage(t("assistant.cancelled"));
+          }
+          return;
+        }
         const dropStaleAttachments = (error: ApiError): void => {
           // The turn never ran: drop the stale references and tell the author
           // to re-attach, instead of leaving every later send broken.
@@ -986,6 +997,7 @@ export function useAIAssistantSessions(
         }
       } finally {
         if (activityAbortRef.current === controller) activityAbortRef.current = null;
+        cancelRequestedRef.current = false;
         setIsSending(false);
       }
     },
@@ -1096,7 +1108,12 @@ export function useAIAssistantSessions(
     return proposal;
   }, [activeSession, activeSessionId, contextMundo]);
 
-  const cancelSend = useCallback(() => activityAbortRef.current?.abort(), []);
+  const cancelSend = useCallback(() => {
+    const controller = activityAbortRef.current;
+    if (!controller) return;
+    cancelRequestedRef.current = true;
+    controller.abort();
+  }, []);
 
   /** Re-send the failed prompt without appending a second user message. */
   const retryLastTurn = useCallback(async () => {
