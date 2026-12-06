@@ -730,6 +730,12 @@ jobs:
         run: |
           set -euo pipefail
           tag="${GITHUB_REF_NAME}"    # vX.Y.Z — explicit tag, never implicit
+          # Upload ONLY this version's payloads. The channel tree accumulates
+          # every past version, so a bare `demiurgos-app-*` glob re-uploaded the
+          # whole history (~168 assets) and tripped GitHub's secondary upload
+          # rate limit. The branch keeps the full tree; the release mirrors the
+          # version it names.
+          core="${tag#v}"
           # public channel; owner/name is the Author's pending decision (S0-E);
           # built from parts so no address appears verbatim (mirrors install.sh)
           public_repo="maar12""23/demiurgos-releases"
@@ -737,7 +743,7 @@ jobs:
           [ "$is_prerelease" = "1" ] && prerelease_flag="--prerelease"
           cd channel
           gh release create --repo "$public_repo" "$tag" \
-            demiurgos-app-* SHA256SUMS SHA256SUMS.minisig version.json uv-shas.env \
+            demiurgos-app-${core}-* SHA256SUMS SHA256SUMS.minisig version.json uv-shas.env \
             scripts/install-demiurgos.sh scripts/install-demiurgos.ps1 \
             scripts/lib/verify_checksum.sh scripts/lib/verify_checksum.ps1 \
             install.sh install.ps1 \
