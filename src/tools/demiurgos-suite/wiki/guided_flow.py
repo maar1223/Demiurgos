@@ -56,6 +56,25 @@ GUIDED_FLOW_IDS: frozenset[str] = frozenset({
     GUIDED_ENTITY_FLOW,
 })
 
+# Ficha structure capability (per skill, kernel-defaulted by entity type). A
+# ``structured`` ficha has a finite, answerable field plan, so the UI may offer
+# the creation-path question and "Complete step by step". A ``conversational``
+# ficha emerges from open questions; offering a field-by-field path there is
+# misleading. The Owner decided only the character flow is structured: the
+# other forms have infinite possibilities and no single correct shape.
+STRUCTURE_STRUCTURED = "structured"
+STRUCTURE_CONVERSATIONAL = "conversational"
+STRUCTURE_VALUES: frozenset[str] = frozenset({
+    STRUCTURE_STRUCTURED,
+    STRUCTURE_CONVERSATIONAL,
+})
+STRUCTURE_BY_ENTITY_TYPE: dict[str, str] = {
+    "personaje": STRUCTURE_STRUCTURED,
+    "sistema": STRUCTURE_CONVERSATIONAL,
+    "cronologia": STRUCTURE_CONVERSATIONAL,
+    "entidad": STRUCTURE_CONVERSATIONAL,
+}
+
 # Kernel-owned persistence authority: an entity type may only land in one of
 # these sections. A methodology can never claim or widen this mapping.
 TARGET_SECTION_BY_ENTITY_TYPE: dict[str, str] = {
@@ -226,8 +245,12 @@ UI_COPY_KEYS: frozenset[str] = frozenset({
 })
 
 DECLARATION_FIELDS: frozenset[str] = frozenset({
-    "flow_id", "entity_type", "ui_copy_key", "index", "intent",
+    "flow_id", "entity_type", "ui_copy_key", "index", "intent", "structure",
 })
+# ``structure`` is optional: published methods and new skills resolve their
+# entity type's default (only ``personaje`` is structured), so a skill created
+# by the skill madre cannot reintroduce the path/step-by-step confusion.
+OPTIONAL_DECLARATION_FIELDS: frozenset[str] = frozenset({"structure"})
 INTENT_FIELDS: frozenset[str] = frozenset({"terms", "verbs"})
 
 MAX_FLOW_ID_CHARS = 64
@@ -272,6 +295,14 @@ class GuidedFlowDeclaration:
     index: bool
     intent_terms: tuple[str, ...]
     intent_verbs: tuple[str, ...]
+    structure: str = ""
+
+    def resolved_structure(self) -> str:
+        if self.structure in STRUCTURE_VALUES:
+            return self.structure
+        return STRUCTURE_BY_ENTITY_TYPE.get(
+            normalize_type(self.entity_type), STRUCTURE_CONVERSATIONAL
+        )
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -279,6 +310,7 @@ class GuidedFlowDeclaration:
             "entity_type": self.entity_type,
             "ui_copy_key": self.ui_copy_key,
             "index": self.index,
+            "structure": self.resolved_structure(),
             "intent": {
                 "terms": list(self.intent_terms),
                 "verbs": list(self.intent_verbs),
@@ -288,6 +320,12 @@ class GuidedFlowDeclaration:
     @classmethod
     def from_mapping(cls, value: Mapping[str, Any]) -> "GuidedFlowDeclaration":
         intent = value["intent"]
+        raw_structure = value.get("structure")
+        structure = (
+            raw_structure.strip()
+            if isinstance(raw_structure, str) and raw_structure.strip() in STRUCTURE_VALUES
+            else ""
+        )
         return cls(
             flow_id=str(value["flow_id"]).strip(),
             entity_type=normalize_type(str(value["entity_type"]).strip()),
@@ -295,6 +333,7 @@ class GuidedFlowDeclaration:
             index=bool(value["index"]),
             intent_terms=tuple(str(item).strip() for item in intent["terms"]),
             intent_verbs=tuple(str(item).strip() for item in intent["verbs"]),
+            structure=structure,
         )
 
 
@@ -319,6 +358,7 @@ class GuidedFlowProfile:
     # ``legacy-character`` (the historical matcher, byte-identical) or
     # ``declarative`` (the declared terms/verbs).
     intent_matcher: str
+    structure: str = STRUCTURE_CONVERSATIONAL
     builtin: bool = False
     detail_plan: tuple[DetailSlot, ...] = ()
 
@@ -335,6 +375,7 @@ class GuidedFlowProfile:
             "type_label": self.type_label,
             "ui_copy_key": self.ui_copy_key,
             "index": self.index,
+            "structure": self.structure,
             "intent_terms": list(self.intent_terms),
             "intent_verbs": list(self.intent_verbs),
             "builtin": self.builtin,
@@ -359,6 +400,7 @@ class GuidedFlowProfile:
                 index=bool(value.get("index", True)),
                 intent_terms=tuple(str(item) for item in (value.get("intent_terms") or ())),
                 intent_verbs=tuple(str(item) for item in (value.get("intent_verbs") or ())),
+                structure=str(value.get("structure") or ""),
             ),
             builtin=bool(value.get("builtin", False)),
         )
@@ -387,7 +429,7 @@ def guided_flow_issues(value: Any) -> list[tuple[str, str, str]]:
             "minimums and target sections.",
             f"guided_flow.{key}",
         )
-    for key in sorted(DECLARATION_FIELDS - set(value)):
+    for key in sorted((DECLARATION_FIELDS - OPTIONAL_DECLARATION_FIELDS) - set(value)):
         issue(
             "missing-field",
             f"Required guided_flow field {key!r} is missing.",
@@ -450,6 +492,15 @@ def guided_flow_issues(value: Any) -> list[tuple[str, str, str]]:
             "guided_flow.index must be a boolean.",
             "guided_flow.index",
         )
+
+    structure = value.get("structure")
+    if structure is not None:
+        if not isinstance(structure, str) or structure.strip() not in STRUCTURE_VALUES:
+            issue(
+                "invalid-value",
+                f"guided_flow.structure must be one of {sorted(STRUCTURE_VALUES)}.",
+                "guided_flow.structure",
+            )
 
     intent = value.get("intent")
     if intent is not None:
@@ -541,6 +592,7 @@ def resolve_profile(
             if declaration.flow_id == GUIDED_CHARACTER_FLOW
             else "declarative"
         ),
+        structure=declaration.resolved_structure(),
         builtin=builtin,
         detail_plan=detail_plan_for(entity_type),
     )
@@ -558,6 +610,7 @@ def builtin_profile(flow_id: str) -> GuidedFlowProfile | None:
             index=True,
             intent_terms=(),
             intent_verbs=(),
+            structure=STRUCTURE_STRUCTURED,
         ),
         builtin=True,
     )

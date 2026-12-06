@@ -68,6 +68,12 @@ class TestDeclarationValidation:
     def test_non_boolean_index_is_rejected(self) -> None:
         assert "invalid-value" in _codes(_declaration(index="yes"))
 
+    def test_structure_is_optional(self) -> None:
+        assert guided_flow_issues(_declaration()) == []
+
+    def test_invalid_structure_is_rejected(self) -> None:
+        assert "invalid-value" in _codes(_declaration(structure="wizard"))
+
     def test_empty_intent_list_is_rejected(self) -> None:
         assert "invalid-value" in _codes(
             _declaration(intent={"terms": [], "verbs": ["crear"]})
@@ -97,6 +103,7 @@ class TestProfileResolution:
         assert profile.index_target == "lore"
         assert profile.type_label == "Sistema"
         assert profile.ui_copy_key == "system"
+        assert profile.structure == "conversational"
         assert profile.question_keys == ("identity", "origin", "limit")
         fields = [group for group in profile.minimum_groups]
         assert any("origen" in group for group in fields)
@@ -119,6 +126,7 @@ class TestProfileResolution:
         assert profile.index_target == "lore"
         assert profile.type_label == "Cronologia"
         assert profile.ui_copy_key == "chronology"
+        assert profile.structure == "conversational"
         assert profile.question_keys == ("identity", "event")
         assert profile.frontmatter_fields == ("evento",)
         assert any("evento" in group for group in profile.minimum_groups)
@@ -140,6 +148,7 @@ class TestProfileResolution:
         assert profile.index_target == "lore"
         assert profile.type_label == "Entidad"
         assert profile.ui_copy_key == "entity"
+        assert profile.structure == "conversational"
         assert profile.question_keys == ("identity", "entity_class")
         assert profile.frontmatter_fields == ("clase",)
         assert profile.provenance_default == "guided-entidad-v1"
@@ -155,6 +164,7 @@ class TestProfileResolution:
         assert profile is not None
         assert profile.target_section == "personajes"
         assert profile.type_label == "Personaje"
+        assert profile.structure == "structured"
         assert profile.builtin is True
         assert builtin_profile(GUIDED_SYSTEM_FLOW) is None
 
@@ -163,6 +173,44 @@ class TestProfileResolution:
         assert profile is not None
         restored = guided_flow.GuidedFlowProfile.from_dict(profile.as_dict())
         assert restored == profile
+
+    def test_structure_defaults_by_entity_type(self) -> None:
+        cases = {
+            (GUIDED_CHARACTER_FLOW, "personaje", "character"): "structured",
+            ("guided-system", "sistema", "system"): "conversational",
+            ("guided-chronology", "cronologia", "chronology"): "conversational",
+            ("guided-entity", "entidad", "entity"): "conversational",
+        }
+        for (flow_id, entity_type, copy_key), expected in cases.items():
+            declaration = _declaration(
+                flow_id=flow_id,
+                entity_type=entity_type,
+                ui_copy_key=copy_key,
+                intent={"terms": ["x"], "verbs": ["crear"]},
+            )
+            profile = resolve_profile(GuidedFlowDeclaration.from_mapping(declaration))
+            assert profile is not None
+            assert profile.structure == expected, (flow_id, expected)
+
+    def test_explicit_structure_overrides_the_default(self) -> None:
+        declaration = _declaration(
+            flow_id=GUIDED_CHARACTER_FLOW,
+            entity_type="personaje",
+            ui_copy_key="character",
+            intent={"terms": ["personaje"], "verbs": ["crear"]},
+            structure="conversational",
+        )
+        assert guided_flow_issues(declaration) == []
+        profile = resolve_profile(GuidedFlowDeclaration.from_mapping(declaration))
+        assert profile is not None and profile.structure == "conversational"
+
+    def test_profile_snapshot_carries_structure(self) -> None:
+        profile = resolve_profile(GuidedFlowDeclaration.from_mapping(_declaration()))
+        assert profile is not None
+        payload = profile.as_dict()
+        assert payload["structure"] == "conversational"
+        restored = guided_flow.GuidedFlowProfile.from_dict(payload)
+        assert restored is not None and restored.structure == "conversational"
 
     def test_unknown_entity_in_snapshot_fails_closed(self) -> None:
         assert guided_flow.GuidedFlowProfile.from_dict({

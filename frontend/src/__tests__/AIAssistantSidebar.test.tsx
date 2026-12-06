@@ -479,6 +479,13 @@ describe("AIAssistantSidebar single conversation", () => {
           messages: [],
           candidate: { accepted_canon: {}, proposals: {}, unresolved_references: [], conflicts: [] },
           proposal: null,
+          flow: {
+            flow_id: "guided-character",
+            entity_type: "personaje",
+            target_section: "personajes",
+            ui_copy_key: "character",
+            structure: "structured",
+          },
         },
       },
     }));
@@ -524,6 +531,13 @@ describe("AIAssistantSidebar single conversation", () => {
           messages: [],
           candidate: { accepted_canon: {}, proposals: {}, unresolved_references: [], conflicts: [] },
           proposal: null,
+          flow: {
+            flow_id: "guided-character",
+            entity_type: "personaje",
+            target_section: "personajes",
+            ui_copy_key: "character",
+            structure: "structured",
+          },
         },
       },
     }));
@@ -536,6 +550,49 @@ describe("AIAssistantSidebar single conversation", () => {
     // Both options are equally valid paths: same button affordance, no default.
     expect(explore.className).toBe(fields.className);
     expect(explore).toHaveTextContent("Descubrirla conmigo (40/60)");
+  });
+
+  it("does not offer the creation path for a conversational entity flow", () => {
+    useSessionsMock.mockReturnValue(createSessionsState({
+      activeSession: {
+        id: "session-entity",
+        title: "Crear herramienta",
+        messages: [{ role: "user", content: "creemos la herramienta" }],
+        createdAt: 1,
+        guided: {
+          protocol_version: "guided-character-v1",
+          session_id: "guided-entity",
+          world: "Vibrantes",
+          phase: "conversation",
+          mode: "full",
+          depth: "standard",
+          revision: 1,
+          path: "",
+          pending_question: "¿Cómo se llama la herramienta?",
+          messages: [],
+          candidate: { accepted_canon: {}, proposals: {}, unresolved_references: [], conflicts: [] },
+          proposal: null,
+          flow: {
+            flow_id: "guided-entity",
+            entity_type: "entidad",
+            target_section: "lore",
+            ui_copy_key: "entity",
+            structure: "conversational",
+          },
+        },
+      },
+    }));
+
+    render(<AIAssistantSidebar mundo="Vibrantes" />);
+
+    // Only a structured ficha has a finite field plan: an entity session must
+    // never be offered "Completar paso a paso".
+    expect(
+      screen.queryByRole("button", { name: tEs("guided.path.explore") }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: tEs("guided.path.fields") }),
+    ).not.toBeInTheDocument();
   });
 
   it("asks the narrative level with a card and hides the field cursor", async () => {

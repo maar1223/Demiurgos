@@ -205,17 +205,24 @@ function toEditProposal(value: Record<string, unknown>): EditProposal | null {
  */
 function toFlowEcho(value: unknown): GuidedFlowEcho | undefined {
   if (!isRecord(value)) return undefined;
-  const { flow_id, entity_type, target_section, ui_copy_key } = value;
+  const { flow_id, entity_type, target_section, ui_copy_key, structure } = value;
   if (
     typeof flow_id !== "string" || !flow_id ||
     typeof entity_type !== "string" || !entity_type ||
     typeof target_section !== "string" || !target_section ||
     (ui_copy_key !== "character" && ui_copy_key !== "system" &&
-      ui_copy_key !== "chronology" && ui_copy_key !== "entity")
+      ui_copy_key !== "chronology" && ui_copy_key !== "entity") ||
+    (structure !== undefined && structure !== "structured" && structure !== "conversational")
   ) {
     return undefined;
   }
-  return { flow_id, entity_type, target_section, ui_copy_key };
+  return {
+    flow_id,
+    entity_type,
+    target_section,
+    ui_copy_key,
+    ...(structure ? { structure } : {}),
+  };
 }
 
 function toConsentSuggestion(

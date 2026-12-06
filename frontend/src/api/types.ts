@@ -753,6 +753,8 @@ export interface GuidedFlowEcho {
   entity_type: string;
   target_section: string;
   ui_copy_key: "character" | "system" | "chronology" | "entity";
+  /** Kernel-resolved ficha structure; only ``structured`` offers the paths. */
+  structure?: "structured" | "conversational";
 }
 
 export interface GuidedCharacterSession {

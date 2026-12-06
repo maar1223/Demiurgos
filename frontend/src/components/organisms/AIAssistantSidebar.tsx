@@ -628,6 +628,7 @@ function ChatScreen({
   // and tell the author to type "1"/"2".
   const guidedPathPending =
     activeSession?.guided?.path === "" &&
+    activeSession.guided.flow?.structure === "structured" &&
     activeSession.guided.phase === "conversation";
   const guidedLevelPending =
     activeSession?.guided?.pending_kind === "level" &&

@@ -148,6 +148,7 @@ from guided_flow import (
     GUIDED_CHRONOLOGY_FLOW,
     GUIDED_ENTITY_FLOW,
     GuidedFlowProfile,
+    STRUCTURE_STRUCTURED,
     builtin_profile,
     detail_plan_for,
     detail_progress,
@@ -4106,12 +4107,14 @@ async def _guided_continue(
     # path detour below replaces ``author_input`` with the session seed for the
     # provider; the server-owned question commits must keep the real turn.
     raw_input = author_input
-    # First turn of a character flow: the creation path is a server-owned
-    # question, asked BEFORE any creative question. The consent card may have
-    # pinned it already; an imperative/auto-open session starts unset.
+    # First turn of a structured flow (today only characters): the creation
+    # path is a server-owned question, asked BEFORE any creative question. The
+    # consent card may have pinned it already; an imperative/auto-open session
+    # starts unset. Conversational flows never offer a field-by-field path.
     if (
         state is not None and state.path == ""
-        and flow_profile is not None and flow_profile.entity_type == "personaje"
+        and flow_profile is not None
+        and flow_profile.structure == STRUCTURE_STRUCTURED
     ):
         choice = _path_choice(author_input)
         if choice is None:
@@ -10610,6 +10613,7 @@ def _public_profile(profile: GuidedFlowProfile) -> dict:
         "entity_type": profile.entity_type,
         "target_section": profile.target_section,
         "ui_copy_key": profile.ui_copy_key,
+        "structure": profile.structure,
     }
 
 
