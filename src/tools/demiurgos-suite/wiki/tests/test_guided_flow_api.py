@@ -215,7 +215,7 @@ def test_chronology_session_start_uses_the_declared_profile(monkeypatch) -> None
             "request_id": request.request_id,
             "session_id": request.session_id,
             "outcome": "delta",
-            "delta": {"name": "La Caída", "evento": "El imperio se parte"},
+            "delta": {"name": "La Caída", "fecha": "año 412", "evento": "El imperio se parte"},
         }
 
     monkeypatch.setattr(api_server, "_GUIDED_PROVIDER", provider)
@@ -230,6 +230,7 @@ def test_chronology_session_start_uses_the_declared_profile(monkeypatch) -> None
         "entity_type": "cronologia",
         "target_section": "lore",
         "ui_copy_key": "chronology",
+        "structure": "conversational",
     }
     assert payload["methodology"]["skill_id"] == "narrative-chronology-creation"
     assert payload["methodology"]["skill_version"] == "1.2"
@@ -249,7 +250,8 @@ def test_chronology_serialization_targets_lore_and_passes_okf(
     state = sessions.recover("guided-chron", "author-1")
     assert state is not None
     state.candidate.accepted_canon = {
-        "name": "La Caída", "evento": "El imperio se parte en dos",
+        "name": "La Caída", "fecha": "año 412",
+        "evento": "El imperio se parte en dos",
     }
     sessions._sessions["guided-chron"] = state  # noqa: SLF001
 
@@ -265,6 +267,7 @@ def test_chronology_serialization_targets_lore_and_passes_okf(
     metadata = validation.document.frontmatter
     assert metadata["type"] == "Cronologia"
     assert metadata["evento"] == "El imperio se parte en dos"
+    assert metadata["fecha"] == "año 412"
 
 
 def test_system_session_start_uses_the_declared_profile(monkeypatch) -> None:
@@ -278,7 +281,7 @@ def test_system_session_start_uses_the_declared_profile(monkeypatch) -> None:
             "outcome": "delta",
             "delta": {
                 "name": "Magia", "origen": "los dioses",
-                "limite": "no crea materia",
+                "exigencia": "una ofrenda", "limite": "no crea materia",
             },
         }
 
@@ -294,6 +297,7 @@ def test_system_session_start_uses_the_declared_profile(monkeypatch) -> None:
         "entity_type": "sistema",
         "target_section": "lore",
         "ui_copy_key": "system",
+        "structure": "conversational",
     }
     assert payload["methodology"]["skill_id"] == "narrative-system-creation"
     assert payload["methodology"]["skill_version"] == "1.2"
@@ -346,7 +350,8 @@ def test_system_serialization_targets_lore_and_passes_okf(_isolated_flow_env) ->
     state = sessions.recover("guided-sys", "author-1")
     assert state is not None
     state.candidate.accepted_canon = {
-        "name": "Magia", "origen": "los dioses", "limite": "no crea materia",
+        "name": "Magia", "origen": "los dioses",
+        "exigencia": "una ofrenda", "limite": "no crea materia",
     }
     sessions._sessions["guided-sys"] = state  # noqa: SLF001
 
@@ -362,6 +367,7 @@ def test_system_serialization_targets_lore_and_passes_okf(_isolated_flow_env) ->
     metadata = validation.document.frontmatter
     assert metadata["type"] == "Sistema"
     assert metadata["origen"] == "los dioses"
+    assert metadata["exigencia"] == "una ofrenda"
     assert metadata["limite"] == "no crea materia"
 
 
@@ -375,7 +381,8 @@ def test_system_create_writes_lore_and_indexes(monkeypatch, tmp_path) -> None:
     state = sessions.recover("guided-sys", "author-1")
     assert state is not None
     state.candidate.accepted_canon = {
-        "name": "Magia", "origen": "los dioses", "limite": "no crea materia",
+        "name": "Magia", "origen": "los dioses",
+        "exigencia": "una ofrenda", "limite": "no crea materia",
     }
     sessions._sessions["guided-sys"] = state  # noqa: SLF001
 
@@ -449,7 +456,7 @@ def test_reviewing_a_system_before_accepting_cannot_persist_below_okf(monkeypatc
             "outcome": "delta",
             "delta": {
                 "name": "Magia", "origen": "los dioses",
-                "limite": "no crea materia",
+                "exigencia": "una ofrenda", "limite": "no crea materia",
             },
         }
 
@@ -540,7 +547,7 @@ def test_entity_session_start_uses_the_declared_profile(monkeypatch) -> None:
             "request_id": request.request_id,
             "session_id": request.session_id,
             "outcome": "delta",
-            "delta": {"name": "Ruinas de Vhal", "clase": "lugar"},
+            "delta": {"name": "Ruinas de Vhal", "clase": "lugar", "rasgo": "Marca el límite del reino"},
         }
 
     monkeypatch.setattr(api_server, "_GUIDED_PROVIDER", provider)
@@ -555,6 +562,7 @@ def test_entity_session_start_uses_the_declared_profile(monkeypatch) -> None:
         "entity_type": "entidad",
         "target_section": "lore",
         "ui_copy_key": "entity",
+        "structure": "conversational",
     }
     assert payload["methodology"]["skill_id"] == "narrative-entity-creation"
     assert payload["methodology"]["skill_version"] == "1.0"
@@ -575,6 +583,7 @@ def test_entity_serialization_targets_lore_and_passes_okf(
     assert state is not None
     state.candidate.accepted_canon = {
         "name": "Ruinas de Vhal", "clase": "lugar",
+        "rasgo": "Marca el límite del reino",
         "function": "Marca el límite del reino",
     }
     sessions._sessions["guided-entity-1"] = state  # noqa: SLF001
@@ -591,6 +600,7 @@ def test_entity_serialization_targets_lore_and_passes_okf(
     metadata = validation.document.frontmatter
     assert metadata["type"] == "Entidad"
     assert metadata["clase"] == "lugar"
+    assert metadata["rasgo"] == "Marca el límite del reino"
 
 
 def test_entity_create_writes_lore_and_indexes(monkeypatch, tmp_path) -> None:
@@ -606,6 +616,7 @@ def test_entity_create_writes_lore_and_indexes(monkeypatch, tmp_path) -> None:
     assert state is not None
     state.candidate.accepted_canon = {
         "name": "Ruinas de Vhal", "clase": "lugar",
+        "rasgo": "Marca el límite del reino",
     }
     sessions._sessions["guided-ent"] = state  # noqa: SLF001
 
@@ -647,3 +658,5 @@ def test_entity_create_writes_lore_and_indexes(monkeypatch, tmp_path) -> None:
     assert written.read_text(encoding="utf-8") == content
     assert "type: Entidad" in content
     assert "clase: lugar" in content
+    assert "rasgo:" in content
+    assert "Marca el l" in content

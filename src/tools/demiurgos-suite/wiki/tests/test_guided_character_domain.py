@@ -502,9 +502,16 @@ def test_system_completion_gate_requires_identity_origin_and_limit() -> None:
         CandidateState(proposals={"name": "Magia", "origen": "los dioses"}),
         groups=groups,
     )
-    assert candidate_minimum_complete(
+    assert not candidate_minimum_complete(
         CandidateState(proposals={
             "name": "Magia", "origen": "los dioses", "limite": "no crea materia",
+        }),
+        groups=groups,
+    )
+    assert candidate_minimum_complete(
+        CandidateState(proposals={
+            "name": "Magia", "origen": "los dioses",
+            "exigencia": "una ofrenda", "limite": "no crea materia",
         }),
         groups=groups,
     )
@@ -514,7 +521,7 @@ def test_system_questions_walk_the_missing_group() -> None:
     from okf_contract import prompt_minimums_for
 
     groups = prompt_minimums_for("sistema")
-    keys = ("identity", "origin", "limit")
+    keys = ("identity", "origin", "demand", "limit")
     assert next_required_question(
         CandidateState(), groups=groups, question_keys=keys, language="es",
         ui_copy_key="system",
@@ -526,6 +533,12 @@ def test_system_questions_walk_the_missing_group() -> None:
     assert next_required_question(
         CandidateState(proposals={"name": "Magia", "origen": "los dioses"}),
         groups=groups, question_keys=keys, language="es",
+    ).startswith("¿Qué exige o qué restringe")
+    assert next_required_question(
+        CandidateState(proposals={
+            "name": "Magia", "origen": "los dioses", "exigencia": "una ofrenda",
+        }),
+        groups=groups, question_keys=keys, language="es",
     ).startswith("¿Qué no puede hacer")
 
 
@@ -533,13 +546,14 @@ def test_system_serializer_writes_the_kernel_section_and_type() -> None:
     from guided_character_domain import serialize_entity
 
     candidate = CandidateState(accepted_canon={
-        "name": "Magia", "origen": "los dioses", "limite": "no crea materia",
+        "name": "Magia", "origen": "los dioses",
+        "exigencia": "una ofrenda", "limite": "no crea materia",
     })
     proposal = serialize_entity(
         candidate, world="vibrantes", slug="magia", title="Magia",
         entity_type="sistema", target_section="lore", type_label="Sistema",
         provenance_default="guided-sistema-v1",
-        frontmatter_fields=("origen", "limite"),
+        frontmatter_fields=("origen", "exigencia", "limite"),
     )
     assert proposal.target == "lore/magia.md"
     frontmatter, body = proposal.content.split("---\n", 2)[1:]
@@ -547,6 +561,7 @@ def test_system_serializer_writes_the_kernel_section_and_type() -> None:
     assert metadata["type"] == "Sistema"
     assert metadata["id"] == "magia"
     assert metadata["origen"] == "los dioses"
+    assert metadata["exigencia"] == "una ofrenda"
     assert metadata["limite"] == "no crea materia"
     assert metadata["provenance"] == ["guided-sistema-v1"]
     assert "## Identity" in body
@@ -591,7 +606,7 @@ def _chronology_profile():
 def test_chronology_questions_walk_the_missing_group() -> None:
     profile = _chronology_profile()
     assert profile is not None
-    assert len(profile.minimum_groups) == len(profile.question_keys) == 2
+    assert len(profile.minimum_groups) == len(profile.question_keys) == 3
 
     def ask(candidate: CandidateState) -> str:
         return next_required_question(
@@ -602,8 +617,11 @@ def test_chronology_questions_walk_the_missing_group() -> None:
 
     assert ask(CandidateState()) == "¿Cómo se llama este suceso o era?"
     assert ask(CandidateState(accepted_canon={"name": {"value": "La Caída"}})).startswith(
-        "¿Qué suceso o era quieres registrar"
+        "¿Cuándo ocurre"
     )
+    assert ask(CandidateState(accepted_canon={
+        "name": {"value": "La Caída"}, "fecha": {"value": "año 412"},
+    })).startswith("¿Qué cambió")
 
 
 def test_chronology_questions_are_english_in_english() -> None:
@@ -620,13 +638,14 @@ def test_chronology_serializer_writes_the_kernel_section_and_type() -> None:
     from guided_character_domain import serialize_entity
 
     candidate = CandidateState(accepted_canon={
-        "name": "La Caída", "evento": "El imperio se parte en dos",
+        "name": "La Caída", "fecha": "año 412",
+        "evento": "El imperio se parte en dos",
     })
     proposal = serialize_entity(
         candidate, world="vibrantes", slug="la-caida", title="La Caída",
         entity_type="cronologia", target_section="lore", type_label="Cronologia",
         provenance_default="guided-cronologia-v1",
-        frontmatter_fields=("evento",),
+        frontmatter_fields=("evento", "fecha"),
     )
     assert proposal.target == "lore/la-caida.md"
     frontmatter, body = proposal.content.split("---\n", 2)[1:]
@@ -634,6 +653,7 @@ def test_chronology_serializer_writes_the_kernel_section_and_type() -> None:
     assert metadata["type"] == "Cronologia"
     assert metadata["id"] == "la-caida"
     assert metadata["evento"] == "El imperio se parte en dos"
+    assert metadata["fecha"] == "año 412"
     assert metadata["provenance"] == ["guided-cronologia-v1"]
     assert "## Identity" in body
     from okf_contract import validate
@@ -674,7 +694,7 @@ def _entity_profile():
 def test_entity_questions_walk_identity_then_class() -> None:
     profile = _entity_profile()
     assert profile is not None
-    assert len(profile.minimum_groups) == len(profile.question_keys) == 2
+    assert len(profile.minimum_groups) == len(profile.question_keys) == 3
 
     def ask(candidate: CandidateState) -> str:
         return next_required_question(
@@ -690,6 +710,9 @@ def test_entity_questions_walk_identity_then_class() -> None:
     assert class_question.startswith("¿Qué clase de entidad es?")
     for clase in ("lugar", "facción", "criatura", "artefacto", "cultura", "especie"):
         assert clase in class_question, clase
+    assert ask(CandidateState(accepted_canon={
+        "name": {"value": "Ruinas de Vhal"}, "clase": {"value": "lugar"},
+    })).startswith("¿Qué rasgo la hace ser ella")
 
 
 def test_entity_completion_gate_requires_the_class() -> None:
@@ -701,7 +724,13 @@ def test_entity_completion_gate_requires_the_class() -> None:
         "name": {"value": "Ruinas de Vhal"},
         "clase": {"value": "lugar"},
     })
-    assert candidate_minimum_complete(with_class, groups=profile.minimum_groups)
+    assert not candidate_minimum_complete(with_class, groups=profile.minimum_groups)
+    with_trait = CandidateState(accepted_canon={
+        "name": {"value": "Ruinas de Vhal"},
+        "clase": {"value": "lugar"},
+        "rasgo": {"value": "Marca el límite del reino"},
+    })
+    assert candidate_minimum_complete(with_trait, groups=profile.minimum_groups)
 
 
 def test_entity_questions_are_english_in_english() -> None:
@@ -725,6 +754,7 @@ def test_entity_serializer_writes_lore_and_the_class() -> None:
     candidate = CandidateState(accepted_canon={
         "name": "Ruinas de Vhal",
         "clase": "lugar",
+        "rasgo": "Marca el límite del reino",
         "function": "Marca el límite del reino",
     })
     proposal = serialize_entity(
@@ -732,7 +762,7 @@ def test_entity_serializer_writes_lore_and_the_class() -> None:
         title="Ruinas de Vhal",
         entity_type="entidad", target_section="lore", type_label="Entidad",
         provenance_default="guided-entidad-v1",
-        frontmatter_fields=("clase",),
+        frontmatter_fields=("clase", "rasgo"),
     )
     assert proposal.target == "lore/ruinas-de-vhal.md"
     frontmatter = proposal.content.split("---\n", 2)[1]
@@ -740,6 +770,7 @@ def test_entity_serializer_writes_lore_and_the_class() -> None:
     assert metadata["type"] == "Entidad"
     assert metadata["id"] == "ruinas-de-vhal"
     assert metadata["clase"] == "lugar"
+    assert metadata["rasgo"] == "Marca el límite del reino"
     assert metadata["provenance"] == ["guided-entidad-v1"]
     from okf_contract import validate
 

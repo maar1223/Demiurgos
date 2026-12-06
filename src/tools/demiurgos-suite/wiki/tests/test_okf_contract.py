@@ -150,40 +150,45 @@ class TestOkfMinimums(unittest.TestCase):
         validation = validate(_personaje_complete())
         self.assertTrue(validation.ok, validation.issues)
 
-    def test_entity_type_requires_the_class(self) -> None:
-        """S3: the kernel-owned `entidad` minimum is identity + class.
+    def test_entity_type_requires_the_class_and_trait(self) -> None:
+        """S3: the kernel-owned `entidad` minimum is identity + class + trait.
 
         The skill never declares it; without `clase` the ficha is incomplete,
         because the persisted type is generic and the class is the only marker
-        that says which domain the entity belongs to.
+        that says which domain the entity belongs to. The method rail also
+        requires the defining trait that makes it this entity and not another.
         """
         groups = minimums_for("entidad")
-        self.assertEqual(len(groups), 2, "entity requires identity + class")
+        self.assertEqual(len(groups), 3, "entity requires identity + class + trait")
 
         validation = validate("---\ntype: Entidad\ntitle: Ruinas de Vhal\n---\n")
         self.assertFalse(validation.ok)
-        class_issue = next(
-            (issue for issue in validation.issues
-             if issue.code == "missing-minimum" and issue.field
-             and "clase" in issue.field),
-            None,
-        )
-        self.assertIsNotNone(class_issue, validation.issues)
+        fields = {issue.field for issue in validation.issues if issue.code == "missing-minimum"}
+        self.assertTrue(any("clase" in f for f in fields), validation.issues)
+        self.assertTrue(any("rasgo" in f for f in fields), validation.issues)
 
-    def test_entity_with_class_validates_clean(self) -> None:
+    def test_entity_with_class_and_trait_validates_clean(self) -> None:
+        validation = validate(
+            "---\ntype: Entidad\ntitle: Ruinas de Vhal\nclase: lugar\n"
+            "rasgo: Marca el límite del reino\n---\nCuerpo\n"
+        )
+        self.assertTrue(validation.ok, validation.issues)
+
+    def test_entity_with_class_only_is_incomplete(self) -> None:
         validation = validate(
             "---\ntype: Entidad\ntitle: Ruinas de Vhal\nclase: lugar\n---\n"
             "Cuerpo\n"
         )
-        self.assertTrue(validation.ok, validation.issues)
+        self.assertFalse(validation.ok)
 
-    def test_entity_prompt_groups_are_name_then_class(self) -> None:
+    def test_entity_prompt_groups_are_name_then_class_then_trait(self) -> None:
         from wiki.okf_contract import prompt_minimums_for
 
         groups = prompt_minimums_for("entidad")
-        self.assertEqual(len(groups), 2)
+        self.assertEqual(len(groups), 3)
         self.assertIn("title", groups[0])
         self.assertIn("clase", groups[1])
+        self.assertIn("rasgo", groups[2])
 
     def test_minimums_are_extensible_per_type(self) -> None:
         register_minimums("lugar", ("poblacion",))
@@ -646,15 +651,27 @@ class TestShapeMinimums(unittest.TestCase):
 
         complete = validate(
             "---\ntype: sistema\nid: magia\ntitle: Magia\n"
-            "origen: los dioses\nlimite: no crea materia\n---\nCuerpo\n"
+            "origen: los dioses\nexigencia: una ofrenda\n"
+            "limite: no crea materia\n---\nCuerpo\n"
         )
         self.assertTrue(complete.ok, complete.issues)
+
+    def test_sistema_without_demand_is_incomplete(self) -> None:
+        partial = validate(
+            "---\ntype: sistema\nid: magia\ntitle: Magia\n"
+            "origen: los dioses\nlimite: no crea materia\n---\nCuerpo\n"
+        )
+        self.assertFalse(partial.ok)
+        self.assertIn(
+            "coste, costo, demanda, exige, exigencia, justificacion, requiere, restringe",
+            {issue.field for issue in partial.issues},
+        )
 
     def test_sistema_without_limit_is_incomplete(self) -> None:
         # Locked rail: "el límite no se evade" — origin alone is not enough.
         partial = validate(
             "---\ntype: sistema\nid: magia\ntitle: Magia\n"
-            "origen: los dioses\n---\nCuerpo\n"
+            "origen: los dioses\nexigencia: una ofrenda\n---\nCuerpo\n"
         )
         self.assertFalse(partial.ok)
         self.assertIn(
@@ -665,7 +682,7 @@ class TestShapeMinimums(unittest.TestCase):
     def test_sistema_without_origin_is_incomplete(self) -> None:
         partial = validate(
             "---\ntype: sistema\nid: magia\ntitle: Magia\n"
-            "limite: no crea materia\n---\nCuerpo\n"
+            "exigencia: una ofrenda\nlimite: no crea materia\n---\nCuerpo\n"
         )
         self.assertFalse(partial.ok)
         self.assertIn(
@@ -678,8 +695,16 @@ class TestShapeMinimums(unittest.TestCase):
         codes = {issue.code for issue in missing.issues}
         self.assertIn("missing-minimum", codes)
 
-        complete = validate("---\ntype: cronologia\nevento: fundacion\n---\n")
+        complete = validate(
+            "---\ntype: cronologia\nfecha: año 1\nevento: fundacion\n---\n"
+        )
         self.assertTrue(complete.ok, complete.issues)
+
+    def test_cronologia_requires_both_temporal_and_change(self) -> None:
+        date_only = validate("---\ntype: cronologia\nfecha: año 1\n---\n")
+        self.assertFalse(date_only.ok)
+        event_only = validate("---\ntype: cronologia\nevento: fundacion\n---\n")
+        self.assertFalse(event_only.ok)
 
     def test_shape_base_does_not_duplicate_type_identity_group(self) -> None:
         groups = minimums_for("personaje")

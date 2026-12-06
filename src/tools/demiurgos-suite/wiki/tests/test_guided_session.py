@@ -332,7 +332,10 @@ def test_system_profile_gates_a_delta_on_origin_and_limit() -> None:
             "request_id": req.request_id,
             "session_id": req.session_id,
             "outcome": "delta",
-            "delta": {"name": "Magia", "origen": "los dioses"},
+            "delta": {
+                "name": "Magia", "origen": "los dioses",
+                "exigencia": "una ofrenda",
+            },
         }
 
     async def scenario() -> None:

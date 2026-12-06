@@ -897,6 +897,7 @@ def test_all_frontend_calls_preserve_public_state_and_do_not_write_files(tmp_pat
         "entity_type": "personaje",
         "target_section": "personajes",
         "ui_copy_key": "character",
+        "structure": "structured",
     }
     assert "provenance" not in session["candidate"]
 

@@ -329,6 +329,12 @@ _QUESTION_COPY: dict[str, tuple[str, str]] = {
         "Where do this system's rules come from? A god, biology, an "
         "institution, technology, or nature itself.",
     ),
+    "demand": (
+        "¿Qué exige o qué restringe este sistema para operar? Si no exige nada, "
+        "decí por qué y qué restringe entonces.",
+        "What does this system demand or restrict to operate? If it demands "
+        "nothing, say why and what it restricts instead.",
+    ),
     "limit": (
         "¿Qué no puede hacer este sistema y cuándo falla?",
         "What can this system not do, and when does it fail?",
@@ -337,11 +343,23 @@ _QUESTION_COPY: dict[str, tuple[str, str]] = {
         "¿Qué suceso o era quieres registrar en la cronología?",
         "Which event or era do you want to record in the chronology?",
     ),
+    "temporal": (
+        "¿Cuándo ocurre? Fecha nativa del mundo y, si se puede, un ancla.",
+        "When does it happen? The world's native date and, if possible, an anchor.",
+    ),
+    "change": (
+        "¿Qué cambió? Antes → después.",
+        "What changed? Before → after.",
+    ),
     "entity_class": (
         "¿Qué clase de entidad es? Un lugar, una facción, una criatura, un "
         "artefacto, una cultura o una especie.",
         "What kind of entity is it? A place, a faction, a creature, an "
         "artifact, a culture, or a species.",
+    ),
+    "entity_trait": (
+        "¿Qué rasgo la hace ser ella y no otra de su clase?",
+        "What defining trait makes it what it is and not another of its class?",
     ),
 }
 

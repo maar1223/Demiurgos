@@ -99,9 +99,9 @@ TYPE_LABEL_BY_ENTITY_TYPE: dict[str, str] = {
 # character flow: its bytes stay exactly as before.
 FRONTMATTER_FIELDS_BY_ENTITY_TYPE: dict[str, tuple[str, ...]] = {
     "personaje": (),
-    "sistema": ("origen", "limite"),
-    "cronologia": ("evento",),
-    "entidad": ("clase",),
+    "sistema": ("origen", "exigencia", "limite"),
+    "cronologia": ("evento", "fecha"),
+    "entidad": ("clase", "rasgo"),
 }
 
 DEFAULT_TITLE_BY_ENTITY_TYPE: dict[str, str] = {
@@ -123,9 +123,9 @@ PROVENANCE_DEFAULT_BY_ENTITY_TYPE: dict[str, str] = {
 # missing group; the copy for each key lives in the domain layer.
 QUESTION_KEYS_BY_ENTITY_TYPE: dict[str, tuple[str, ...]] = {
     "personaje": ("identity", "desire"),
-    "sistema": ("identity", "origin", "limit"),
-    "cronologia": ("identity", "event"),
-    "entidad": ("identity", "entity_class"),
+    "sistema": ("identity", "origin", "demand", "limit"),
+    "cronologia": ("identity", "temporal", "change"),
+    "entidad": ("identity", "entity_class", "entity_trait"),
 }
 
 # Ordered, finite detail plan the guided UI surfaces. A slot is covered ONLY by
@@ -154,15 +154,23 @@ DETAIL_PLAN_BY_ENTITY_TYPE: dict[str, tuple[DetailSlot, ...]] = {
     "sistema": (
         ("identity", ("name", "nombre", "title", "identidad")),
         ("origin", ("origin", "origen")),
+        ("demand", (
+            "exigencia", "exige", "costo", "coste", "requiere", "restringe",
+            "justificacion", "demanda",
+        )),
         ("limit", ("limit", "limite", "límite")),
     ),
     "cronologia": (
         ("identity", ("name", "nombre", "title", "identidad")),
-        ("event", ("event", "evento")),
+        ("temporal", ("fecha", "date", "orden", "ubicacion_temporal", "temporal")),
+        ("change", ("evento", "event", "cambio", "que_cambio", "what_changed")),
     ),
     "entidad": (
         ("identity", ("name", "nombre", "title", "identidad")),
         ("entity_class", ("entity_class", "clase", "class")),
+        ("entity_trait", (
+            "rasgo", "rasgo_definitorio", "defining_trait", "trait",
+        )),
     ),
 }
 

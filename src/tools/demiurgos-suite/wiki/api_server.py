@@ -3696,12 +3696,9 @@ def _public_flow(state: SessionState) -> dict | None:
     profile = session_flow_profile(state)
     if profile is None:
         return None
-    return {
-        "flow_id": profile.flow_id,
-        "entity_type": profile.entity_type,
-        "target_section": profile.target_section,
-        "ui_copy_key": profile.ui_copy_key,
-    }
+    # One echo builder: the session response and the consent suggestion must
+    # never drift on capabilities such as ``structure``.
+    return _public_profile(profile)
 
 
 def _public_methodology(snapshot: MethodologySnapshot | None) -> dict | None:

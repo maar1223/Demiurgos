@@ -56,11 +56,17 @@ MINIMUM_DESIRE_FIELDS = frozenset({
 # which domain the entity belongs to, because the persisted `type` is generic.
 # Kernel-owned: the skill never declares minimums (foundational skills §1).
 MINIMUM_CLASS_FIELDS = frozenset({"clase", "class"})
+# Entity method rail: "incompleta sin clase o rasgo definitorio". The class
+# already identifies the domain; the defining trait is what makes it this
+# entity and not another of its class.
+MINIMUM_ENTITY_TRAIT_FIELDS = frozenset({
+    "rasgo", "rasgo_definitorio", "defining_trait", "trait",
+})
 
 # Extensible per-entity minimums, characters first.
 OKF_MINIMUM_GROUPS_BY_TYPE: dict[str, tuple[frozenset[str], ...]] = {
     "personaje": (MINIMUM_IDENTITY_FIELDS, MINIMUM_DESIRE_FIELDS),
-    "entidad": (MINIMUM_IDENTITY_FIELDS, MINIMUM_CLASS_FIELDS),
+    "entidad": (MINIMUM_IDENTITY_FIELDS, MINIMUM_CLASS_FIELDS, MINIMUM_ENTITY_TRAIT_FIELDS),
 }
 
 # ---------------------------------------------------------------------------
@@ -129,6 +135,12 @@ SHAPE_BY_TYPE: dict[str, str] = {
 MINIMUM_SISTEMA_FIELDS = frozenset({
     "origen", "fuente", "source", "principio", "premisa",
 })
+# System method rail #4: "qué exige o qué restringe". It is a semantic question
+# (a system can answer "nothing, it is impersonal") but the answer must exist.
+MINIMUM_SISTEMA_DEMAND_FIELDS = frozenset({
+    "exigencia", "exige", "costo", "coste", "requiere", "restringe",
+    "justificacion", "demanda",
+})
 # The locked System method rail: "el límite no se evade" (foundational §4.3).
 # It stays a semantic question in the method, but the envelope also requires a
 # persisted limit so an accepted system can never be written complete without
@@ -136,17 +148,32 @@ MINIMUM_SISTEMA_FIELDS = frozenset({
 MINIMUM_SISTEMA_LIMIT_FIELDS = frozenset({
     "limite", "limites", "limitacion", "limitaciones", "limit", "limits",
 })
-MINIMUM_CRONOLOGIA_FIELDS = frozenset({
-    "evento", "event", "fecha", "date", "era", "periodo",
+# Chronology rails are TWO groups: where it sits in time AND what changed.
+# Collapsing them into one OR group let a ficha with only a date (no change) or
+# only an event (no date) pass as complete.
+MINIMUM_CRONOLOGIA_TEMPORAL_FIELDS = frozenset({
+    "fecha", "date", "orden", "ubicacion_temporal", "temporal",
 })
+MINIMUM_CRONOLOGIA_CHANGE_FIELDS = frozenset({
+    "evento", "event", "cambio", "que_cambio", "what_changed",
+})
+# Backward-compatible union for legacy references; the shape maps below use the
+# two semantic rails separately.
+MINIMUM_CRONOLOGIA_FIELDS = (
+    MINIMUM_CRONOLOGIA_TEMPORAL_FIELDS | MINIMUM_CRONOLOGIA_CHANGE_FIELDS
+)
 MINIMUM_GROUPS_BY_SHAPE: dict[str, tuple[frozenset[str], ...]] = {
     "entidad": (MINIMUM_IDENTITY_FIELDS,),
     "sistema": (
         MINIMUM_IDENTITY_FIELDS,
         MINIMUM_SISTEMA_FIELDS,
+        MINIMUM_SISTEMA_DEMAND_FIELDS,
         MINIMUM_SISTEMA_LIMIT_FIELDS,
     ),
-    "cronologia": (MINIMUM_CRONOLOGIA_FIELDS,),
+    "cronologia": (
+        MINIMUM_CRONOLOGIA_TEMPORAL_FIELDS,
+        MINIMUM_CRONOLOGIA_CHANGE_FIELDS,
+    ),
 }
 
 
@@ -188,9 +215,14 @@ PROMPT_MINIMUM_GROUPS_BY_SHAPE: dict[str, tuple[frozenset[str], ...]] = {
     "sistema": (
         MINIMUM_NAME_FIELDS,
         MINIMUM_SISTEMA_FIELDS,
+        MINIMUM_SISTEMA_DEMAND_FIELDS,
         MINIMUM_SISTEMA_LIMIT_FIELDS,
     ),
-    "cronologia": (MINIMUM_NAME_FIELDS, MINIMUM_CRONOLOGIA_FIELDS),
+    "cronologia": (
+        MINIMUM_NAME_FIELDS,
+        MINIMUM_CRONOLOGIA_TEMPORAL_FIELDS,
+        MINIMUM_CRONOLOGIA_CHANGE_FIELDS,
+    ),
 }
 
 

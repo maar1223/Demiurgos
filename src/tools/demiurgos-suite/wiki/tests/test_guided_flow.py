@@ -104,9 +104,10 @@ class TestProfileResolution:
         assert profile.type_label == "Sistema"
         assert profile.ui_copy_key == "system"
         assert profile.structure == "conversational"
-        assert profile.question_keys == ("identity", "origin", "limit")
+        assert profile.question_keys == ("identity", "origin", "demand", "limit")
         fields = [group for group in profile.minimum_groups]
         assert any("origen" in group for group in fields)
+        assert any("exigencia" in group for group in fields)
         assert any("limite" in group for group in fields)
         assert not profile.builtin
 
@@ -127,9 +128,10 @@ class TestProfileResolution:
         assert profile.type_label == "Cronologia"
         assert profile.ui_copy_key == "chronology"
         assert profile.structure == "conversational"
-        assert profile.question_keys == ("identity", "event")
-        assert profile.frontmatter_fields == ("evento",)
+        assert profile.question_keys == ("identity", "temporal", "change")
+        assert profile.frontmatter_fields == ("evento", "fecha")
         assert any("evento" in group for group in profile.minimum_groups)
+        assert any("fecha" in group for group in profile.minimum_groups)
         assert not profile.builtin
 
     def test_entity_profile_uses_the_kernel_section_and_minimums(self) -> None:
@@ -149,14 +151,14 @@ class TestProfileResolution:
         assert profile.type_label == "Entidad"
         assert profile.ui_copy_key == "entity"
         assert profile.structure == "conversational"
-        assert profile.question_keys == ("identity", "entity_class")
-        assert profile.frontmatter_fields == ("clase",)
+        assert profile.question_keys == ("identity", "entity_class", "entity_trait")
+        assert profile.frontmatter_fields == ("clase", "rasgo")
         assert profile.provenance_default == "guided-entidad-v1"
         class_groups = [
             group for group in profile.minimum_groups if "clase" in group
         ]
         assert class_groups, "the entity class is a kernel-owned minimum"
-        assert len(profile.minimum_groups) == len(profile.question_keys) == 2
+        assert len(profile.minimum_groups) == len(profile.question_keys) == 3
         assert not profile.builtin
 
     def test_character_builtin_profile_is_server_owned(self) -> None:
