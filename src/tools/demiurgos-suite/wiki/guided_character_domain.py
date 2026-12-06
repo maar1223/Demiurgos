@@ -225,6 +225,61 @@ def _carries_answer(value: Any) -> bool:
     return not text_is_non_answer(text)
 
 
+# The author's stop is a short, self-contained utterance ("para", "basta",
+# "dejemos asi"). Exact-match only: a long sentence that merely contains one of
+# these words is not a stop request. Accents are preserved so a bare "para"
+# (imperative "pará" in Rioplatense) can be told apart from content words, and
+# an apostrophe-free variant is listed too.
+_STOP_UTTERANCES = frozenset({
+    "para", "pará", "pare", "paren", "parad", "pausa", "pausar",
+    "basta", "detente", "detenete", "alto", "suficiente",
+    "suficiente por ahora", "ya esta", "ya está", "listo", "listo por ahora",
+    "dejemos", "dejemoslo", "dejémoslo", "dejemos esto",
+    "dejemoslo asi", "dejemoslo así", "dejemos asi", "dejemos así",
+    "lo dejamos", "lo dejamos aca", "lo dejamos acá",
+    "dejamos aca", "dejamos acá", "dejamos asi", "dejamos así",
+    "cerremos", "cerramos", "cerrar", "cerra", "cerrá",
+    "cerremos aca", "cerremos acá", "cerrar aca", "cerrar acá",
+    "cerra y guarda", "cerrá y guardá", "cerrar y guardar",
+    "hasta aca", "hasta acá", "hasta aqui", "hasta aquí",
+    "terminemos", "terminemos aca", "terminemos acá", "terminar",
+    "cortemos", "cortemos aca", "cortemos acá", "corte",
+    "guardar", "guarda", "guardá", "guardalo", "guardalo",
+    "guardar lo que hay", "guarda lo que hay", "guardá lo que hay",
+    "guardar lo que tengas", "guarda lo que tengas", "guardá lo que tengas",
+    # English
+    "stop", "stop here", "stop now", "stop for now", "pause", "halt",
+    "enough", "enough for now", "that's enough", "thats enough",
+    "that is enough", "lets stop", "let's stop", "lets stop here",
+    "let's stop here", "lets pause", "let's pause", "we can stop",
+    "wrap up", "wrap it up", "close it", "let's close", "lets close",
+    "finish here", "we are done", "we're done",
+    "save what we have", "save what we've got", "save and close",
+    "i want to stop", "i want to close",
+})
+_STOP_MAX_CHARS = 48
+
+
+def _fold_stop_utterance(text: str) -> str:
+    """Casefold and strip wrapping punctuation, keeping accents and inner words."""
+    return text.strip().strip(" \t\n.,;:!?¡¿«»\"'`()[]{}—–-").casefold()
+
+
+def is_stop_request(author_input: str) -> bool:
+    """True when the author asks to stop the guided conversation.
+
+    Conservative by design: only a short, whole-utterance stop counts. The turn
+    is served by the server (the provider is not called), so a false positive
+    would silently end the questioning; a long answer never matches.
+    """
+    if not isinstance(author_input, str):
+        return False
+    folded = _fold_stop_utterance(author_input)
+    if not folded or len(folded) > _STOP_MAX_CHARS:
+        return False
+    return folded in _STOP_UTTERANCES
+
+
 def plan_scoped_observations(
     observations: Mapping[str, Any],
     *,
@@ -422,6 +477,52 @@ def next_required_question(
     # All groups satisfied: repeat the last focused prompt rather than inventing
     # a new question shape.
     return _question_for(keys[-1] if keys else "identity", lang, ui_copy_key)
+
+
+# Human labels for the rails still missing from a partial draft. The public
+# partial save names them so the author knows what is pending, instead of
+# persisting a ficha that silently lacks its method rails (S2).
+_RAIL_LABELS: dict[str, tuple[str, str]] = {
+    "identity": ("nombre", "name"),
+    "desire": ("deseo", "desire"),
+    "origin": ("origen", "origin"),
+    "demand": ("exigencia", "demand"),
+    "limit": ("límite", "limit"),
+    "temporal": ("ubicación temporal", "temporal location"),
+    "change": ("qué cambió", "what changed"),
+    "entity_class": ("clase", "class"),
+    "entity_trait": ("rasgo definitorio", "defining trait"),
+}
+
+
+def missing_required_labels(
+    candidate: CandidateState, *,
+    groups: tuple[frozenset[str], ...] | None,
+    question_keys: tuple[str, ...] | None = None,
+    language: str | None = None,
+) -> tuple[str, ...]:
+    """Human labels of the rails still unsatisfied by the candidate (S2/S6).
+
+    Deliberation ``notes`` are intentionally NOT read: they never satisfy a rail.
+    """
+    if not groups:
+        return ()
+    lang = normalize_language(language or resolve_domain_language("conversation"))
+    index = 1 if lang == "en" else 0
+    known = _candidate_known_fields(candidate)
+    labels: list[str] = []
+    for position, group in enumerate(groups):
+        if any(key in known for key in group):
+            continue
+        key = (
+            question_keys[position]
+            if question_keys is not None and position < len(question_keys)
+            else "identity"
+        )
+        pair = _RAIL_LABELS.get(key, (key, key))
+        labels.append(pair[index])
+    return tuple(labels)
+
 
 
 def _default_question(language: str, short: bool) -> tuple[str, str]:
@@ -781,6 +882,8 @@ def serialize_entity(
     provenance_default: str = "guided-character-v1",
     frontmatter_fields: tuple[str, ...] = (),
     existing_targets: set[str] | None = None,
+    partial: bool = False,
+    pending: tuple[str, ...] = (),
 ) -> FichaProposal:
     """Serialize an additive OKF v1 entity and validate its authorized target.
 
@@ -789,6 +892,11 @@ def serialize_entity(
     flow renders its body from the pinned narrative-level specimen instead
     (structure and labels only, accents intact, no duplicated Identity/Canon
     Anchors sections).
+
+    ``partial`` writes ``status: draft`` and appends a "Notas y pendientes"
+    section (the unanswered rails in ``pending`` plus the deliberation notes),
+    so the author can always save what exists before the method rails are met
+    (S2).
     """
     if not world.strip() or not _SLUG.fullmatch(slug):
         raise FichaValidationError("invalid entity slug")
@@ -801,7 +909,8 @@ def serialize_entity(
     provenance = candidate.provenance or [provenance_default]
     frontmatter_values = {
         "type": type_label, "schema_version": 1, "id": slug,
-        "title": title, "status": "proposed", "provenance": list(provenance),
+        "title": title, "status": "draft" if partial else "proposed",
+        "provenance": list(provenance),
     }
     # Flow-declared envelope fields. Accepted canon wins; the Author is
     # reviewing a still-proposed entity (``status: proposed``), so an answered
@@ -834,7 +943,36 @@ def serialize_entity(
             section("Relationships", candidate.conflicts) +
             section("Unresolved References", candidate.unresolved_references)
         )
+    notes_section = _partial_notes_section(candidate, pending if partial else ())
+    if notes_section:
+        body = f"{body}{notes_section}"
     return FichaProposal(target, frontmatter + body, "\n".join((target, title, repr(candidate.accepted_canon), repr(candidate.provenance))))
+
+
+def _partial_notes_section(candidate: CandidateState, pending: tuple[str, ...]) -> str:
+    """The "Notas y pendientes" block for a partial draft (S2).
+
+    Emitted only when there is something to say: unanswered rails or internal
+    deliberation notes. An ordinary serialization (no notes, no pending) keeps
+    the exact previous bytes.
+    """
+    notes = getattr(candidate, "notes", None)
+    note_lines: list[str] = []
+    if isinstance(notes, Mapping):
+        for key, value in notes.items():
+            raw = value.get("value", value) if isinstance(value, Mapping) else value
+            text = str(raw).strip()
+            if text:
+                note_lines.append(f"- {key}: {text[:300]}")
+    if not pending and not note_lines:
+        return ""
+    lines = ["## Notas y pendientes", ""]
+    if pending:
+        lines.append("- Pendiente: " + ", ".join(pending))
+    if note_lines:
+        lines.append("- Notas:")
+        lines.extend(f"  {line}" for line in note_lines)
+    return "\n".join(lines) + "\n\n"
 
 
 def serialize_ficha(candidate: CandidateState, *, world: str, slug: str, title: str,

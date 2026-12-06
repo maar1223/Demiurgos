@@ -27,9 +27,13 @@ DEFAULT_DEADLINE_MS = 90_000
 MAX_DEADLINE_MS = 90_000
 
 #: Provider-declared turn intents (S5). ``answer`` is the implicit default;
-#: ``explore`` marks a world-exploration turn, which commits nothing.
+#: ``explore`` marks a world-exploration turn, which commits nothing;
+#: ``deliberate`` marks a brainstorming turn: its observations become internal
+#: notes that never satisfy the completeness gate (S3).
 EXPLORE_INTENTS = frozenset({"answer", "explore"})
 EXPLORE_INTENT = "explore"
+DELIBERATE_INTENT = "deliberate"
+GUIDED_INTENTS = EXPLORE_INTENTS | {DELIBERATE_INTENT}
 
 
 class ErrorCode(StrEnum):
@@ -263,7 +267,7 @@ class GuidedResponse:
             else:
                 answer = _bounded_text(answer, cls.ANSWER_MAX_CHARS) or None
         intent = value.get("intent")
-        if intent not in EXPLORE_INTENTS:
+        if intent not in GUIDED_INTENTS:
             intent = None
         echoed_field = value.get("field_key")
         if not isinstance(echoed_field, str):
@@ -342,6 +346,10 @@ class CandidateState:
     # the "known so far" prompt but are NOT user-facing proposals: the Author
     # never accepts/rejects them (S1).
     observations: dict[str, Any] = field(default_factory=dict)
+    # Deliberation notes (S3): brainstorming the author has not settled into a
+    # field. They feed the prompt and the partial draft, but the completeness
+    # gate ignores them, so an idea never covers a rail.
+    notes: dict[str, Any] = field(default_factory=dict)
     unknowns: list[Any] = field(default_factory=list)
     rumors: list[Any] = field(default_factory=list)
     conflicts: list[Any] = field(default_factory=list)
@@ -373,7 +381,7 @@ class TurnDecision:
 
     #: Kinds that carry a questionnaire cursor.
     FIELD_KINDS = frozenset({"field", "complete"})
-    KINDS = frozenset({"path", "level", "field", "complete", "free"})
+    KINDS = frozenset({"path", "level", "field", "complete", "free", "stop"})
 
     def as_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -745,8 +753,12 @@ class GuidedSessionStore:
             next_state.turn_decision = decision
         if response.observations:
             # Internal notes: never a public proposal, always available to the
-            # gate and to the next provider run.
-            next_state.candidate.observations.update(dict(response.observations))
+            # gate and to the next provider run. A deliberate turn's facts are
+            # brainstorming, so they land in ``notes`` and never satisfy a rail.
+            if response.intent == DELIBERATE_INTENT:
+                next_state.candidate.notes.update(dict(response.observations))
+            else:
+                next_state.candidate.observations.update(dict(response.observations))
         if response.outcome is Outcome.DELTA and response.delta:
             # Keep provider deltas outside canon and attach their provenance.
             from guided_character_domain import apply_delta

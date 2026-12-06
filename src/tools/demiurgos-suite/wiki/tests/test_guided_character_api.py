@@ -131,6 +131,7 @@ def test_public_state_envelope_excludes_backend_provenance() -> None:
         "protocol_version", "session_id", "world", "phase", "revision",
         "pending_question", "pending_kind", "level", "messages", "candidate",
         "proposal", "reference", "mode", "depth", "methodology",
+        "can_save_partial",
     }
     assert payload["pending_kind"] == ""
     assert payload["level"] == ""
@@ -891,7 +892,7 @@ def test_all_frontend_calls_preserve_public_state_and_do_not_write_files(tmp_pat
     started = client.post("/api/vibrantes/guided-character/session", json={"level": "1º", "author_input": "Create a character"})
     assert started.status_code == 200
     session = started.json()
-    assert set(session) == {"protocol_version", "session_id", "world", "phase", "revision", "pending_question", "pending_kind", "level", "messages", "candidate", "proposal", "reference", "mode", "depth", "methodology", "flow", "detail_progress", "target_preview", "target_level", "path"}
+    assert set(session) == {"protocol_version", "session_id", "world", "phase", "revision", "pending_question", "pending_kind", "level", "messages", "candidate", "proposal", "reference", "mode", "depth", "methodology", "flow", "detail_progress", "target_preview", "target_level", "path", "can_save_partial"}
     assert session["flow"] == {
         "flow_id": "guided-character",
         "entity_type": "personaje",
@@ -2613,3 +2614,75 @@ def test_target_question_response_is_a_clarification() -> None:
     assert payload["action"] == "ask_question"
     assert payload["response"] == api_server._target_question_copy()
     assert payload["guided"] is False
+
+
+# --- Slice 3: non-coercive stop + partial save (S1-S2, S6) ---
+
+
+def test_author_stop_clears_the_question_without_calling_the_provider(tmp_path, monkeypatch) -> None:
+    from guided_session_store import GuidedSessionStore as DurableStore
+
+    store = DurableStore(tmp_path / "sessions.sqlite3")
+    store.create("s-stop", "nec", "author-1")
+    seeded = GuidedRequest(PROTOCOL_VERSION, "r", "s-stop", "nec", 0, "author-1", "Aria")
+    store.commit(
+        seeded,
+        GuidedResponse(
+            PROTOCOL_VERSION, "r", "s-stop", 0, Outcome.QUESTION,
+            question="¿Cuál es el deseo?", observations={"name": "Aria"},
+        ),
+    )
+    monkeypatch.setattr(api_server, "_GUIDED_SESSIONS", store)
+
+    class _BoomProvider:
+        async def probe(self):
+            raise AssertionError("provider must not be called on a stop")
+
+        async def invoke(self, *args, **kwargs):
+            raise AssertionError("provider must not be called on a stop")
+
+    monkeypatch.setattr(api_server, "_GUIDED_PROVIDER", _BoomProvider())
+    state = store.recover("s-stop", "author-1")
+    assert state is not None
+    result = asyncio.run(api_server._guided_continue(
+        "nec", "s-stop", state.revision, "basta",
+        api_server.EditPrincipal("author-1"),
+    ))
+    assert result["pending_question"] is None
+    assert result.get("stopped") is True
+    assert result.get("can_save_partial") is True
+    assert result["messages"][-1]["role"] == "assistant"
+
+
+def test_partial_serialize_returns_a_draft(tmp_path, monkeypatch) -> None:
+    from guided_session_store import GuidedSessionStore as DurableStore
+
+    store = DurableStore(tmp_path / "sessions.sqlite3")
+    store.create("s-partial", "nec", "author-1")
+    seeded = GuidedRequest(PROTOCOL_VERSION, "r", "s-partial", "nec", 0, "author-1", "Aria")
+    store.commit(
+        seeded,
+        GuidedResponse(
+            PROTOCOL_VERSION, "r", "s-partial", 0, Outcome.QUESTION,
+            question="¿Cuál es el deseo?", observations={"name": "Aria"},
+        ),
+    )
+    monkeypatch.setattr(api_server, "_GUIDED_SESSIONS", store)
+    monkeypatch.setattr(
+        api_server, "_resolve_principal",
+        lambda _request: api_server.EditPrincipal("author-1"),
+    )
+    state = store.recover("s-partial", "author-1")
+    assert state is not None
+    response = client.post("/api/nec/guided-character/proposal/serialize", json={
+        "session_id": "s-partial",
+        "base_revision": state.revision,
+        "partial": True,
+    })
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["partial"] is True
+    assert payload["status"] == "draft"
+    assert "status: draft" in payload["proposed_content"]
+    assert "## Notas y pendientes" in payload["proposed_content"]
+    assert "- Pendiente: deseo" in payload["proposed_content"]

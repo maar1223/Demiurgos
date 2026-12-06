@@ -884,3 +884,31 @@ def test_legacy_rows_read_as_fork_root_zero(tmp_path: Path) -> None:
         assert recovered.fork_number == 0
     finally:
         store.close()
+
+
+def test_deliberate_turn_stores_notes_not_gate_facts(tmp_path: Path) -> None:
+    """A brainstorming turn keeps its ideas as notes the gate ignores (S3)."""
+    from guided_character_domain import candidate_minimum_complete
+
+    db = tmp_path / "sessions.sqlite3"
+    store = GuidedSessionStore(db)
+    store.create("s-1", "nec", "author-1")
+    request = _request("s-1", "author-1", 0)
+    response = GuidedResponse(
+        PROTOCOL_VERSION, request.request_id, request.session_id, request.base_revision,
+        Outcome.QUESTION, question="¿Seguimos?",
+        observations={"idea": "una guerrera"},
+        intent="deliberate",
+    )
+    committed = store.commit(request, response)
+    assert committed is not None
+    assert committed.candidate.notes == {"idea": "una guerrera"}
+    assert committed.candidate.observations == {}
+    assert candidate_minimum_complete(committed.candidate) is False
+    store.close()
+
+    restarted = GuidedSessionStore(db)
+    recovered = restarted.recover("s-1", "author-1")
+    assert recovered is not None
+    assert recovered.candidate.notes == {"idea": "una guerrera"}
+    assert recovered.candidate.observations == {}

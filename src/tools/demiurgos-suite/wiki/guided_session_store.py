@@ -40,6 +40,7 @@ from guided_character_domain import (
 )
 from guided_character_protocol import (
     CandidateState,
+    DELIBERATE_INTENT,
     GuidedRequest,
     GuidedResponse,
     MessageType,
@@ -449,8 +450,13 @@ class GuidedSessionStore:
                 # S2: the decision the turn made, recorded with the turn itself.
                 next_state.turn_decision = decision
             if response.observations:
-                # Internal notes, never user-facing proposals.
-                next_state.candidate.observations.update(dict(response.observations))
+                # Internal notes, never user-facing proposals. A deliberate
+                # turn's facts are brainstorming: they land in notes and never
+                # satisfy the completeness gate (S3).
+                if response.intent == DELIBERATE_INTENT:
+                    next_state.candidate.notes.update(dict(response.observations))
+                else:
+                    next_state.candidate.observations.update(dict(response.observations))
             if response.outcome is Outcome.DELTA and response.delta:
                 apply_delta(next_state.candidate, response.delta, response.provenance)
             elif response.provenance:
@@ -551,6 +557,7 @@ class GuidedSessionStore:
             "accepted_canon": state.candidate.accepted_canon,
             "proposals": state.candidate.proposals,
             "observations": state.candidate.observations,
+            "notes": state.candidate.notes,
             "unknowns": state.candidate.unknowns,
             "rumors": state.candidate.rumors,
             "conflicts": state.candidate.conflicts,
@@ -779,6 +786,7 @@ class GuidedSessionStore:
             accepted_canon=candidate.get("accepted_canon", {}),
             proposals=candidate.get("proposals", {}),
             observations=candidate.get("observations", {}),
+            notes=candidate.get("notes", {}),
             unknowns=candidate.get("unknowns", []),
             rumors=candidate.get("rumors", []),
             conflicts=candidate.get("conflicts", []),

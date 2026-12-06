@@ -2831,6 +2831,9 @@ class GuidedSerializeRequest(BaseModel):
     base_revision: int
     slug: str | None = None
     title: str | None = None
+    # S2: persist what exists as a draft (status "draft" + pending/notes)
+    # instead of a proposal that claims the method rails are met.
+    partial: bool = False
 
 
 class GuidedConsentRequest(BaseModel):
@@ -3666,6 +3669,12 @@ def _guided_public_state(state: SessionState) -> dict:
         payload["target_preview"] = target_preview
     if level_is_flow_owned:
         payload["target_level"] = target_level
+    # S1/S2: additive signals for the non-coercive stop and partial save. Only
+    # present when meaningful, so an ordinary session keeps the legacy envelope.
+    if state.turn_decision is not None and state.turn_decision.kind == "stop":
+        payload["stopped"] = True
+    if _guided_has_material(state.candidate):
+        payload["can_save_partial"] = True
     return payload
 
 
@@ -3679,7 +3688,7 @@ def _check_turn_decision(state: SessionState, payload: Mapping[str, Any]) -> Non
     decision = state.turn_decision
     if decision is None:
         return
-    if payload.get("pending_question") != decision.question:
+    if decision.kind != "stop" and payload.get("pending_question") != decision.question:
         logger.warning(
             "guided_turn_directive_mismatch pending_question kind=%s revision=%s",
             decision.kind, decision.revision,
@@ -4064,6 +4073,13 @@ async def _guided_continue(
         methodology_block = _guided_methodology_block(state)
         if methodology_block is not None:
             return methodology_block
+    # S1/S6: the author's stop always wins and is served by the server in this
+    # same turn (no provider call). It clears the pending question so the flow
+    # stops asking; the draft save is always available on the surface.
+    if state is not None:
+        from guided_character_domain import is_stop_request
+        if is_stop_request(author_input):
+            return _guided_stop_turn(mundo, session_id, state, principal, author_input)
     if state is not None and state.world == mundo and state.reference_context:
         reference_context = state.reference_context
         reference_name = state.reference_name
@@ -4317,6 +4333,66 @@ async def _guided_continue(
                 )
             _capture_guided_observations(mundo, session_id, response)
     return _guided_result(response, state)
+
+
+_GUIDED_STOP_COPY = {
+    "es": (
+        "Perfecto, lo dejamos acá. Podés guardar lo que tengas hasta ahora como "
+        "borrador y retomarlo cuando quieras."
+    ),
+    "en": (
+        "Okay, let's stop here. You can save what you have so far as a draft and "
+        "pick it up again whenever you want."
+    ),
+}
+
+
+def _guided_stop_turn(mundo: str, session_id: str, state: SessionState, principal, author_input: str):
+    """Commit a server-owned stop turn (S1/S6): no provider call, no question.
+
+    The author's stop always wins. The turn clears the pending question and
+    leaves the material intact so the always-available draft save can persist it.
+    """
+    from demiurgos_language import resolve_domain_language
+
+    language = resolve_domain_language("conversation")
+    copy = _GUIDED_STOP_COPY.get(language, _GUIDED_STOP_COPY["en"])
+    profile = session_flow_profile(state)
+    request = _compose_guided_request(
+        request_id=f"guided-{uuid.uuid4().hex}",
+        session_id=session_id,
+        mundo=mundo,
+        revision=state.revision,
+        principal_id=principal.id,
+        author_input=author_input,
+        reference_context=state.reference_context or "",
+        reference_name=state.reference_name,
+        relation_goal=state.relation_goal,
+        guided_mode=state.mode,
+        question_depth=state.depth,
+        flow_entity_type=profile.entity_type if profile is not None else "",
+    )
+    response = GuidedResponse(
+        PROTOCOL_VERSION, request.request_id, session_id, state.revision,
+        Outcome.QUESTION, provenance=("guided:stop",), synthesis=copy,
+    )
+    next_state = _GUIDED_SESSIONS.commit(
+        request, response,
+        TurnDecision(kind="stop", question="", revision=state.revision + 1),
+    )
+    if next_state is None:
+        return _guided_error_response(StructuredError(
+            ErrorCode.REVISION_CONFLICT, "The session revision is stale.", True,
+        ))
+    return _guided_result(response, next_state)
+
+
+def _guided_has_material(candidate) -> bool:
+    """True when the session holds anything worth saving (S2)."""
+    for name in ("accepted_canon", "proposals", "observations", "notes"):
+        if getattr(candidate, name, None):
+            return True
+    return False
 
 
 async def _probe_guided_capabilities() -> Capabilities | None:
@@ -4755,6 +4831,17 @@ def serialize_guided_proposal(mundo: str, body: GuidedSerializeRequest, request:
     )
     title = body.title or _guided_entity_title(state) or profile.default_title
     existing_targets = _existing_targets(_resolve_mundo_dir(mundo), profile.target_section)
+    pending: tuple[str, ...] = ()
+    if body.partial:
+        from guided_character_domain import missing_required_labels
+        from demiurgos_language import resolve_domain_language
+
+        pending = missing_required_labels(
+            state.candidate,
+            groups=profile.minimum_groups,
+            question_keys=profile.question_keys,
+            language=resolve_domain_language("conversation"),
+        )
     try:
         proposal = serialize_entity(
             state.candidate, world=mundo, slug=slug, title=title,
@@ -4764,6 +4851,8 @@ def serialize_guided_proposal(mundo: str, body: GuidedSerializeRequest, request:
             provenance_default=profile.provenance_default,
             frontmatter_fields=profile.frontmatter_fields,
             existing_targets=existing_targets,
+            partial=body.partial,
+            pending=pending,
         )
     except FichaValidationError as exc:
         return _guided_error_response(StructuredError(ErrorCode.INVALID_INPUT, str(exc), False))
@@ -4774,13 +4863,18 @@ def serialize_guided_proposal(mundo: str, body: GuidedSerializeRequest, request:
         "guided_revision": state.revision, "target": proposal.target,
         "content": proposal.content, "digest": digest,
     }
-    return {
+    payload = {
         "proposal_id": edit_id, "target": proposal.target, "base_revision": "",
         "proposed_content": proposal.content, "proposed_digest": digest,
         "rationale": "Review the guided proposal before creating the file.",
         "is_new_file": True, "guided_session_id": state.session_id,
         "guided_revision": state.revision,
     }
+    # Additive: only a partial save advertises its draft status (S2).
+    if body.partial:
+        payload["partial"] = True
+        payload["status"] = "draft"
+    return payload
 
 
 @app.post("/api/{mundo}/guided/index/retry")
@@ -11670,6 +11764,13 @@ def _guided_known_state(candidate: Any, budget: int = 4_000) -> str:
             text = str(raw).strip()
             if text:
                 lines.append(f"- [observed] {key}: {text[:300]}")
+    notes = getattr(candidate, "notes", {})
+    if isinstance(notes, Mapping):
+        for key, value in notes.items():
+            raw = value.get("value", value) if isinstance(value, Mapping) else value
+            text = str(raw).strip()
+            if text:
+                lines.append(f"- [note] {key}: {text[:300]}")
     unknowns = getattr(candidate, "unknowns", ())
     for item in unknowns[:10] if isinstance(unknowns, (list, tuple)) else ():
         raw = item.get("value", item) if isinstance(item, Mapping) else item

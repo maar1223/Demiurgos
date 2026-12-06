@@ -815,3 +815,80 @@ def test_character_profile_keeps_name_then_desire_question_order() -> None:
     )
     assert first == "¿Cómo se llama este personaje?"
     assert second == "¿Cuál es el deseo que define a este personaje?"
+
+
+# --- Slice 3: non-coercive stop + partial save (S1-S3, S6) ---
+
+
+def test_is_stop_request_accepts_short_whole_utterances_only() -> None:
+    from guided_character_domain import is_stop_request
+
+    for text in (
+        "para", "Pará", "basta", "dejemos así", "cerremos", "hasta aquí",
+        "guardar lo que hay", "stop", "that's enough", "let's stop here",
+    ):
+        assert is_stop_request(text) is True, text
+    for text in (
+        "no para nada",
+        "quiero un personaje que para la guerra",
+        "para el norte",
+        "sigo pensando en cómo sería",
+        "stop the war in my world somehow",
+        "",
+    ):
+        assert is_stop_request(text) is False, text
+
+
+def test_notes_never_satisfy_the_minimum_gate() -> None:
+    candidate = CandidateState(
+        notes={"idea": "podría ser una guerrera"},
+    )
+    assert candidate_minimum_complete(candidate) is False
+
+
+def test_missing_required_labels_names_the_unanswered_rails() -> None:
+    from guided_character_domain import missing_required_labels
+    from guided_flow import builtin_profile
+
+    profile = builtin_profile("guided-character")
+    candidate = CandidateState(accepted_canon={"name": {"value": "Aria"}})
+    labels = missing_required_labels(
+        candidate,
+        groups=profile.minimum_groups,
+        question_keys=profile.question_keys,
+        language="es",
+    )
+    assert labels == ("deseo",)
+
+
+def test_partial_serialization_writes_a_draft_with_pending_and_notes() -> None:
+    from guided_character_domain import serialize_entity
+
+    candidate = CandidateState(
+        accepted_canon={"name": {"value": "Aria"}},
+        notes={"idea": "podría ser una guerrera"},
+        provenance=["guided:test"],
+    )
+    proposal = serialize_entity(
+        candidate, world="vibrantes", slug="aria", title="Aria",
+        entity_type="personaje", target_section="personajes", type_label="Personaje",
+        partial=True, pending=("deseo",),
+    )
+    frontmatter = proposal.content.split("---\n", 2)[1]
+    assert yaml.safe_load(frontmatter)["status"] == "draft"
+    assert "## Notas y pendientes" in proposal.content
+    assert "- Pendiente: deseo" in proposal.content
+    assert "idea: podría ser una guerrera" in proposal.content
+
+
+def test_ordinary_serialization_stays_proposed_without_pending_section() -> None:
+    candidate = CandidateState(
+        accepted_canon={
+            "name": {"value": "Aria"},
+            "desire": {"value": "libertad"},
+        },
+    )
+    proposal = serialize_ficha(candidate, world="vibrantes", slug="aria", title="Aria")
+    frontmatter = proposal.content.split("---\n", 2)[1]
+    assert yaml.safe_load(frontmatter)["status"] == "proposed"
+    assert "## Notas y pendientes" not in proposal.content
