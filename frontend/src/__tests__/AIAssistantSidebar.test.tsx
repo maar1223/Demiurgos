@@ -153,6 +153,14 @@ describe("AIAssistantSidebar edit action", () => {
     expect(composer).toHaveFocus();
   });
 
+  it("hides the paused voice-input button from the composer", () => {
+    render(<AIAssistantSidebar mundo="Vibrantes" />);
+
+    expect(
+      screen.queryByRole("button", { name: tEs("assistant.mic.record") }),
+    ).not.toBeInTheDocument();
+  });
+
   it("does not steal focus from another input", async () => {
     const user = userEvent.setup();
     const outside = document.createElement("input");

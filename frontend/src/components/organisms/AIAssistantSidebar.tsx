@@ -75,6 +75,11 @@ const SAFE_ACTIVITY_WARNINGS = new Set([
 // information lives in the collapsed block under that answer.
 const ACTIVITY_EVIDENCE_UI_ENABLED = true;
 
+// Voice input is paused until a transcription backend exists: the microphone
+// button is hidden, while the recorder hook and its copy stay in place so it
+// can be enabled again by flipping this flag.
+const VOICE_INPUT_UI_ENABLED = false;
+
 // The launcher restarts the Hermes gateway in the background, so a gateway
 // reported down can come back while this panel stays open. Re-check on a slow
 // interval (and when the window regains focus) so the "not running" banner
@@ -1518,35 +1523,37 @@ function ChatScreen({
             >
               <Icon name="upload" size={16} />
             </button>
-            <button
-              type="button"
-              onClick={handleMicClick}
-              disabled={confirmationPending || whisperIsTranscribing}
-              className={cn(
-                "flex h-9 w-9 items-center justify-center rounded-lg transition-colors shrink-0",
-                whisperStatus === "recording"
-                  ? "bg-status-error text-primary animate-pulse"
-                  : whisperStatus === "transcribing"
-                    ? "text-action"
-                    : "text-muted hover:text-primary hover:bg-surface-hover",
-              )}
-              aria-label={
-                whisperIsRecording
-                  ? t("assistant.mic.stop")
-                  : whisperIsTranscribing
-                    ? t("assistant.mic.transcribing")
-                    : t("assistant.mic.record")
-              }
-            >
-              {whisperIsTranscribing ? (
-                <Icon name="spinner" size={16} className="animate-spin" />
-              ) : (
-                <Icon
-                  name={whisperIsRecording ? "stop" : "mic"}
-                  size={16}
-                />
-              )}
-            </button>
+            {VOICE_INPUT_UI_ENABLED && (
+              <button
+                type="button"
+                onClick={handleMicClick}
+                disabled={confirmationPending || whisperIsTranscribing}
+                className={cn(
+                  "flex h-9 w-9 items-center justify-center rounded-lg transition-colors shrink-0",
+                  whisperStatus === "recording"
+                    ? "bg-status-error text-primary animate-pulse"
+                    : whisperStatus === "transcribing"
+                      ? "text-action"
+                      : "text-muted hover:text-primary hover:bg-surface-hover",
+                )}
+                aria-label={
+                  whisperIsRecording
+                    ? t("assistant.mic.stop")
+                    : whisperIsTranscribing
+                      ? t("assistant.mic.transcribing")
+                      : t("assistant.mic.record")
+                }
+              >
+                {whisperIsTranscribing ? (
+                  <Icon name="spinner" size={16} className="animate-spin" />
+                ) : (
+                  <Icon
+                    name={whisperIsRecording ? "stop" : "mic"}
+                    size={16}
+                  />
+                )}
+              </button>
+            )}
 
             <button
               type="button"
