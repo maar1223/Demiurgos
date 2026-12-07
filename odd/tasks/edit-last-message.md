@@ -22,14 +22,14 @@ Test runners: `pytest src/tools/demiurgos-suite/wiki/tests/` (backend), `cd fron
 
 | ID | Spec | Route | Status | Commit |
 |----|------|-------|--------|--------|
-| T1 | S9 | inline | done | backend unit |
-| T2 | S7, S10 | inline | done | backend unit |
-| T3 | S8, S9 | inline | done | backend unit |
-| T4 | S8, S10 | inline | done | backend unit |
-| T5 | S1–S6 | inline | done | frontend unit |
-| T6 | S2–S5 | inline | done | frontend unit |
-| T7 | S12 | inline | done | backend unit |
-| T8 | S12 | inline | done | frontend unit |
+| T1 | S9 | inline | done | 426af10 |
+| T2 | S7, S10 | inline | done | 426af10 |
+| T3 | S8, S9 | inline | done | 426af10 |
+| T4 | S8, S10 | inline | done | 426af10 |
+| T5 | S1–S6 | inline | done | 816dc21 |
+| T6 | S2–S5 | inline | done | 816dc21 |
+| T7 | S12 | inline | done | 426af10 |
+| T8 | S12 | inline | done | 816dc21 |
 
 - T1 — `ConversationMemoryStore.delete_last_exchange` deletes the last user turn and everything after it (assistant reply), resets the distilled state, returns the removed count.
 - T2 — `GuidedSessionStore`: additive `undo_state_json` column; `commit` writes the pre-turn state atomically; `restore_last_turn(session_id, binding, base_revision)` restores it once and clears it. Non-commit mutations clear it.
