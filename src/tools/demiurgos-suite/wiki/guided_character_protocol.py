@@ -45,6 +45,9 @@ class ErrorCode(StrEnum):
     MALFORMED_OUTPUT = "malformed_output"
     UNAUTHORIZED = "unauthorized"
     REVISION_CONFLICT = "revision_conflict"
+    # The last turn cannot be replaced (no undo snapshot, e.g. a legacy
+    # session): a typed, non-retryable fail-closed result (S8/S10).
+    EDIT_UNAVAILABLE = "edit_unavailable"
     INTERNAL = "internal"
 
 
@@ -524,6 +527,8 @@ class GuidedSessionStore:
 
     def __init__(self) -> None:
         self._sessions: dict[str, SessionState] = {}
+        # One-step undo point per session (S7), mirroring the durable store.
+        self._undo: dict[str, SessionState] = {}
 
     def create(self, session_id: str, world: str, authorization_binding: str,
                reference_context: str = "", reference_name: str | None = None,
@@ -724,6 +729,7 @@ class GuidedSessionStore:
         decision: "TurnDecision | None" = None,
         settle: str | None = None,
         corrections: Mapping[str, Any] | None = None,
+        undo_state: "SessionState | None" = None,
     ) -> SessionState | None:
         state = self._sessions.get(request.session_id)
         if not state or state.authorization_binding != request.authorization_binding or state.revision != request.base_revision:
@@ -771,8 +777,37 @@ class GuidedSessionStore:
             # whole delta below/above, so both are never applied at once.
             from guided_character_domain import apply_delta
             apply_delta(next_state.candidate, corrections, ("guided:correction",))
+        self._undo[request.session_id] = deepcopy(
+            undo_state if undo_state is not None else state
+        )
         self._sessions[request.session_id] = next_state
         return deepcopy(next_state)
+
+    def restore_last_turn(
+        self, session_id: str, authorization_binding: str, base_revision: int,
+    ) -> SessionState | None:
+        """Undo the last committed turn once (S7/S8), mirroring the durable store."""
+        state = self._sessions.get(session_id)
+        if (
+            not state
+            or state.authorization_binding != authorization_binding
+            or state.revision != base_revision
+        ):
+            return None
+        snapshot = self._undo.pop(session_id, None)
+        if snapshot is None:
+            return None
+        if (
+            snapshot.session_id != session_id
+            or snapshot.authorization_binding != authorization_binding
+            or snapshot.revision + 1 != base_revision
+        ):
+            return None
+        restored = deepcopy(snapshot)
+        restored.phase = "conversation"
+        restored.confirmation_input = ""
+        self._sessions[session_id] = restored
+        return deepcopy(restored)
 
     def accept_proposal(self, session_id: str, authorization_binding: str,
                         base_revision: int, key: str) -> SessionState | None:
