@@ -12,7 +12,7 @@ import {
   forkGuidedCharacter,
   recoverGuidedCharacter,
 } from "@/api/guidedCharacter";
-import { askAssistant } from "@/api/wiki";
+import { askAssistant, rewindLastTurn } from "@/api/wiki";
 import { uploadChatAttachment } from "@/api/chatAttachments";
 import { CATALOGUE, translate } from "@/i18n/messages";
 import { ApiError } from "@/api/types";
@@ -41,7 +41,7 @@ vi.mock("@/api/assistantActivity", async (importOriginal) => {
 
 vi.mock("@/api/wiki", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/wiki")>();
-  return { ...actual, askAssistant: vi.fn() };
+  return { ...actual, askAssistant: vi.fn(), rewindLastTurn: vi.fn() };
 });
 
 vi.mock("@/api/guidedCharacter", async (importOriginal) => {
@@ -196,6 +196,153 @@ describe("useAIAssistantSessions empty-draft reuse", () => {
     expect(result.current.sessions).toHaveLength(2);
     expect(result.current.activeSessionId).toBe("empty");
     expect(result.current.sessions.map((s) => s.id).sort()).toEqual(["empty", "real"]);
+  });
+});
+
+describe("useAIAssistantSessions edit-last (S4/S8)", () => {
+  const streamMock = vi.mocked(streamAssistantActivity);
+  const askMock = vi.mocked(askAssistant);
+  const rewindMock = vi.mocked(rewindLastTurn);
+
+  const allowedDecision = {
+    accepted: true,
+    events: [],
+    answer: "Respuesta nueva",
+    terminalStatus: "succeeded" as const,
+    semanticDecision: {
+      kind: "semantic_decision" as const,
+      request_id: "r1",
+      state: "allow" as const,
+      action: "answer" as const,
+      unavailable: false,
+      continuation: null,
+    },
+  };
+
+  beforeEach(() => {
+    streamMock.mockReset();
+    askMock.mockReset();
+    rewindMock.mockReset();
+    window.localStorage.clear();
+  });
+
+  function seedConversation(): void {
+    seedSessions([
+      {
+        id: "s1",
+        title: "Sesión",
+        createdAt: 1,
+        messages: [
+          { role: "user", content: "primer mensaje" },
+          { role: "assistant", content: "primera respuesta" },
+          { role: "user", content: "mensaje a editar" },
+          { role: "assistant", content: "respuesta a reemplazar" },
+        ],
+      },
+    ]);
+  }
+
+  it("rewinds the last turn on the server and removes it locally", async () => {
+    seedConversation();
+    rewindMock.mockResolvedValue({ ok: true });
+
+    const { result } = renderHook(() => useAIAssistantSessions("vibrantes"));
+    act(() => result.current.switchSession("s1"));
+
+    await act(async () => {
+      await result.current.rewindLastTurn();
+    });
+
+    expect(rewindMock).toHaveBeenCalledWith(
+      "vibrantes",
+      expect.objectContaining({ session_id: "s1", prompt: "mensaje a editar" }),
+    );
+    expect(result.current.activeSession?.messages.map((m) => m.content)).toEqual([
+      "primer mensaje",
+      "primera respuesta",
+    ]);
+  });
+
+  it("resends the edited text through the restored guided revision", async () => {
+    seedSessions([
+      {
+        id: "s1",
+        title: "Sesión",
+        createdAt: 1,
+        guided: {
+          protocol_version: "1",
+          session_id: "guided-1",
+          world: "vibrantes",
+          phase: "conversation",
+          mode: "full",
+          depth: "standard",
+          revision: 2,
+          pending_question: "¿Y ahora?",
+          messages: [],
+          candidate: { accepted_canon: {}, proposals: {}, unresolved_references: [], conflicts: [] },
+          proposal: null,
+          path: "explore",
+          level: "",
+          pending_kind: "",
+          methodology: null,
+          flow: null,
+          target_preview: null,
+          target_level: null,
+          level_is_flow_owned: false,
+        } as GuidedCharacterSession,
+        messages: [
+          { role: "user", content: "primer mensaje" },
+          { role: "assistant", content: "primera respuesta" },
+          { role: "user", content: "mensaje a editar" },
+          { role: "assistant", content: "respuesta a reemplazar" },
+        ],
+      },
+    ]);
+    rewindMock.mockResolvedValue({
+      ok: true,
+      guided_state: {
+        protocol_version: "1",
+        session_id: "guided-1",
+        world: "vibrantes",
+        phase: "conversation",
+        mode: "full",
+        depth: "standard",
+        revision: 1,
+        pending_question: null,
+        messages: [],
+        candidate: { accepted_canon: {}, proposals: {}, unresolved_references: [], conflicts: [] },
+        proposal: null,
+        path: "explore",
+        level: "",
+        pending_kind: "",
+        methodology: null,
+        flow: null,
+        target_preview: null,
+        target_level: null,
+        level_is_flow_owned: false,
+      } as GuidedCharacterSession,
+    });
+    streamMock.mockResolvedValue(allowedDecision);
+
+    const { result } = renderHook(() => useAIAssistantSessions("vibrantes"));
+    act(() => result.current.switchSession("s1"));
+
+    await act(async () => {
+      await result.current.editLastMessage("mensaje corregido");
+    });
+
+    expect(streamMock).toHaveBeenCalled();
+    const body = streamMock.mock.calls[0][1] as unknown as Record<string, unknown>;
+    expect(body.prompt).toBe("mensaje corregido");
+    expect(body.guided_session_id).toBe("guided-1");
+    expect(body.guided_revision).toBe(1);
+    expect(body.attachment_ids).toBeUndefined();
+    expect(result.current.activeSession?.messages.map((m) => m.content)).toEqual([
+      "primer mensaje",
+      "primera respuesta",
+      "mensaje corregido",
+      "Respuesta nueva",
+    ]);
   });
 });
 
