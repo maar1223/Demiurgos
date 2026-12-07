@@ -202,6 +202,38 @@ class ConversationMemoryStore:
         turns.reverse()  # chronological order for prompt injection
         return turns
 
+    def delete_last_exchange(self, session_id: str) -> int:
+        """Delete the last user turn and everything after it (S9).
+
+        A turn is persisted as a user row followed by its assistant row, so
+        deleting from the most recent user row forward removes exactly one
+        exchange — or a trailing user turn that never got an answer. The
+        distilled summary describes turns that no longer exist, so it is
+        dropped and regenerated lazily. Returns the number of removed turns.
+        """
+        if not session_id:
+            return 0
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT id FROM conversation_turns "
+                "WHERE session_id = ? AND role = 'user' "
+                "ORDER BY id DESC LIMIT 1",
+                (session_id,),
+            ).fetchone()
+            if row is None:
+                return 0
+            cutoff = int(row["id"])
+            cursor = self._conn.execute(
+                "DELETE FROM conversation_turns WHERE session_id = ? AND id >= ?",
+                (session_id, cutoff),
+            )
+            removed = max(0, cursor.rowcount)
+            self._conn.execute(
+                "DELETE FROM distilled_states WHERE session_id = ?", (session_id,),
+            )
+            self._conn.commit()
+            return removed
+
     def get_distilled_state(self, session_id: str) -> DistilledState | None:
         """Return the distilled state for a session, or ``None`` when absent."""
         with self._lock:

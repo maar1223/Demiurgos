@@ -219,6 +219,61 @@ class TestGuidedConsentFlags:
         assert store.guided_consent_declined("", "nec") is False
 
 
+class TestDeleteLastExchange:
+    """S9: replacing the last turn must drop its server-side memory."""
+
+    def test_removes_last_user_and_assistant_exchange(
+        self, store: ConversationMemoryStore,
+    ) -> None:
+        store.add_turn("s-1", "nec", "user", "first")
+        store.add_turn("s-1", "nec", "assistant", "answer one")
+        store.add_turn("s-1", "nec", "user", "edited me")
+        store.add_turn("s-1", "nec", "assistant", "answer two")
+
+        removed = store.delete_last_exchange("s-1")
+
+        assert removed == 2
+        assert [t.content for t in store.get_recent_turns("s-1")] == [
+            "first", "answer one",
+        ]
+
+    def test_removes_a_trailing_user_turn_without_an_answer(
+        self, store: ConversationMemoryStore,
+    ) -> None:
+        store.add_turn("s-1", "nec", "user", "first")
+        store.add_turn("s-1", "nec", "assistant", "answer")
+        store.add_turn("s-1", "nec", "user", "never answered")
+
+        assert store.delete_last_exchange("s-1") == 1
+        assert [t.content for t in store.get_recent_turns("s-1")] == [
+            "first", "answer",
+        ]
+
+    def test_resets_the_distilled_state(self, store: ConversationMemoryStore) -> None:
+        store.add_turn("s-1", "nec", "user", "first")
+        store.add_turn("s-1", "nec", "assistant", "answer")
+        store.update_distilled_state("s-1", "nec", "summary of the turn", 2)
+
+        store.delete_last_exchange("s-1")
+
+        assert store.get_distilled_state("s-1") is None
+
+    def test_unknown_session_returns_zero(self, store: ConversationMemoryStore) -> None:
+        assert store.delete_last_exchange("missing") == 0
+
+    def test_never_touches_another_session(
+        self, store: ConversationMemoryStore,
+    ) -> None:
+        store.add_turn("s-1", "nec", "user", "keep me")
+        store.add_turn("s-2", "nec", "user", "replace me")
+        store.add_turn("s-2", "nec", "assistant", "replaced")
+
+        store.delete_last_exchange("s-2")
+
+        assert [t.content for t in store.get_recent_turns("s-1")] == ["keep me"]
+        assert store.get_recent_turns("s-2") == []
+
+
 class TestConcurrency:
     def test_concurrent_add_turn_is_thread_safe(self, store: ConversationMemoryStore) -> None:
         workers = 8

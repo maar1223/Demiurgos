@@ -198,3 +198,34 @@ def test_entity_profile_prefers_the_full_known_name(tmp_path: Path) -> None:
     assert store.entity_profile("", world="Vibrantes") == []
     assert store.entity_profile("Hesia", world="Atherr")[0].world == "Atherr"
     store.close()
+
+
+def test_forget_turn_matches_session_and_turn(tmp_path: Path) -> None:
+    store = AssistantMemoryStore(tmp_path / "memory.sqlite3")
+    doomed = _save(
+        store, topic="world/vibrantes/observation/doomed",
+        source_session="s-1", source_turn="2",
+    )
+    kept = _save(
+        store, topic="world/vibrantes/observation/kept",
+        source_session="s-1", source_turn="1",
+    )
+    foreign = _save(
+        store, topic="world/vibrantes/observation/foreign",
+        source_session="s-2", source_turn="2",
+    )
+
+    assert store.forget_turn("s-1", "2") == 1
+
+    assert store.get(doomed.id).deleted_at is not None
+    assert store.get(kept.id).deleted_at is None
+    assert store.get(foreign.id).deleted_at is None
+    store.close()
+
+
+def test_forget_turn_is_a_noop_without_a_session_or_turn(tmp_path: Path) -> None:
+    store = AssistantMemoryStore(tmp_path / "memory.sqlite3")
+    _save(store, source_session="s-1", source_turn="2")
+    assert store.forget_turn("", "2") == 0
+    assert store.forget_turn("s-1", "") == 0
+    store.close()

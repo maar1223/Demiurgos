@@ -3728,6 +3728,7 @@ _GUIDED_ERROR_STATUS = {
     ErrorCode.INVALID_INPUT: 422,
     ErrorCode.UNAUTHORIZED: 401,
     ErrorCode.REVISION_CONFLICT: 409,
+    ErrorCode.EDIT_UNAVAILABLE: 409,
     ErrorCode.CAPABILITY_UNAVAILABLE: 503,
     ErrorCode.PROVIDER_UNAVAILABLE: 503,
     ErrorCode.TIMEOUT: 504,
@@ -4104,6 +4105,10 @@ async def _guided_continue(
         state = next_state
         revision = next_state.revision
         author_input = next_state.confirmation_input
+    # The one-step undo point for edit-last (S7) is the state at the START of
+    # this user turn: path/level answers mutate the state before committing,
+    # so the snapshot must predate those mutations to reopen the choice card.
+    turn_start_state = state
     mode = state.mode if state is not None else "full"
     depth = state.depth if state is not None else "standard"
     relation_goal = state.relation_goal if state is not None else ""
@@ -4158,6 +4163,7 @@ async def _guided_continue(
                     question=path_response.question or "",
                     revision=path_response.base_revision + 1,
                 ),
+                undo_state=turn_start_state,
             )
             if next_state is None:
                 return _guided_error_response(StructuredError(
@@ -4212,6 +4218,7 @@ async def _guided_continue(
                     question=level_response.question or "",
                     revision=level_response.base_revision + 1,
                 ),
+                undo_state=turn_start_state,
             )
             if next_state is None:
                 return _guided_error_response(StructuredError(
@@ -4331,7 +4338,7 @@ async def _guided_continue(
                         else None
                     ),
                 )
-            _capture_guided_observations(mundo, session_id, response)
+            _capture_guided_observations(mundo, session_id, response, str(state.revision))
     return _guided_result(response, state)
 
 
@@ -9307,6 +9314,19 @@ class AskRequest(BaseModel):
     # mandatory gate, so this can never bypass interpretation.
     guided_handoff_token: str | None = None
 
+class EditLastRequest(BaseModel):
+    """Replace the last assistant turn (S8).
+
+    The edited text is sent so the request names the turn being replaced;
+    the rewind itself is what the server owns. The client then reruns through
+    the normal ask/stream boundary, which keeps one semantic run per turn.
+    """
+
+    prompt: str
+    session_id: str = ""
+    guided_session_id: str = ""
+    base_revision: int | None = None
+
 @app.post("/api/chat")
 async def chat_endpoint(body: ChatRequest):
     """Hermes-first compatible chat surface.
@@ -9618,8 +9638,14 @@ def _memory_context(mundo: str, query: str, *, limit: int = 5) -> str:
     return "[Relevant memory from earlier sessions:\n" + "\n".join(lines) + "\n]"
 
 
-def _capture_guided_observations(mundo: str, session_id: str, response) -> None:
-    """Passively store the provider's non-canon notes as proposals (no call)."""
+def _capture_guided_observations(
+    mundo: str, session_id: str, response, source_turn: str = "",
+) -> None:
+    """Passively store the provider's non-canon notes as proposals (no call).
+
+    ``source_turn`` is the committed revision that produced these notes, so an
+    edit-last rewind can soft-delete exactly that turn's observations.
+    """
     observations = getattr(response, "observations", None)
     if not observations or not session_id:
         return
@@ -9638,6 +9664,7 @@ def _capture_guided_observations(mundo: str, session_id: str, response) -> None:
                 confidence=0.6,
                 status="proposal",
                 source_session=session_id,
+                source_turn=str(source_turn or ""),
             )
     except Exception:
         logger.warning("guided observation memory capture failed safely", exc_info=True)
@@ -9884,6 +9911,72 @@ def _author_facing_response(text: str) -> str:
         logger.warning("semantic gate returned a meta response; using the safe copy")
         return unavailable_copy()
     return value
+
+
+@app.post("/api/{mundo}/ai/edit-last")
+async def ai_edit_last_endpoint(
+    mundo: str, body: EditLastRequest, request: Request,
+):
+    """Rewind the last turn before its edited replacement is re-sent (S8).
+
+    Chat truncates the server-side conversation memory for the last exchange.
+    Guided validates the current revision and restores the one-step undo
+    snapshot written atomically by ``commit``, invalidates the pending
+    proposal/draft, and soft-deletes that turn's passive observations. Legacy
+    sessions without a snapshot fail closed with a typed ``edit_unavailable``.
+
+    The endpoint never runs the provider: the existing ask/stream boundary
+    reruns the edited text, preserving one semantic run per turn.
+    """
+    if not str(body.prompt or "").strip():
+        return _guided_error_response(StructuredError(
+            ErrorCode.INVALID_INPUT, "The edited message is empty.", False,
+        ))
+    if body.guided_session_id:
+        principal = _resolve_principal(request)
+        if principal is None:
+            return _guided_error_response(StructuredError(
+                ErrorCode.UNAUTHORIZED, "Authentication required.", False,
+            ))
+        if _resolve_mundo_dir(mundo) is None:
+            return _guided_error_response(StructuredError(
+                ErrorCode.INVALID_INPUT, "The world is unavailable.", False,
+            ))
+        state = _GUIDED_SESSIONS.recover(body.guided_session_id, principal.id)
+        if state is None or state.world != mundo:
+            return _guided_error_response(StructuredError(
+                ErrorCode.UNAUTHORIZED, "The guided session is unavailable.", False,
+            ))
+        if body.base_revision is None or state.revision != body.base_revision:
+            return _guided_error_response(StructuredError(
+                ErrorCode.REVISION_CONFLICT, "The session revision is stale.", True,
+            ))
+        restored = _GUIDED_SESSIONS.restore_last_turn(
+            body.guided_session_id, principal.id, body.base_revision,
+        )
+        if restored is None:
+            return _guided_error_response(StructuredError(
+                ErrorCode.EDIT_UNAVAILABLE,
+                "The last message can no longer be edited; keep chatting to continue.",
+                False,
+            ))
+        _invalidate_guided_proposal(body.guided_session_id)
+        if _ASSISTANT_MEMORY is not None:
+            try:
+                _ASSISTANT_MEMORY.forget_turn(
+                    body.guided_session_id, str(body.base_revision),
+                )
+            except Exception:
+                logger.warning(
+                    "edit-last observation rewind failed safely", exc_info=True,
+                )
+        return {"ok": True, "guided_state": _guided_public_state(restored)}
+    if body.session_id and _CONVERSATION_MEMORY is not None:
+        try:
+            _CONVERSATION_MEMORY.delete_last_exchange(body.session_id)
+        except Exception:
+            logger.warning("edit-last memory rewind failed safely", exc_info=True)
+    return {"ok": True}
 
 
 @app.post("/api/{mundo}/ai/ask")

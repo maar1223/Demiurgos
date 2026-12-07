@@ -912,3 +912,143 @@ def test_deliberate_turn_stores_notes_not_gate_facts(tmp_path: Path) -> None:
     assert recovered is not None
     assert recovered.candidate.notes == {"idea": "una guerrera"}
     assert recovered.candidate.observations == {}
+
+
+class TestRestoreLastTurn:
+    """S7/S10: a one-step undo snapshot lets the last turn be replaced."""
+
+    def _committed(self, store: GuidedSessionStore):
+        store.create("s-1", "nec", "author-1")
+        request = _request("s-1", "author-1", 0)
+        response = _delta_response(request)
+        committed = store.commit(request, response)
+        assert committed is not None
+        assert committed.revision == 1
+        return committed
+
+    def test_restores_the_pre_turn_state_once(self, tmp_path: Path) -> None:
+        store = GuidedSessionStore(tmp_path / "sessions.sqlite3")
+        self._committed(store)
+
+        restored = store.restore_last_turn("s-1", "author-1", 1)
+
+        assert restored is not None
+        assert restored.revision == 0
+        assert restored.messages == []
+        assert restored.candidate.accepted_canon == {}
+        # The one-step undo is consumed: a second edit is unavailable.
+        assert store.restore_last_turn("s-1", "author-1", 1) is None
+        store.close()
+
+    def test_restores_the_path_chosen_during_the_same_turn(
+        self, tmp_path: Path,
+    ) -> None:
+        store = GuidedSessionStore(tmp_path / "sessions.sqlite3")
+        store.create("s-1", "nec", "author-1")
+        store.set_path("s-1", "author-1", "fields")
+        request = _request("s-1", "author-1", 0)
+        assert store.commit(request, _delta_response(request)) is not None
+
+        restored = store.restore_last_turn("s-1", "author-1", 1)
+
+        assert restored is not None
+        assert restored.path == "fields"
+        assert restored.revision == 0
+        store.close()
+
+    def test_rejects_a_stale_revision(self, tmp_path: Path) -> None:
+        store = GuidedSessionStore(tmp_path / "sessions.sqlite3")
+        self._committed(store)
+
+        assert store.restore_last_turn("s-1", "author-1", 0) is None
+        store.close()
+
+    def test_rejects_a_foreign_binding(self, tmp_path: Path) -> None:
+        store = GuidedSessionStore(tmp_path / "sessions.sqlite3")
+        self._committed(store)
+
+        assert store.restore_last_turn("s-1", "someone-else", 1) is None
+        store.close()
+
+    def test_unavailable_without_a_snapshot(self, tmp_path: Path) -> None:
+        store = GuidedSessionStore(tmp_path / "sessions.sqlite3")
+        store.create("s-1", "nec", "author-1")
+
+        assert store.restore_last_turn("s-1", "author-1", 0) is None
+        store.close()
+
+    def test_a_non_commit_mutation_clears_the_snapshot(
+        self, tmp_path: Path,
+    ) -> None:
+        db = tmp_path / "sessions.sqlite3"
+        store = GuidedSessionStore(db)
+        request = _request("s-1", "author-1", 0)
+        response = GuidedResponse(
+            PROTOCOL_VERSION, request.request_id, request.session_id,
+            request.base_revision, Outcome.DELTA,
+            provenance=("test:run",), delta={"name": "Pert"},
+        )
+        store.create("s-1", "nec", "author-1")
+        committed = store.commit(request, response)
+        assert committed is not None
+        assert committed.candidate.proposals
+
+        key = next(iter(committed.candidate.proposals))
+        accepted = store.accept_proposal("s-1", "author-1", committed.revision, key)
+        assert accepted is not None
+
+        assert store.restore_last_turn("s-1", "author-1", accepted.revision) is None
+        store.close()
+
+    def test_old_schema_database_gains_the_undo_column(self, tmp_path: Path) -> None:
+        db = tmp_path / "sessions.sqlite3"
+        first = GuidedSessionStore(db)
+        first.close()
+        con = sqlite3.connect(db)
+        con.execute("ALTER TABLE guided_sessions DROP COLUMN undo_state_json")
+        con.commit()
+        con.close()
+
+        migrated = GuidedSessionStore(db)
+        columns = {
+            str(row["name"])
+            for row in migrated._conn.execute("PRAGMA table_info(guided_sessions)")
+        }
+        assert "undo_state_json" in columns
+        migrated.close()
+
+    def test_legacy_row_without_a_snapshot_is_not_editable(self, tmp_path: Path) -> None:
+        db = tmp_path / "sessions.sqlite3"
+        store = GuidedSessionStore(db)
+        store.create("s-1", "nec", "author-1")
+        con = sqlite3.connect(db)
+        con.execute("UPDATE guided_sessions SET undo_state_json = NULL")
+        con.commit()
+        con.close()
+        # A row that predates the snapshot (NULL) is not editable.
+        reopened = GuidedSessionStore(db)
+        assert reopened.restore_last_turn("s-1", "author-1", 0) is None
+        reopened.close()
+        store.close()
+
+    def test_explicit_undo_state_predates_same_turn_mutations(
+        self, tmp_path: Path,
+    ) -> None:
+        """A path/level answer restores the choice card it answered (S5/S7)."""
+        store = GuidedSessionStore(tmp_path / "sessions.sqlite3")
+        store.create("s-1", "nec", "author-1", path="")
+        turn_start = store.recover("s-1", "author-1")
+        assert turn_start is not None and turn_start.path == ""
+        # The path answer mutates the state before the next commit lands.
+        store.set_path("s-1", "author-1", "fields")
+        request = _request("s-1", "author-1", 0)
+        assert store.commit(
+            request, _delta_response(request), undo_state=turn_start,
+        ) is not None
+
+        restored = store.restore_last_turn("s-1", "author-1", 1)
+
+        assert restored is not None
+        assert restored.path == ""
+        assert restored.pending_question is None
+        store.close()

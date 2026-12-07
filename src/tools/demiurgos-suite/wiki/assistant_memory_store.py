@@ -337,6 +337,30 @@ class AssistantMemoryStore:
             self._conn.commit()
             return cursor.rowcount > 0
 
+    def forget_turn(self, source_session: str, source_turn: str) -> int:
+        """Soft-delete every live entry a specific turn produced (S8/S9).
+
+        Editing the last guided message replaces that turn, so its passive
+        observations must stop feeding later prompts. The pair is the exact
+        provenance recorded by ``_capture_guided_observations``; an empty
+        session or turn matches nothing (fail closed) and other turns or
+        sessions are never touched.
+        """
+        session = str(source_session or "").strip()
+        turn = str(source_turn or "").strip()
+        if not session or not turn:
+            return 0
+        with self._lock:
+            now = _iso()
+            cursor = self._conn.execute(
+                "UPDATE memory_entries SET deleted_at = ?, updated_at = ? "
+                "WHERE source_session = ? AND source_turn = ? "
+                "AND deleted_at IS NULL",
+                (now, now, session, turn),
+            )
+            self._conn.commit()
+            return max(0, cursor.rowcount)
+
     # -- reads ---------------------------------------------------------------
 
     def search(
