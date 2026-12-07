@@ -943,9 +943,12 @@ function ChatScreen({
       canReviewInCurrentSection &&
       !(guidedTargetIsCurrentFile && !activeSession?.pendingReview),
   );
+  // S7: the draft save is persistent whenever the session holds material,
+  // independently of gate completeness. It coexists with the full review: the
+  // full review answers "is it ready?", the partial save answers "keep what I
+  // have", and hiding one behind the other stranded the author mid-draft.
   const showPartialGuidedReview = Boolean(
     guidedCanSavePartial &&
-      !showFullGuidedReview &&
       onGuidedReview &&
       requestGuidedReview &&
       !isSending &&

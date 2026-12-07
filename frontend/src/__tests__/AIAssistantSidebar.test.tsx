@@ -228,6 +228,52 @@ describe("AIAssistantSidebar edit action", () => {
     expect(onGuidedReview).toHaveBeenCalledWith(draft);
   });
 
+  it("keeps the partial save available when the full review is also available", () => {
+    // S7: the draft save is persistent whenever the session holds material,
+    // independently of gate completeness. The full review appearing must not
+    // hide it (regression fixed 2026-12-07).
+    const onGuidedReview = vi.fn();
+    const requestGuidedReview = vi.fn().mockResolvedValue(null);
+    useSessionsMock.mockReturnValue(createSessionsState({
+      requestGuidedReview,
+      activeSession: {
+        id: "session-42",
+        title: "Create a character",
+        messages: [],
+        createdAt: 1,
+        guided: {
+          protocol_version: "guided-character-v1",
+          session_id: "guided-42",
+          world: "Vibrantes",
+          phase: "conversation",
+          mode: "full",
+          depth: "standard",
+          revision: 25,
+          path: "explore",
+          pending_question: "¿Lo fijamos como personaje de 1º nivel?",
+          messages: [],
+          candidate: {
+            accepted_canon: { identidad: { value: { nombre: "Hesia" } } },
+            proposals: { oficio: "repara Dvins" },
+            unresolved_references: [],
+            conflicts: [],
+          },
+          proposal: null,
+          can_save_partial: true,
+        },
+      },
+    }));
+
+    render(<AIAssistantSidebar mundo="Vibrantes" onGuidedReview={onGuidedReview} />);
+
+    expect(
+      screen.getByRole("button", { name: tEs("guided.partialSave.action") }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: tEs("assistant.review.action") }),
+    ).toBeInTheDocument();
+  });
+
   it("does not steal focus from another input", async () => {
     const user = userEvent.setup();
     const outside = document.createElement("input");
