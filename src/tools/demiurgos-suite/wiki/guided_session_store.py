@@ -59,6 +59,10 @@ SCHEMA_VERSION = 1
 """On-disk schema generation. Bump it whenever a migration is not reversible."""
 
 
+_UNSET = object()
+"""Sentinel: an omitted undo snapshot preserves the stored one."""
+
+
 class GuidedSchemaTooNew(RuntimeError):
     """The database was written by a newer build; refuse to migrate it down."""
 
@@ -85,6 +89,7 @@ CREATE TABLE IF NOT EXISTS guided_sessions (
     fork_root_id TEXT NOT NULL DEFAULT '',
     fork_number INTEGER NOT NULL DEFAULT 0,
     methodology_snapshot_json TEXT,
+    undo_state_json TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     revalidation_required INTEGER NOT NULL DEFAULT 0
@@ -366,7 +371,7 @@ class GuidedSessionStore:
                 TypedMessage(MessageType.AUTHOR_INPUT, {"text": author_input}, next_state.revision),
                 TypedMessage(MessageType.ASSISTANT_RESPONSE, {"text": question}, next_state.revision),
             ))
-            self._write_state(next_state)
+            self._write_state(next_state, undo_state_json=None)
             self._in_process.add(session_id)
             return deepcopy(next_state)
 
@@ -395,7 +400,7 @@ class GuidedSessionStore:
             else:
                 next_state.pending_question = clarification
                 next_state.messages.append(TypedMessage(MessageType.ASSISTANT_RESPONSE, {"text": clarification}, next_state.revision))
-            self._write_state(next_state)
+            self._write_state(next_state, undo_state_json=None)
             self._in_process.add(session_id)
             return deepcopy(next_state)
 
@@ -406,6 +411,7 @@ class GuidedSessionStore:
         decision: "TurnDecision | None" = None,
         settle: str | None = None,
         corrections: Mapping[str, Any] | None = None,
+        undo_state: "SessionState | None" = None,
     ) -> SessionState | None:
         with self._lock:
             row = self._read_row(request.session_id, request.authorization_binding)
@@ -466,9 +472,72 @@ class GuidedSessionStore:
                 # their own provenance. A DELTA already applied its whole delta.
                 apply_delta(next_state.candidate, corrections, ("guided:correction",))
             # A fresh committed proposal supersedes any pending revalidation.
-            self._write_state(next_state, revalidation_required=0)
+            # The snapshot is the state at the START of the user turn, so a
+            # path/level answer restores the choice card it answered (those
+            # turns mutate the state before committing). It is written in this
+            # same transaction, so an edit either restores a fully consistent
+            # state or does nothing.
+            undo_payload = json.dumps(
+                self._state_columns(undo_state if undo_state is not None else state),
+                ensure_ascii=False, separators=(",", ":"),
+            )
+            self._write_state(
+                next_state, revalidation_required=0,
+                undo_state_json=undo_payload,
+            )
             self._in_process.add(request.session_id)
             return deepcopy(next_state)
+
+    def restore_last_turn(
+        self, session_id: str, authorization_binding: str, base_revision: int,
+    ) -> SessionState | None:
+        """Undo the last committed turn once (S7/S8).
+
+        Fails closed (returns ``None``) for unknown sessions, a foreign
+        binding, a stale revision, a missing/legacy snapshot, or a snapshot
+        that is not exactly one revision behind the current state. A
+        successful restore consumes the snapshot, so a second edit is
+        unavailable until the next ``commit`` writes a new one.
+        """
+        with self._lock:
+            row = self._read_row(session_id, authorization_binding)
+            if row is None:
+                return None
+            state = self._deserialize_row(row)
+            if state.revision != base_revision:
+                return None
+            raw = row["undo_state_json"]
+            if not raw:
+                return None
+            try:
+                payload = json.loads(raw)
+            except (TypeError, ValueError):
+                return None
+            if not isinstance(payload, dict):
+                return None
+            if payload.get("session_id") != session_id:
+                return None
+            if self._normalize_binding(str(payload.get("owner_binding") or "")) != (
+                self._normalize_binding(authorization_binding)
+            ):
+                return None
+            try:
+                restored = self._deserialize_row(payload)
+            except (KeyError, TypeError, ValueError):
+                return None
+            if restored.revision + 1 != base_revision:
+                return None
+            if restored.world != state.world:
+                return None
+            # A restored edit is always a live conversation turn, never a
+            # confirmation seed or a completed draft.
+            restored.phase = "conversation"
+            restored.confirmation_input = ""
+            self._write_state(
+                restored, revalidation_required=0, undo_state_json=None,
+            )
+            self._in_process.add(session_id)
+            return deepcopy(restored)
 
     def accept_proposal(
         self, session_id: str, authorization_binding: str,
@@ -485,7 +554,7 @@ class GuidedSessionStore:
             domain_accept_proposal(next_state.candidate, key)
             next_state.revision += 1
             next_state.messages.append(TypedMessage(MessageType.ACCEPTANCE, {"key": key}, next_state.revision))
-            self._write_state(next_state)
+            self._write_state(next_state, undo_state_json=None)
             self._in_process.add(session_id)
             return deepcopy(next_state)
 
@@ -504,7 +573,7 @@ class GuidedSessionStore:
             domain_reject_proposal(next_state.candidate, key)
             next_state.revision += 1
             next_state.messages.append(TypedMessage(MessageType.REJECTION, {"key": key}, next_state.revision))
-            self._write_state(next_state)
+            self._write_state(next_state, undo_state_json=None)
             self._in_process.add(session_id)
             return deepcopy(next_state)
 
@@ -541,37 +610,74 @@ class GuidedSessionStore:
         )
         self._conn.commit()
 
+    def _state_columns(self, state: SessionState) -> dict[str, Any]:
+        """Serialize every column ``_deserialize_row`` reads back.
+
+        One serializer feeds both the live row write and the one-step undo
+        snapshot, so a restored turn can never drift from what was persisted.
+        """
+        return {
+            "session_id": state.session_id,
+            "world": state.world,
+            "phase": state.phase,
+            "revision": state.revision,
+            "owner_binding": state.authorization_binding,
+            "messages_json": json.dumps([
+                {
+                    "message_type": message.message_type.value,
+                    "content": dict(message.content),
+                    "revision": message.revision,
+                }
+                for message in state.messages
+            ], ensure_ascii=False, separators=(",", ":")),
+            "pending_question": state.pending_question,
+            "candidate_json": json.dumps({
+                "accepted_canon": state.candidate.accepted_canon,
+                "proposals": state.candidate.proposals,
+                "observations": state.candidate.observations,
+                "notes": state.candidate.notes,
+                "unknowns": state.candidate.unknowns,
+                "rumors": state.candidate.rumors,
+                "conflicts": state.candidate.conflicts,
+                "unresolved_references": state.candidate.unresolved_references,
+                "provenance": state.candidate.provenance,
+            }, ensure_ascii=False, separators=(",", ":")),
+            "reference_context": state.reference_context,
+            "reference_name": state.reference_name,
+            "relation_goal": state.relation_goal,
+            "confirmation_input": state.confirmation_input,
+            "mode": state.mode,
+            "depth": state.depth,
+            "path": state.path,
+            "skipped_fields_json": json.dumps(state.skipped_fields),
+            "settled_fields_json": json.dumps(state.settled_fields),
+            "fork_root_id": state.fork_root_id,
+            "fork_number": state.fork_number,
+            "methodology_snapshot_json": (
+                json.dumps(state.methodology_snapshot.as_dict(), separators=(",", ":"))
+                if state.methodology_snapshot is not None else None
+            ),
+            "turn_decision_json": (
+                json.dumps(
+                    state.turn_decision.as_dict(),
+                    ensure_ascii=False, separators=(",", ":"),
+                )
+                if state.turn_decision is not None else ""
+            ),
+        }
+
     def _write_state(
-        self, state: SessionState, revalidation_required: bool | None = None,
+        self,
+        state: SessionState,
+        revalidation_required: bool | None = None,
+        undo_state_json: str | None | object = _UNSET,
     ) -> None:
         now = _utcnow().isoformat()
-        messages_json = json.dumps([
-            {
-                "message_type": message.message_type.value,
-                "content": dict(message.content),
-                "revision": message.revision,
-            }
-            for message in state.messages
-        ], ensure_ascii=False, separators=(",", ":"))
-        candidate_json = json.dumps({
-            "accepted_canon": state.candidate.accepted_canon,
-            "proposals": state.candidate.proposals,
-            "observations": state.candidate.observations,
-            "notes": state.candidate.notes,
-            "unknowns": state.candidate.unknowns,
-            "rumors": state.candidate.rumors,
-            "conflicts": state.candidate.conflicts,
-            "unresolved_references": state.candidate.unresolved_references,
-            "provenance": state.candidate.provenance,
-        }, ensure_ascii=False, separators=(",", ":"))
-        snapshot_json = (
-            json.dumps(state.methodology_snapshot.as_dict(), separators=(",", ":"))
-            if state.methodology_snapshot is not None else None
-        )
-        decision_json = (
-            json.dumps(state.turn_decision.as_dict(), ensure_ascii=False, separators=(",", ":"))
-            if state.turn_decision is not None else ""
-        )
+        columns = self._state_columns(state)
+        messages_json = columns["messages_json"]
+        candidate_json = columns["candidate_json"]
+        snapshot_json = columns["methodology_snapshot_json"]
+        decision_json = columns["turn_decision_json"]
         if revalidation_required is None:
             current = self._conn.execute(
                 "SELECT revalidation_required FROM guided_sessions WHERE session_id = ?",
@@ -580,6 +686,12 @@ class GuidedSessionStore:
             flag = current["revalidation_required"] if current is not None else 0
         else:
             flag = 1 if revalidation_required else 0
+        if undo_state_json is _UNSET:
+            current = self._conn.execute(
+                "SELECT undo_state_json FROM guided_sessions WHERE session_id = ?",
+                (state.session_id,),
+            ).fetchone()
+            undo_state_json = current["undo_state_json"] if current is not None else None
         self._conn.execute(
             """
             INSERT INTO guided_sessions (
@@ -588,9 +700,9 @@ class GuidedSessionStore:
                 reference_context, reference_name, relation_goal,
                 confirmation_input, mode, depth, path, skipped_fields_json,
                 settled_fields_json, fork_root_id, fork_number,
-                methodology_snapshot_json, turn_decision_json,
+                methodology_snapshot_json, turn_decision_json, undo_state_json,
                 created_at, updated_at, revalidation_required
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(session_id) DO UPDATE SET
                 world = excluded.world,
                 phase = excluded.phase,
@@ -612,6 +724,7 @@ class GuidedSessionStore:
                 fork_number = excluded.fork_number,
                 methodology_snapshot_json = excluded.methodology_snapshot_json,
                 turn_decision_json = excluded.turn_decision_json,
+                undo_state_json = excluded.undo_state_json,
                 updated_at = excluded.updated_at,
                 revalidation_required = excluded.revalidation_required
             """,
@@ -623,7 +736,7 @@ class GuidedSessionStore:
                 state.depth, state.path, json.dumps(state.skipped_fields),
                 json.dumps(state.settled_fields), state.fork_root_id,
                 state.fork_number,
-                snapshot_json, decision_json, now, now, flag,
+                snapshot_json, decision_json, undo_state_json, now, now, flag,
             ),
         )
         self._conn.commit()
@@ -694,6 +807,13 @@ class GuidedSessionStore:
             columns, "fork_number",
             "ALTER TABLE guided_sessions ADD COLUMN fork_number INTEGER NOT NULL DEFAULT 0",
         )
+        # S7 (edit-last-message): one-step undo snapshot. Nullable so legacy
+        # rows read as "not editable" instead of forging an undo point; an
+        # older build ignores the unknown column, so SCHEMA_VERSION stays 1.
+        self._add_column(
+            columns, "undo_state_json",
+            "ALTER TABLE guided_sessions ADD COLUMN undo_state_json TEXT",
+        )
 
     def set_path(
         self, session_id: str, authorization_binding: str, path: str,
@@ -709,7 +829,7 @@ class GuidedSessionStore:
             state = self._deserialize_row(row)
             next_state = deepcopy(state)
             next_state.path = path
-            self._write_state(next_state)
+            self._write_state(next_state, undo_state_json=None)
             self._in_process.add(session_id)
             return next_state
 
@@ -732,7 +852,7 @@ class GuidedSessionStore:
             state = self._deserialize_row(row)
             next_state = deepcopy(state)
             next_state.candidate.accepted_canon["nivel"] = level
-            self._write_state(next_state)
+            self._write_state(next_state, undo_state_json=None)
             self._in_process.add(session_id)
             return next_state
 
@@ -753,7 +873,7 @@ class GuidedSessionStore:
             next_state = deepcopy(state)
             if field_key not in next_state.skipped_fields:
                 next_state.skipped_fields.append(field_key)
-                self._write_state(next_state)
+                self._write_state(next_state, undo_state_json=None)
             self._in_process.add(session_id)
             return next_state
 
@@ -772,7 +892,7 @@ class GuidedSessionStore:
             ),
         )
 
-    def _deserialize_row(self, row: sqlite3.Row) -> SessionState:
+    def _deserialize_row(self, row: Mapping[str, Any]) -> SessionState:
         messages = [
             TypedMessage(
                 MessageType(item["message_type"]),
@@ -819,7 +939,7 @@ class GuidedSessionStore:
             fork_number=int(row["fork_number"] or 0),
         )
 
-    def _settled_fields(self, row: sqlite3.Row, candidate: CandidateState) -> list[str]:
+    def _settled_fields(self, row: Mapping[str, Any], candidate: CandidateState) -> list[str]:
         """Settlement list, backfilled from value coverage for legacy rows.
 
         ``NULL`` means the row predates the column: it was written when any
