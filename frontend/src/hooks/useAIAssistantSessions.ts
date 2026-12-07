@@ -26,7 +26,7 @@ import {
   serializeGuidedCharacter,
 } from "@/api/guidedCharacter";
 import type { GuidedMethodChoice } from "@/api/guidedCharacter";
-import { askAssistant } from "@/api/wiki";
+import { askAssistant, rewindLastTurn as requestRewindLastTurn } from "@/api/wiki";
 import { attachmentKindFromName, uploadChatAttachment } from "@/api/chatAttachments";
 import { MAX_ATTACHMENTS_PER_TURN } from "@/api/chatAttachments";
 import { localizeApiError } from "@/i18n/errors";
@@ -148,8 +148,26 @@ export interface AIAssistantSessionsResult {
   forkSession: (sessionId: string) => Promise<string | null>;
   sendMessage: (
     prompt: string,
-    options?: { appendUser?: boolean; displayText?: string },
+    options?: {
+      appendUser?: boolean;
+      displayText?: string;
+      guidedOverride?: GuidedCharacterSession;
+      attachmentsOverride?: ChatAttachment[];
+      displayAttachments?: ChatAttachment[];
+      forceRetitle?: boolean;
+    },
   ) => Promise<void>;
+  /** True when the last user turn exists and no turn is in flight (S2). */
+  canEditLast: boolean;
+  /** Rewind the last turn on the server and remove it locally (S4/S8). */
+  rewindLastTurn: () => Promise<{
+    guided?: GuidedCharacterSession;
+    wasFirst: boolean;
+    wasChoice: boolean;
+    displayAttachments: ChatAttachment[];
+  } | null>;
+  /** Replace the last turn with the edited text (S4). */
+  editLastMessage: (prompt: string) => Promise<void>;
   /** Re-send the prompt of the last failed turn without appending it again. */
   retryLastTurn?: () => Promise<void>;
   attachDocument: (file: File) => Promise<void>;
@@ -202,6 +220,23 @@ function isDefaultTitle(title: string, titleIsDefault?: boolean): boolean {
  * punctuation/emoji are stripped. An empty result falls back to the
  * localized default title.
  */
+/** Index of the most recent user message, or -1 when the session is empty. */
+function lastUserMessageIndex(messages: Message[]): number {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    if (messages[index].role === "user") return index;
+  }
+  return -1;
+}
+
+/**
+ * The restored guided state is waiting on a server-owned choice card (path or
+ * level), so editing that turn reopens the card instead of the textarea.
+ */
+function isGuidedChoiceState(guided: GuidedCharacterSession): boolean {
+  if (guided.pending_kind === "level") return true;
+  return guided.path === "" && guided.flow?.structure === "structured";
+}
+
 function truncateTitle(text: string, defaultTitle: string): string {
   const cleaned = text.replace(/[^\p{L}\p{N}\s]/gu, "").trim();
   if (cleaned.length === 0) return defaultTitle;
@@ -616,7 +651,18 @@ export function useAIAssistantSessions(
   const sendMessage = useCallback(
     async (
       prompt: string,
-      options?: { appendUser?: boolean; displayText?: string },
+      options?: {
+        appendUser?: boolean;
+        displayText?: string;
+        /** Restored guided state to use instead of the stale closure value. */
+        guidedOverride?: GuidedCharacterSession;
+        /** Active attachment set for the request (edit-last re-sends none). */
+        attachmentsOverride?: ChatAttachment[];
+        /** Historical attachments kept on the bubble for display only. */
+        displayAttachments?: ChatAttachment[];
+        /** Re-derive the title even when it is not the localized default. */
+        forceRetitle?: boolean;
+      },
     ) => {
       const trimmed = prompt.trim();
       if (!trimmed || isSending) return;
@@ -641,11 +687,14 @@ export function useAIAssistantSessions(
         sessionId = id;
       }
 
-      const attachments = activeSession?.attachments ?? [];
+      const attachments = options?.attachmentsOverride ?? activeSession?.attachments ?? [];
+      const displayedAttachments = options?.displayAttachments ?? attachments;
       const userMessage: Message = {
         role: "user",
         content: shown,
-        ...(attachments.length > 0 ? { attachments: [...attachments] } : {}),
+        ...(displayedAttachments.length > 0
+          ? { attachments: [...displayedAttachments] }
+          : {}),
       };
 
       // Add user message and update title on first message. A retry reuses the
@@ -664,7 +713,7 @@ export function useAIAssistantSessions(
                   attachments: [],
                   // Structural default-title check: fires for every language
                   // and for legacy mojibake drafts (AD-12, SES-REQ-2).
-                  title: isDefaultTitle(s.title, s.titleIsDefault)
+                  title: options?.forceRetitle || isDefaultTitle(s.title, s.titleIsDefault)
                     ? truncateTitle(shown, defaultTitle)
                     : s.title,
                   titleIsDefault: false,
@@ -731,7 +780,7 @@ export function useAIAssistantSessions(
         );
       };
 
-      const guided = activeSession?.guided;
+      const guided = options?.guidedOverride ?? activeSession?.guided;
       const requestBody = {
         prompt: trimmed,
         session_id: sessionId ?? "",
@@ -1098,6 +1147,80 @@ export function useAIAssistantSessions(
     }
   }, [activeSession, activeSessionId, contextMundo, language, t]);
 
+  const canEditLast = Boolean(
+    activeSession?.messages.some((message) => message.role === "user"),
+  ) && !isSending;
+
+  /**
+   * Rewind the last turn on the server and remove it locally. Server memory is
+   * the authority (chat: last exchange; guided: the one-step snapshot), so the
+   * edited replacement never competes with a stale turn.
+   */
+  const rewindLastTurn = useCallback(async () => {
+    if (!activeSessionId || isSending) return null;
+    const messages = activeSession?.messages ?? [];
+    const lastUserIndex = lastUserMessageIndex(messages);
+    if (lastUserIndex < 0) return null;
+    const lastUser = messages[lastUserIndex];
+    const guided = activeSession?.guided;
+    const result = await requestRewindLastTurn(contextMundo ?? "", {
+      prompt: lastUser.content,
+      session_id: activeSessionId,
+      ...(guided
+        ? {
+            guided_session_id: guided.session_id,
+            base_revision: guided.revision,
+          }
+        : {}),
+    });
+    const restoredGuided = result.guided_state;
+    const wasFirst = lastUserIndex === 0;
+    setSessions((prev) =>
+      prev.map((session) =>
+        session.id === activeSessionId
+          ? {
+              ...session,
+              messages: session.messages.slice(0, lastUserIndex),
+              ...(restoredGuided ? { guided: restoredGuided } : {}),
+              pendingReview: undefined,
+              consentToken: undefined,
+              consentFlow: undefined,
+              ...(wasFirst ? { title: defaultTitle, titleIsDefault: true } : {}),
+            }
+          : session,
+      ),
+    );
+    return {
+      guided: restoredGuided,
+      wasFirst,
+      wasChoice: restoredGuided ? isGuidedChoiceState(restoredGuided) : false,
+      displayAttachments: lastUser.attachments ?? [],
+    };
+  }, [activeSession, activeSessionId, contextMundo, defaultTitle, isSending]);
+
+  /** Replace the last turn with the edited text (guided free-text or chat). */
+  const editLastMessage = useCallback(
+    async (prompt: string) => {
+      const trimmed = prompt.trim();
+      if (!trimmed || isSending) return;
+      try {
+        const rewound = await rewindLastTurn();
+        if (!rewound) return;
+        // A path/level turn reopened its choice card: nothing to re-send.
+        if (rewound.wasChoice) return;
+        await sendMessage(trimmed, {
+          guidedOverride: rewound.guided,
+          attachmentsOverride: [],
+          displayAttachments: rewound.displayAttachments,
+          forceRetitle: rewound.wasFirst,
+        });
+      } catch (err) {
+        setError(err instanceof ApiError ? localizeApiError(err, t) : null);
+      }
+    },
+    [isSending, rewindLastTurn, sendMessage, t],
+  );
+
   const requestGuidedReview = useCallback(async (partial = false) => {
     const guided = activeSession?.guided;
     if (!guided || !activeSessionId) return null;
@@ -1135,6 +1258,9 @@ export function useAIAssistantSessions(
     deleteSession,
     forkSession,
     sendMessage,
+    canEditLast,
+    rewindLastTurn,
+    editLastMessage,
     retryLastTurn,
     attachDocument,
     removeAttachment,
