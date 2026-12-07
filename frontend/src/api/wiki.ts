@@ -15,6 +15,7 @@ import type {
   FichaStatus,
   FileContent,
   FileNode,
+  GuidedCharacterSession,
   HistoryListResponse,
   LocalDevSessionStatus,
   MediaList,
@@ -363,6 +364,26 @@ export async function askAssistant(
     throw new ApiError(response.status, detail ?? `HTTP ${response.status}`, detail, code, params);
   }
   return (await response.json()) as AiAskResponse;
+}
+
+/**
+ * POST /api/{mundo}/ai/edit-last: rewind the last turn before the edited
+ * message is re-sent through the normal ask/stream boundary. For a guided
+ * session the response carries the restored public state (previous revision).
+ */
+export async function rewindLastTurn(
+  mundo: string,
+  request: {
+    prompt: string;
+    session_id?: string;
+    guided_session_id?: string;
+    base_revision?: number;
+  },
+): Promise<{ ok: boolean; guided_state?: GuidedCharacterSession }> {
+  return apiFetch(`/api/${encodeURIComponent(mundo)}/ai/edit-last`, {
+    method: "POST",
+    body: JSON.stringify(request),
+  });
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

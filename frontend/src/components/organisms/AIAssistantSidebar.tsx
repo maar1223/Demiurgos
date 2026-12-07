@@ -215,6 +215,12 @@ interface ChatScreenProps {
   onGuidedReview?: (proposal: EditProposal) => void | Promise<void>;
   /** S3/S7: continue the active guided draft in a new conversation. */
   forkSession: (sessionId: string) => Promise<string | null>;
+  /** True when the last user turn exists and no turn is in flight (S2). */
+  canEditLast: boolean;
+  /** Replace the last turn with the edited text (chat or guided free-text). */
+  editLastMessage: (prompt: string) => Promise<void>;
+  /** Rewind the last turn; a guided path/level turn reopens its choice card. */
+  rewindLastTurn: () => Promise<{ wasChoice: boolean } | null>;
 }
 
 interface ActivityEvidenceProps {
@@ -424,6 +430,14 @@ function TurnDetails({ turn }: { turn: AssistantTurnMetadata }) {
   );
 }
 
+/** Index of the last user message in the rendered list, or -1. */
+function lastUserIndexIn(messages: { role: string }[]): number {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    if (messages[index].role === "user") return index;
+  }
+  return -1;
+}
+
 function ChatScreen({
   mundo,
   section,
@@ -455,8 +469,14 @@ function ChatScreen({
   consentFlow,
   requestGuidedReview,
   forkSession,
+  canEditLast,
+  editLastMessage,
+  rewindLastTurn,
 }: ChatScreenProps) {
   const [input, setInput] = useState("");
+  // S3: composer-edit mode for the last turn only; older messages have none.
+  const [editingLast, setEditingLast] = useState(false);
+  const [editNotice, setEditNotice] = useState("");
   const [forkConfirmOpen, setForkConfirmOpen] = useState(false);
   const [consentMethodId, setConsentMethodId] = useState("factory");
   const [consentMethodTouched, setConsentMethodTouched] = useState(false);
@@ -657,6 +677,7 @@ function ChatScreen({
   const canReviewInCurrentSection =
     !guidedTargetSection || !section || section === guidedTargetSection;
   const lastMessage = messages[messages.length - 1];
+  const lastUserIndex = lastUserIndexIn(messages);
   // While the next guided turn is in flight, `guided.pending_question` is
   // still the PREVIOUS question. Rendering it again below the author's message
   // looks like the assistant repeated itself; the spinner is the progress cue.
@@ -672,9 +693,61 @@ function ChatScreen({
   // reuses the same "continue in a new conversation" action.
   const guidedMethodologyUpdate = activeSession?.guided?.methodology_update ?? null;
 
+  const isGuidedChoiceLabel = useCallback(
+    (content: string) => {
+      const value = content.trim();
+      return [
+        t("guided.path.explore"),
+        t("guided.path.fields"),
+        t("guided.level.principal"),
+        t("guided.level.secondary"),
+        t("guided.level.background"),
+      ].some((label) => label === value);
+    },
+    [t],
+  );
+
+  const handleStartEditLast = useCallback(
+    (content: string) => {
+      if (isSending || !canEditLast) return;
+      setEditingLast(true);
+      setEditNotice("");
+      setInput(content);
+      requestAnimationFrame(() => composerRef.current?.focus());
+    },
+    [canEditLast, isSending],
+  );
+
+  const cancelEditLast = useCallback(() => {
+    setEditingLast(false);
+    setEditNotice("");
+    setInput("");
+    composerRef.current?.focus();
+  }, []);
+
+  const handleChangeLastChoice = useCallback(async () => {
+    if (isSending) return;
+    try {
+      await rewindLastTurn();
+    } catch {
+      /* the hook surfaces the localized error */
+    }
+  }, [isSending, rewindLastTurn]);
+
   const handleSend = useCallback(() => {
     const trimmed = input.trim();
     if (isSending) return;
+    // S3/S4: the edit-mode send replaces the last turn instead of appending.
+    if (editingLast) {
+      if (!trimmed) return;
+      void (async () => {
+        await editLastMessage(trimmed);
+        setEditingLast(false);
+        setInput("");
+        setEditNotice(t("assistant.edit.done"));
+      })();
+      return;
+    }
     // An attachment is a complete turn on its own: ask for a summary (or the
     // image question) with the localized default when nothing was typed (S6).
     const onlyImages =
@@ -686,7 +759,7 @@ function ChatScreen({
     if (!prompt) return;
     sendMessage(prompt);
     setInput("");
-  }, [attachments, input, isSending, sendMessage, t]);
+  }, [attachments, editLastMessage, editingLast, input, isSending, sendMessage, t]);
 
   const handleAttachClick = useCallback(() => {
     fileInputRef.current?.click();
@@ -704,12 +777,17 @@ function ChatScreen({
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
+      if (e.key === "Escape" && editingLast) {
+        e.preventDefault();
+        cancelEditLast();
+        return;
+      }
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
         handleSend();
       }
     },
-    [handleSend],
+    [cancelEditLast, editingLast, handleSend],
   );
 
   const handleSuggestion = useCallback(
@@ -1038,6 +1116,9 @@ function ChatScreen({
                   msg.role === "user"
                     ? "bg-action text-action-text"
                     : "bg-surface text-primary",
+                  editingLast && i === lastUserIndex && msg.role === "user"
+                    ? "opacity-60"
+                    : "",
                 )}
               >
                 {msg.role === "assistant" ? (
@@ -1089,6 +1170,41 @@ function ChatScreen({
                     <div className="whitespace-pre-wrap break-words text-body">
                       {msg.content}
                     </div>
+                    {i === lastUserIndex && (
+                      editingLast ? (
+                        <p className="mt-1 text-[11px] opacity-80">
+                          {t("assistant.edit.editing")}
+                        </p>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            isGuidedChoiceLabel(msg.content)
+                              ? void handleChangeLastChoice()
+                              : handleStartEditLast(msg.content)
+                          }
+                          disabled={isSending || !canEditLast}
+                          aria-label={
+                            isGuidedChoiceLabel(msg.content)
+                              ? t("assistant.edit.changeChoice")
+                              : t("assistant.edit.aria")
+                          }
+                          title={
+                            isGuidedChoiceLabel(msg.content)
+                              ? t("assistant.edit.changeChoice")
+                              : t("assistant.edit.aria")
+                          }
+                          className="mt-1.5 flex items-center gap-1 rounded text-[11px] opacity-80 transition-opacity hover:opacity-100 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <Icon name="edit" size={12} />
+                          <span>
+                            {isGuidedChoiceLabel(msg.content)
+                              ? t("assistant.edit.changeChoice")
+                              : t("assistant.edit.aria")}
+                          </span>
+                        </button>
+                      )
+                    )}
                   </>
                 )}
               </div>
@@ -1534,13 +1650,29 @@ function ChatScreen({
             ))}
           </ul>
         )}
+        {editingLast && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mb-2 flex items-center justify-between gap-2 rounded-md border border-action/40 bg-action/5 px-2.5 py-1.5 text-xs text-primary"
+          >
+            <span>{t("assistant.edit.banner")}</span>
+            <button
+              type="button"
+              onClick={cancelEditLast}
+              className="rounded px-1.5 py-0.5 text-muted transition-colors hover:text-primary"
+            >
+              {t("assistant.edit.cancel")}
+            </button>
+          </div>
+        )}
         <div className="flex items-end gap-2">
           <textarea
             ref={composerRef}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder={t("assistant.composer.placeholder")}
+            placeholder={editingLast ? t("assistant.edit.banner") : t("assistant.composer.placeholder")}
             rows={2}
             className="min-w-0 flex-1 resize-none rounded-lg border border-edge bg-surface px-3 py-2 text-body text-primary placeholder:text-muted focus:border-action focus:outline-none focus:ring-1 focus:ring-action/50"
             disabled={confirmationPending || isSending}
@@ -1559,7 +1691,7 @@ function ChatScreen({
             <button
               type="button"
               onClick={handleAttachClick}
-              disabled={confirmationPending || isSending || Boolean(attaching)}
+              disabled={editingLast || confirmationPending || isSending || Boolean(attaching)}
               title={t("assistant.attach.hint")}
               className="flex h-9 w-9 items-center justify-center rounded-lg text-muted transition-colors hover:bg-surface-hover hover:text-primary disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
               aria-label={t("assistant.attach.aria")}
@@ -1615,16 +1747,28 @@ function ChatScreen({
                 disabled={
                   confirmationPending ||
                   Boolean(attaching) ||
-                  (!input.trim() && attachments.length === 0)
+                  (editingLast
+                    ? !input.trim()
+                    : !input.trim() && attachments.length === 0)
                 }
-                className="flex h-9 w-9 items-center justify-center rounded-lg bg-action text-action-text hover:bg-action-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors shrink-0"
-                aria-label={t("assistant.send.aria")}
+                className={cn(
+                  "flex h-9 items-center justify-center rounded-lg bg-action text-action-text hover:bg-action-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors shrink-0",
+                  editingLast ? "gap-1 px-3 text-xs font-medium" : "w-9",
+                )}
+                aria-label={editingLast ? t("assistant.edit.send") : t("assistant.send.aria")}
+                title={editingLast ? t("assistant.edit.send") : t("assistant.send.aria")}
               >
                 <Icon name="chevron-right" size={16} />
+                {editingLast && <span>{t("assistant.edit.send")}</span>}
               </button>
             )}
           </div>
         </div>
+        {editNotice && (
+          <p role="status" aria-live="polite" className="mt-1 text-xs text-action">
+            {editNotice}
+          </p>
+        )}
         <p className="mt-1 text-xs text-muted">
           {t("assistant.composer.hint")}
         </p>
@@ -1956,6 +2100,9 @@ export function AIAssistantSidebar({
           consentFlow={consentFlow}
           requestGuidedReview={sessions.requestGuidedReview}
           forkSession={sessions.forkSession}
+          canEditLast={sessions.canEditLast}
+          editLastMessage={sessions.editLastMessage}
+          rewindLastTurn={sessions.rewindLastTurn}
         />
       ) : (
         <HistoryScreen
