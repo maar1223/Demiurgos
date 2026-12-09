@@ -31,6 +31,7 @@ the requested root.
 from __future__ import annotations
 
 import os
+import sys
 import uuid
 from pathlib import Path
 
@@ -154,7 +155,13 @@ def merge_graph_mcp_server(config_path: Path) -> bool:
         data["mcp_servers"] = servers
 
     canonical = {
-        "command": "python3",
+        # The interpreter that runs provisioning is the app venv, the only one
+        # that has the wiki dependencies. A bare "python3" does not exist on
+        # Windows (2026-12-09), so the server never launched and the assistant
+        # lost world reading silently. ``sys.executable`` is the venv the
+        # installer invoked, and the "${env:DEMIURGOS_ROOT}" cwd keeps the entry
+        # point portable across installs.
+        "command": sys.executable or "python3",
         "cwd": GRAPH_MCP_APP_ROOT_EXPR,
         "args": [f"{GRAPH_MCP_APP_ROOT_EXPR}/{GRAPH_MCP_LAUNCHER_REL.as_posix()}"],
     }

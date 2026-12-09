@@ -19,6 +19,7 @@ These tests pin the provisioning contract:
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -51,7 +52,10 @@ def test_registers_launcher_when_absent(tmp_path):
     assert merge_graph_mcp_server(config) is True
 
     entry = _entry(config)
-    assert entry["command"] == "python3"
+    # The interpreter must be the one running provisioning (the app venv), never
+    # a bare name: Windows ships python.exe, not python3.exe, so a bare name
+    # leaves the assistant without world-reading tools (2026-12-09 defect).
+    assert entry["command"] == sys.executable
     assert entry["cwd"] == "${env:DEMIURGOS_ROOT}"
     assert entry["args"] == ["${env:DEMIURGOS_ROOT}/" + GRAPH_MCP_LAUNCHER_REL.as_posix()]
 
@@ -134,7 +138,12 @@ def test_never_hardcodes_author_data_or_a_world(tmp_path):
     serialized = yaml.safe_dump(_entry(config))
     assert "mundos" not in serialized.replace("mcp_launcher.py", "")
     assert "Vibrantes" not in serialized
-    assert str(REPO_ROOT) not in serialized
+    # The interpreter is a code path (the app venv), never author data; the
+    # entry point and cwd must stay portable and free of the checkout root.
+    entry = _entry(config)
+    assert str(REPO_ROOT) not in yaml.safe_dump(
+        {"cwd": entry["cwd"], "args": entry["args"]}
+    )
 
 
 def test_registered_launcher_resolves_the_data_root():
@@ -309,3 +318,19 @@ def test_provisioning_sequence_heals_an_existing_install(tmp_path):
         "${env:DEMIURGOS_ROOT}/" + GRAPH_MCP_LAUNCHER_REL.as_posix()
     ]
     assert data["mcp_servers"]["other"] == {"command": "other-binary"}
+
+
+def test_corrects_a_bare_python3_command(tmp_path):
+    """A profile written with the bare name is healed on the next run.
+
+    ``python3`` does not exist on Windows, so a profile that keeps it silently
+    disables the assistant's world-reading tools; the merge is corrective.
+    """
+    config = tmp_path / "config.yaml"
+    merge_graph_mcp_server(config)
+    data = _read_yaml(config)
+    data["mcp_servers"][GRAPH_MCP_SERVER_NAME]["command"] = "python3"
+    config.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+
+    assert merge_graph_mcp_server(config) is True
+    assert _entry(config)["command"] == sys.executable

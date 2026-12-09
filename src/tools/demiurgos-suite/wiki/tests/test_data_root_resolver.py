@@ -119,12 +119,26 @@ def test_pointer_records_the_path_only(tmp_path: Path):
     assert payload["data_root"] == str(root.resolve())
 
 
-def test_pointer_path_defaults_to_platformdirs_config_dir():
-    import platformdirs
+def test_pointer_path_defaults_to_the_location_the_launcher_uses():
+    """One pointer location per platform (2026-12-09 Windows defect).
 
-    expected = (
-        Path(platformdirs.user_config_dir(data_root.APP_NAME)) / data_root.POINTER_NAME
-    )
+    POSIX keeps ``platformdirs`` (``~/.config/demiurgos``). Windows must use
+    ``%APPDATA%\\demiurgos`` because that is where ``start-demiurgos.ps1`` and
+    ``install-demiurgos.ps1`` read and write it; ``platformdirs`` appends the
+    appauthor and resolves to ``%LOCALAPPDATA%\\demiurgos\\demiurgos``, a second
+    location the launcher never sees.
+    """
+    if os.name == "nt":
+        expected = (
+            Path(os.environ["APPDATA"]) / data_root.APP_NAME / data_root.POINTER_NAME
+        )
+    else:
+        import platformdirs
+
+        expected = (
+            Path(platformdirs.user_config_dir(data_root.APP_NAME))
+            / data_root.POINTER_NAME
+        )
     assert data_root.pointer_path() == expected
 
 
@@ -193,7 +207,12 @@ def test_pointer_path_falls_back_to_appdata_on_windows(
 def test_fallback_does_not_shadow_platformdirs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    """REQ-PLR-3: present platformdirs + a set XDG never uses the fallback."""
+    """REQ-PLR-3: present platformdirs + a set XDG never uses the fallback.
+
+    POSIX only: on Windows the documented pointer location is
+    ``%APPDATA%\\demiurgos`` - the one the PowerShell launcher and installer use -
+    so the stdlib path wins there by design (2026-12-09 defect).
+    """
     pd_root = tmp_path / "pd"
 
     class _StubPlatformdirs:
@@ -205,10 +224,12 @@ def test_fallback_does_not_shadow_platformdirs(
     monkeypatch.setattr(data_root, "_platformdirs", _StubPlatformdirs)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
 
-    assert (
-        data_root.pointer_path()
-        == pd_root / data_root.APP_NAME / data_root.POINTER_NAME
-    )
+    expected = pd_root / data_root.APP_NAME / data_root.POINTER_NAME
+    if os.name == "nt":
+        expected = (
+            Path(os.environ["APPDATA"]) / data_root.APP_NAME / data_root.POINTER_NAME
+        )
+    assert data_root.pointer_path() == expected
 
 
 def test_no_config_without_platformdirs_fails_loudly(
@@ -458,3 +479,19 @@ def test_state_root_falls_back_to_localappdata_on_windows(
     monkeypatch.setenv("LOCALAPPDATA", str(local))
 
     assert data_root.resolve_state_root(environ={}) == local / data_root.APP_NAME
+
+def test_pointer_path_follows_appdata_on_windows(tmp_path, monkeypatch):
+    """The Windows pointer lives where the PowerShell launcher reads it.
+
+    ``start-demiurgos.ps1`` and ``install-demiurgos.ps1`` both write
+    ``%APPDATA%\\demiurgos\\data-root.json``; the resolver must agree, or every
+    script that runs outside the launcher cannot find the author's data root
+    (2026-12-09 defect).
+    """
+    if os.name != "nt":
+        pytest.skip("Windows-only rule; POSIX keeps platformdirs")
+    monkeypatch.setenv("APPDATA", str(tmp_path / "Roaming"))
+
+    assert data_root.pointer_path() == (
+        tmp_path / "Roaming" / data_root.APP_NAME / data_root.POINTER_NAME
+    )

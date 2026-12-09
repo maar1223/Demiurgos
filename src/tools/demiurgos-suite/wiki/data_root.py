@@ -9,16 +9,20 @@ exactly three steps, applied in this order:
 1. ``DEMIURGOS_DATA_ROOT`` when it is set to a non-blank value. The value is
    returned as a normalized absolute path and the pointer is never rewritten.
 2. The bootstrap pointer written by :func:`write_pointer` — a small JSON record
-   in the OS config dir (``platformdirs.user_config_dir("demiurgos")`` when
-   ``platformdirs`` is importable, otherwise the stdlib fallback
-   ``$XDG_CONFIG_HOME``/``~/.config`` on POSIX or ``%APPDATA%`` on Windows)
-   that holds the data-root path ONLY, never author data.
+   in the OS config dir (``platformdirs.user_config_dir("demiurgos")`` on POSIX
+   when ``platformdirs`` is importable, otherwise the stdlib fallback
+   ``$XDG_CONFIG_HOME``/``~/.config``) that holds the data-root path ONLY, never
+   author data. Windows always uses the stdlib path ``%APPDATA%\demiurgos``:
+   ``platformdirs`` appends the appauthor there and would place the pointer in
+   ``%LOCALAPPDATA%\demiurgos\demiurgos``, a second location the PowerShell
+   launcher and installer never read.
 3. :class:`DataRootNotConfigured`.
 
 ``platformdirs`` is an optional dependency: the module soft-imports it and
-records availability in :data:`_HAS_PLATFORMDIRS`. The pointer location is
-preserved byte-for-byte when it is importable; the stdlib fallback activates
-ONLY on absence, so a host that already resolves the pointer keeps it.
+records availability in :data:`_HAS_PLATFORMDIRS`. On POSIX the pointer
+location is preserved byte-for-byte when it is importable and the stdlib
+fallback activates ONLY on absence, so a host that already resolves the pointer
+keeps it.
 
 There is deliberately NO code-relative fallback and NO default root: a missing
 configuration fails loudly instead of silently reading a path inside the code
@@ -102,12 +106,14 @@ def _is_windows() -> bool:
 
 
 def _fallback_config_dir() -> Path:
-    """Config dir used ONLY when ``platformdirs`` is unavailable.
+    """Config dir for the bootstrap pointer.
 
     POSIX: ``$XDG_CONFIG_HOME`` when set and non-blank, else ``~/.config``.
     Windows: ``%APPDATA%`` when set and non-blank, else ``~/AppData/Roaming``.
-    ``APP_NAME`` is always appended. This mirrors the platformdirs base only
-    for the hosts that would otherwise raise ``ImportError``.
+    ``APP_NAME`` is always appended. On Windows this is the CHOSEN location, not
+    a fallback: it is the one the PowerShell launcher and installer use, so
+    ``platformdirs`` (which appends the appauthor) is deliberately not consulted
+    there. Elsewhere it only replaces an absent ``platformdirs``.
     """
     if _is_windows():
         appdata = (os.environ.get("APPDATA") or "").strip()
@@ -155,6 +161,14 @@ def _state_dir(state_dir: Path | None) -> Path:
 def _config_dir(config_dir: Path | None) -> Path:
     if config_dir is not None:
         return Path(config_dir)
+    # ONE pointer location per platform. On Windows ``platformdirs`` appends the
+    # appauthor, so ``user_config_dir("demiurgos")`` resolves to
+    # ``%LOCALAPPDATA%\demiurgos\demiurgos`` - a second location the PowerShell
+    # launcher and installer, which read and write ``%APPDATA%\demiurgos``, never
+    # see. Using the stdlib fallback on Windows keeps the launcher, the installer
+    # and this resolver on the same file (2026-12-09 defect).
+    if _is_windows():
+        return _fallback_config_dir()
     if _HAS_PLATFORMDIRS:
         return Path(_platformdirs.user_config_dir(APP_NAME))
     return _fallback_config_dir()
