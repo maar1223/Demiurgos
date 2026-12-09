@@ -135,10 +135,15 @@ def test_merge_preserves_extra_entry_keys(tmp_path):
     )
     before = config.read_bytes()
 
-    assert merge_graph_mcp_server(config) is False
-    assert config.read_bytes() == before
+    # A bare "python3" is not canonical anymore: it does not exist on Windows,
+    # so the merge corrects the command and keeps every sibling key.
+    assert merge_graph_mcp_server(config) is True
+    assert config.read_bytes() != before
 
-    entry = yaml.safe_load(before)["mcp_servers"][GRAPH_MCP_SERVER_NAME]
+    entry = yaml.safe_load(config.read_text(encoding="utf-8"))["mcp_servers"][
+        GRAPH_MCP_SERVER_NAME
+    ]
+    assert entry["command"] == sys.executable
     assert entry["type"] == "stdio"
     assert entry["enabled"] is False
 
