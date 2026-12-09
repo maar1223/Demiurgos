@@ -13848,12 +13848,29 @@ def _system_launcher_path() -> Path:
         # Dev checkout. Keep the literal _CODE_ROOT-relative resolutions: the
         # payload manifest derives shipped resources from them.
         if os.name == "nt":
-            return _CODE_ROOT / "scripts" / "start-demiurgos.ps1"
-        return _CODE_ROOT / "scripts" / "start-demiurgos.sh"
+            return _resolve_dev_launcher(_CODE_ROOT / "scripts" / "start-demiurgos.ps1")
+        return _resolve_dev_launcher(_CODE_ROOT / "scripts" / "start-demiurgos.sh")
     base = install_root / "current"
     if os.name == "nt":
-        return base / "scripts" / "start-demiurgos.ps1"
-    return base / "scripts" / "start-demiurgos.sh"
+        return _resolve_dev_launcher(base / "scripts" / "start-demiurgos.ps1")
+    return _resolve_dev_launcher(base / "scripts" / "start-demiurgos.sh")
+
+
+def _resolve_dev_launcher(primary: Path) -> Path:
+    """Return *primary* when it exists, else the sibling at the base directory.
+
+    Windows ships the launchers at the repository root (``start-demiurgos.ps1``)
+    while only the POSIX script lives under ``scripts/``; pinning the resolver to
+    ``scripts/`` reported "System launcher missing" and failed the in-app restart
+    closed (2026-12-09 defect). The sibling is built from ``primary.name`` on
+    purpose: a second ``_CODE_ROOT / "<literal>"`` chain would change the payload
+    manifest. When neither exists the canonical path is returned so the warning
+    still names it.
+    """
+    if primary.is_file():
+        return primary
+    sibling = primary.parent.parent / primary.name
+    return sibling if sibling.is_file() else primary
 
 
 _SYSTEM_LAUNCHER = _system_launcher_path
