@@ -906,11 +906,15 @@ def serialize_entity(
         raise FichaValidationError("unauthorized entity target")
     if existing_targets and target in existing_targets:
         raise FichaValidationError("entity slug collision")
-    provenance = candidate.provenance or [provenance_default]
+    # The provenance trail is NOT written into the author's file. The guided
+    # session state already persists ``candidate.provenance``
+    # (``guided_session_store``), so the frontmatter copy was duplication that
+    # grew without bound: one sheet reached 76 run-id lines, 40% of the file
+    # (2026-12-09). ``provenance_default`` is accepted for API compatibility and
+    # no longer reaches the emitted bytes.
     frontmatter_values = {
         "type": type_label, "schema_version": 1, "id": slug,
         "title": title, "status": "draft" if partial else "proposed",
-        "provenance": list(provenance),
     }
     # Flow-declared envelope fields. Accepted canon wins; the Author is
     # reviewing a still-proposed entity (``status: proposed``), so an answered

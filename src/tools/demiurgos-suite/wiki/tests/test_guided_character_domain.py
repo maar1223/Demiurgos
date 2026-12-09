@@ -369,7 +369,6 @@ def test_ficha_is_additive_v1_and_validates_slug_collisions() -> None:
         "id": "aria-storm",
         "title": "Aria Storm",
         "status": "proposed",
-        "provenance": ["graph:read:lore/a.md"],
     }
     for section in ("## Psicología y Carácter", "## Motivaciones", "## Pendientes"):
         assert section in body
@@ -381,7 +380,7 @@ def test_ficha_is_additive_v1_and_validates_slug_collisions() -> None:
     assert "```yaml" not in body
     assert "two origins" in body
     assert "Unknown Order" in body
-    # Provenance stays in the frontmatter; the body never leaks it.
+    # The trail never reaches the file: no frontmatter key, no body leak.
     assert "graph:search:order" not in body
     # A legacy ficha remains an untouched collision target; serialization is diskless and additive.
     legacy_target = "personajes/legacy-aria.md"
@@ -563,7 +562,8 @@ def test_system_serializer_writes_the_kernel_section_and_type() -> None:
     assert metadata["origen"] == "los dioses"
     assert metadata["exigencia"] == "una ofrenda"
     assert metadata["limite"] == "no crea materia"
-    assert metadata["provenance"] == ["guided-sistema-v1"]
+    # The trail stays in the session store, never in the author's file.
+    assert "provenance" not in metadata
     assert "## Identity" in body
     from okf_contract import validate
 
@@ -654,7 +654,7 @@ def test_chronology_serializer_writes_the_kernel_section_and_type() -> None:
     assert metadata["id"] == "la-caida"
     assert metadata["evento"] == "El imperio se parte en dos"
     assert metadata["fecha"] == "año 412"
-    assert metadata["provenance"] == ["guided-cronologia-v1"]
+    assert "provenance" not in metadata
     assert "## Identity" in body
     from okf_contract import validate
 
@@ -771,7 +771,7 @@ def test_entity_serializer_writes_lore_and_the_class() -> None:
     assert metadata["id"] == "ruinas-de-vhal"
     assert metadata["clase"] == "lugar"
     assert metadata["rasgo"] == "Marca el límite del reino"
-    assert metadata["provenance"] == ["guided-entidad-v1"]
+    assert "provenance" not in metadata
     from okf_contract import validate
 
     validation = validate(proposal.content)
@@ -892,3 +892,22 @@ def test_ordinary_serialization_stays_proposed_without_pending_section() -> None
     frontmatter = proposal.content.split("---\n", 2)[1]
     assert yaml.safe_load(frontmatter)["status"] == "proposed"
     assert "## Notas y pendientes" not in proposal.content
+
+
+def test_serialized_ficha_carries_no_provenance_block() -> None:
+    """The trail belongs to the session, never to the author's file.
+
+    The frontmatter copy duplicated a list the guided session state already
+    owns (``guided_session_store`` persists ``candidate.provenance``) and grew
+    without bound: one character sheet reached 76 lines of run ids, 40% of the
+    file (2026-12-09).
+    """
+    candidate = CandidateState(provenance=["hermes:run:run_a", "hermes:run:run_b"])
+
+    proposal = serialize_ficha(
+        candidate, world="vibrantes", slug="ganic", title="Ganic"
+    )
+
+    frontmatter = proposal.content.split("---\n", 2)[1]
+    assert "provenance" not in yaml.safe_load(frontmatter)
+    assert candidate.provenance == ["hermes:run:run_a", "hermes:run:run_b"]
