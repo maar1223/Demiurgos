@@ -155,6 +155,14 @@ def _state_dir(state_dir: Path | None) -> Path:
 def _config_dir(config_dir: Path | None) -> Path:
     if config_dir is not None:
         return Path(config_dir)
+    # ONE pointer location per platform. On Windows ``platformdirs`` appends the
+    # appauthor, so ``user_config_dir("demiurgos")`` resolves to
+    # ``%LOCALAPPDATA%\demiurgos\demiurgos`` - a second location the PowerShell
+    # launcher and installer, which read and write ``%APPDATA%\demiurgos``, never
+    # see. Using the stdlib fallback on Windows keeps the launcher, the installer
+    # and this resolver on the same file (2026-12-09 defect).
+    if _is_windows():
+        return _fallback_config_dir()
     if _HAS_PLATFORMDIRS:
         return Path(_platformdirs.user_config_dir(APP_NAME))
     return _fallback_config_dir()

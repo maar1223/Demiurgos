@@ -119,12 +119,26 @@ def test_pointer_records_the_path_only(tmp_path: Path):
     assert payload["data_root"] == str(root.resolve())
 
 
-def test_pointer_path_defaults_to_platformdirs_config_dir():
-    import platformdirs
+def test_pointer_path_defaults_to_the_location_the_launcher_uses():
+    """One pointer location per platform (2026-12-09 Windows defect).
 
-    expected = (
-        Path(platformdirs.user_config_dir(data_root.APP_NAME)) / data_root.POINTER_NAME
-    )
+    POSIX keeps ``platformdirs`` (``~/.config/demiurgos``). Windows must use
+    ``%APPDATA%\\demiurgos`` because that is where ``start-demiurgos.ps1`` and
+    ``install-demiurgos.ps1`` read and write it; ``platformdirs`` appends the
+    appauthor and resolves to ``%LOCALAPPDATA%\\demiurgos\\demiurgos``, a second
+    location the launcher never sees.
+    """
+    if os.name == "nt":
+        expected = (
+            Path(os.environ["APPDATA"]) / data_root.APP_NAME / data_root.POINTER_NAME
+        )
+    else:
+        import platformdirs
+
+        expected = (
+            Path(platformdirs.user_config_dir(data_root.APP_NAME))
+            / data_root.POINTER_NAME
+        )
     assert data_root.pointer_path() == expected
 
 
@@ -193,7 +207,12 @@ def test_pointer_path_falls_back_to_appdata_on_windows(
 def test_fallback_does_not_shadow_platformdirs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    """REQ-PLR-3: present platformdirs + a set XDG never uses the fallback."""
+    """REQ-PLR-3: present platformdirs + a set XDG never uses the fallback.
+
+    POSIX only: on Windows the documented pointer location is
+    ``%APPDATA%\\demiurgos`` - the one the PowerShell launcher and installer use -
+    so the stdlib path wins there by design (2026-12-09 defect).
+    """
     pd_root = tmp_path / "pd"
 
     class _StubPlatformdirs:
@@ -205,10 +224,12 @@ def test_fallback_does_not_shadow_platformdirs(
     monkeypatch.setattr(data_root, "_platformdirs", _StubPlatformdirs)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
 
-    assert (
-        data_root.pointer_path()
-        == pd_root / data_root.APP_NAME / data_root.POINTER_NAME
-    )
+    expected = pd_root / data_root.APP_NAME / data_root.POINTER_NAME
+    if os.name == "nt":
+        expected = (
+            Path(os.environ["APPDATA"]) / data_root.APP_NAME / data_root.POINTER_NAME
+        )
+    assert data_root.pointer_path() == expected
 
 
 def test_no_config_without_platformdirs_fails_loudly(
