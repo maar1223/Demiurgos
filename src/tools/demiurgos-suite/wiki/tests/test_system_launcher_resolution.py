@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """Dispatch-time launcher resolution (S1/S2 of system-restart-uses-running-root).
 
 After an update flips ``<install_root>/current``, an in-app restart must run
@@ -100,3 +100,19 @@ def test_system_launcher_dev_checkout_prefers_the_scripts_copy(tmp_path, monkeyp
     monkeypatch.delenv("DEMIURGOS_ROOT", raising=False)
 
     assert api_server._system_launcher_path() == code / "scripts" / _LAUNCHER
+
+def test_system_launcher_installed_layout_keeps_the_scripts_copy(tmp_path, monkeypatch):
+    """The installed layout never falls back to a root launcher.
+
+    The payload puts the launcher under ``current/scripts/``; a missing file
+    there is a broken install and must keep naming the canonical path, so the
+    boot warning still points at what to fix (2026-12-09 review).
+    """
+    root = tmp_path / "install"
+    current = root / "current"
+    current.mkdir(parents=True)
+    (current / _LAUNCHER).write_text("", encoding="utf-8")
+    monkeypatch.setattr(api_server, "_CODE_ROOT", tmp_path / "elsewhere")
+    monkeypatch.setenv("DEMIURGOS_ROOT", str(current))
+
+    assert api_server._system_launcher_path() == current / "scripts" / _LAUNCHER

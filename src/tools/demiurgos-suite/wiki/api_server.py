@@ -13841,7 +13841,9 @@ app.include_router(
 # ``scripts/start-demiurgos.ps1``. It is resolved at DISPATCH time through the
 # installed root's ``current`` so a restart after an update starts the newly
 # installed version, not the one this process loaded at boot; a dev checkout
-# keeps ``_CODE_ROOT``.
+# keeps ``_CODE_ROOT`` and ships the Windows launcher at the repository root
+# (``scripts/`` carries only the POSIX script), so that branch resolves the
+# launcher that exists instead of warning that it is missing (2026-12-09).
 def _system_launcher_path() -> Path:
     install_root = _install_root()
     if install_root is None:
@@ -13852,8 +13854,8 @@ def _system_launcher_path() -> Path:
         return _resolve_dev_launcher(_CODE_ROOT / "scripts" / "start-demiurgos.sh")
     base = install_root / "current"
     if os.name == "nt":
-        return _resolve_dev_launcher(base / "scripts" / "start-demiurgos.ps1")
-    return _resolve_dev_launcher(base / "scripts" / "start-demiurgos.sh")
+        return base / "scripts" / "start-demiurgos.ps1"
+    return base / "scripts" / "start-demiurgos.sh"
 
 
 def _resolve_dev_launcher(primary: Path) -> Path:
