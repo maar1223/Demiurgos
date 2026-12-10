@@ -314,10 +314,14 @@ class TestNoBrowserSuppression:
     def test_start_action_still_calls_open_browser(self):
         """The suppression switch is INSIDE open_browser: `start` keeps its
         behavior in interactive use, and every caller (start, future flags)
-        inherits the headless guard."""
+        inherits the headless guard.
+
+        Since 2026-12-10 the call is gated on the stack not being up already,
+        so `start` on a live stack does not open a second window.
+        """
         text = _text(PORTABLE_LAUNCHER)
         main_block = text[text.index("main()"):]
-        assert 'start) start_services; open_browser "http://127.0.0.1:$API_PORT"' in main_block
+        assert '[ "$was_up" = "0" ] && open_browser "http://127.0.0.1:$API_PORT"' in main_block
 
 
 class TestPowerShell51Contract:
@@ -540,3 +544,37 @@ class TestSystemControlDispatch:
     def test_missing_launcher_yields_clear_error_not_stale_dispatch(self):
         text = _text(SYSTEM_CONTROL)
         assert "launcher not available" in text
+
+class TestOneWindowPerBoot:
+    """A stack that is already running must not open a second browser window.
+
+    2026-12-10 report: every `start` on a live stack opened another window,
+    because the browser launch did not distinguish "I booted it" from "it was
+    already up".
+    """
+
+    def test_posix_start_opens_the_browser_only_when_it_boots(self):
+        text = _text(PORTABLE_LAUNCHER)
+        start_branch = text[text.index("        start)"):]
+        start_branch = start_branch[: start_branch.index(";;")]
+        assert "port_is_listening \"$API_PORT\"" in start_branch
+        assert '[ "$was_up" = "0" ] && open_browser' in start_branch
+
+    def test_posix_restart_never_opens_the_browser(self):
+        text = _text(PORTABLE_LAUNCHER)
+        restart_branch = text[text.index("        restart)"):]
+        restart_branch = restart_branch[: restart_branch.index(";;")]
+        assert "open_browser" not in restart_branch
+
+    def test_ps_start_opens_the_browser_only_when_it_boots(self):
+        text = _text(PS_STACK)
+        assert "param([switch]$OpenBrowser)" in text
+        assert "if ($OpenBrowser) { Open-Browser }" in text
+        assert 'Show-Startup -OpenBrowser:(-not (Test-PortListening $apiPort))' in text
+
+    def test_ps_restart_never_opens_the_browser(self):
+        text = _text(PS_STACK)
+        restart_branch = text[text.index('"restart" {'):]
+        restart_branch = restart_branch[: restart_branch.index("}")]
+        assert "Show-Startup" in restart_branch
+        assert "OpenBrowser" not in restart_branch

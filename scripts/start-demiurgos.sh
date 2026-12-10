@@ -1062,7 +1062,14 @@ main() {
         # gateway is optional and warms in the background; waiting for it (a
         # 20 s TCP timeout on a runtime that serves through a socket) made
         # every start feel like a slow cold boot.
-        start) start_services; open_browser "http://127.0.0.1:$API_PORT"; show_status ;;
+        start)
+            # One window per boot: a stack that is already listening must not
+            # open another tab/window when the user runs `start` again.
+            was_up=0
+            port_is_listening "$API_PORT" && was_up=1
+            start_services
+            [ "$was_up" = "0" ] && open_browser "http://127.0.0.1:$API_PORT"
+            show_status ;;
         # Restart does NOT reopen the browser: the already-open tab detects the
         # backend is back and reloads itself (auto-reload in the Navbar), so
         # opening a new tab would double-enter the app.
