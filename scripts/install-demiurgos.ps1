@@ -869,6 +869,27 @@ function Install-DesktopEntries {
     }
 }
 
+# A stack that dies while the user is away (suspend, crash) must come back
+# without them. A 5-minute idempotent `start` covers logon and resume, needs no
+# resident process, and needs no admin: the task runs as the current user with
+# -NoBrowser, so it never pops a window. Best effort: a failure warns.
+function Install-AutoStartTask {
+    $launcher = Join-Path $installRoot "current\scripts\start-demiurgos.ps1"
+    if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) {
+        Warn "no scripts\start-demiurgos.ps1 in the payload; the auto-start task is skipped"
+        return
+    }
+    $shell = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
+    $action = "`"$shell`" -NoProfile -ExecutionPolicy Bypass -File `"$launcher`" start -NoBrowser"
+    try {
+        & schtasks.exe /create /tn "Demiurgos-AutoStart" /tr $action /sc minute /mo 5 /f | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "schtasks exit $LASTEXITCODE" }
+        Write-Host "install-demiurgos: auto-start task registered (every 5 minutes, headless)"
+    } catch {
+        Warn "could not register the auto-start task: $($_.Exception.Message)"
+    }
+}
+
 # The in-app updater sets DEMIURGOS_RESTART_AFTER_INSTALL=1: the installer is
 # detached, flips `current`, and must bring the stack up on the new bytes so the
 # running process does not keep serving the previous version. A manual/fresh
@@ -934,6 +955,7 @@ try {
         # earlier install that predates the runtime, is repaired by re-running
         # the installer without reinstalling the app.
         Install-DesktopEntries
+        Install-AutoStartTask
         Invoke-HermesProvision
         Invoke-GraphMcpProvision
         # Repair the seed tree too: a user whose folder was deleted (or an
@@ -957,6 +979,7 @@ try {
     Invoke-GraphMcpProvision
     Invoke-DataRootBootstrap
     Install-DesktopEntries
+    Install-AutoStartTask
     Remove-OldVersions
 
     if ($env:DEMIURGOS_RESTART_AFTER_INSTALL -eq "1") {

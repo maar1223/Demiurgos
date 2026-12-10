@@ -681,6 +681,57 @@ install_desktop_icon() {
     fi
     printf 'install-demiurgos: desktop icon at %s\n' "$target" >&2
 }
+# --- keep-alive timer (stack comes back without the user) --------------------
+# A stack that dies while the user is away (suspend, crash) must come back by
+# itself. A user timer that runs an idempotent `start` every 5 minutes covers
+# logon, resume and a crash, needs no root and no resident process, and boots
+# headless (DEMIURGOS_NO_BROWSER=1) so it never pops a window. Best effort: a
+# host without a user session bus gets a warning, never a failed install.
+install_autostart_timer() {
+    local unit_dir="$HOME/.config/systemd/user" app_root="$INSTALL_ROOT/current"
+    command -v systemctl >/dev/null 2>&1 || return 0
+    [ -x "$app_root/scripts/start-demiurgos.sh" ] || {
+        warn "no scripts/start-demiurgos.sh in the payload; the keep-alive timer is skipped"
+        return 0
+    }
+    mkdir -p "$unit_dir" 2>/dev/null || {
+        warn "cannot create $unit_dir; the keep-alive timer is skipped"
+        return 0
+    }
+    cat > "$unit_dir/demiurgos-keepalive.service" <<EOF 2>/dev/null || {
+[Unit]
+Description=Demiurgos keep-alive (idempotent start)
+
+[Service]
+Type=oneshot
+Environment=DEMIURGOS_NO_BROWSER=1
+ExecStart=$app_root/scripts/start-demiurgos.sh start
+EOF
+        warn "cannot write the keep-alive unit; skipped"
+        return 0
+    }
+    cat > "$unit_dir/demiurgos-keepalive.timer" <<EOF 2>/dev/null || {
+[Unit]
+Description=Keep the Demiurgos stack alive after suspend or a crash
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+        warn "cannot write the keep-alive timer; skipped"
+        return 0
+    }
+    systemctl --user daemon-reload 2>/dev/null || true
+    if systemctl --user enable --now demiurgos-keepalive.timer 2>/dev/null; then
+        printf 'install-demiurgos: keep-alive timer enabled (every 5 minutes, headless)\n' >&2
+    else
+        warn "could not enable the keep-alive timer (no user session bus?); units written to $unit_dir"
+    fi
+}
 
 # --- data-root bootstrap-once + .env seed (4.9, S0-A) ------------------------
 
@@ -1041,6 +1092,7 @@ if [ -L "$INSTALL_ROOT/current" ] && [ "$(readlink "$INSTALL_ROOT/current")" = "
     # installer without reinstalling the app. Provisioning is idempotent.
     install_desktop_entry
     install_desktop_icon
+    install_autostart_timer
     mkdir -p "$STAGING_ROOT"
     provision_hermes_runtime
     provision_graph_mcp
@@ -1067,6 +1119,7 @@ provision_graph_mcp
     bootstrap_data_root
     install_desktop_entry
     install_desktop_icon
+    install_autostart_timer
     prune_old_versions
 
     if [ "${DEMIURGOS_RESTART_AFTER_INSTALL:-0}" = "1" ]; then
