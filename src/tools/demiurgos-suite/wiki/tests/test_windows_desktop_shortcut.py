@@ -86,7 +86,8 @@ def test_ci_exercises_a_real_shortcut_and_reads_it_back():
     """A parse check cannot prove a .lnk works; the runner reads it back."""
     text = _text(CI_WF)
     assert "CreateShortcut" in text
-    assert "the desktop icon must stay opt-in" in text
+    # The owner rule (2026-12-10): both entries, so the gate asserts two.
+    assert "expected both shortcuts with -Desktop" in text
     assert "demiurgos.ico" in text
 
 
@@ -133,7 +134,7 @@ def test_helper_sets_the_icon_with_index_zero():
     assert '.IconLocation = "$icon,0"' in text
 
 
-def test_helper_keeps_the_desktop_icon_opt_in():
+def test_helper_gates_the_desktop_write_behind_the_switch():
     text = _text(SHORTCUT_LIB)
     body = text[text.index("function Install-DemiurgosShortcuts"):]
     guard = body.index("if ($Desktop)")
@@ -179,13 +180,13 @@ def test_launcher_handles_install_before_any_runtime_work():
     install_branch = text.index('if ($Action -eq "install")')
     assert install_branch < text.index("Load-DataRootEnv")
     assert install_branch < text.index("switch ($Action)")
-    assert "Install-DemiurgosShortcuts -AppRoot $appRoot" in text
+    assert "Install-DemiurgosShortcuts -AppRoot $appRoot -Desktop" in text
 
 
-def test_installer_writes_the_start_menu_entry_and_survives_failure():
+def test_installer_writes_both_entries_and_survives_failure():
     text = _text(PS_INSTALLER)
-    assert "Install-DemiurgosShortcuts -AppRoot $appRoot" in text
-    block = text[text.index("function Install-StartMenuShortcut"):]
+    assert "Install-DemiurgosShortcuts -AppRoot $appRoot -Desktop" in text
+    block = text[text.index("function Install-DesktopEntries"):]
     body = block[: block.index("\n}\n")]
     # Non-fatal: a missing helper or a failed write degrades to a warning.
     assert "Warn " in body
@@ -198,7 +199,7 @@ def test_installer_repairs_the_entry_on_a_same_version_rerun():
     end = text.index("\n    }\n", start)
     early_exit = text[start:end]
     assert "nothing to do" in early_exit
-    assert "Install-StartMenuShortcut" in early_exit
+    assert "Install-DesktopEntries" in early_exit
 
 
 def test_fresh_install_writes_the_entry_after_the_bootstrap():
@@ -213,18 +214,18 @@ def test_fresh_install_writes_the_entry_after_the_bootstrap():
     # Anchor on the fresh-install steps, not on the whole main region: the
     # already-current repair path also mentions the call, and before it.
     fresh = main[main.index("Invoke-CommitStaging"):]
-    assert "Install-StartMenuShortcut" in fresh, (
+    assert "Install-DesktopEntries" in fresh, (
         "a fresh install never writes the Start Menu entry"
     )
     assert fresh.index("Invoke-DataRootBootstrap") < fresh.index(
-        "Install-StartMenuShortcut"
+        "Install-DesktopEntries"
     )
     # The helper reads the entry template from <install_root>\current, so the
     # commit that creates the junction must precede the write.
     assert (
         fresh.index("Invoke-CommitStaging")
         < fresh.index("Invoke-DataRootBootstrap")
-        < fresh.index("Install-StartMenuShortcut")
+        < fresh.index("Install-DesktopEntries")
     )
 
 
@@ -234,12 +235,12 @@ def test_seed_only_stays_bootstrap_only():
     seed = text[
         text.index('if ($env:DEMIURGOS_SEED_ONLY -eq "1")') : text.index("# --- main")
     ]
-    assert "Install-StartMenuShortcut" not in seed
+    assert "Install-DesktopEntries" not in seed
 
 
 def test_helper_is_loaded_from_the_installed_app_root():
     text = _text(PS_INSTALLER)
-    body = text[text.index("function Install-StartMenuShortcut"):]
+    body = text[text.index("function Install-DesktopEntries"):]
     body = body[: body.index("\n}\n")]
     assert 'Join-Path $installRoot "current"' in body
     assert "scripts\\lib\\desktop-shortcut.ps1" in body
@@ -314,3 +315,54 @@ def test_start_menu_only_by_default(tmp_path):
     assert "COUNT=1" in result.stdout
     assert (programs / "Demiurgos.lnk").is_file()
     assert not (desktop / "Demiurgos.lnk").exists()
+
+
+@_NEEDS_WINDOWS
+def test_helper_really_writes_both_shortcuts_and_reads_them_back(tmp_path):
+    """Execute the real helper and read the two .lnk files back.
+
+    The text assertions cannot prove a .lnk is launchable; this one runs the
+    helper the installers call (with ``-Desktop``) inside a temporary tree and
+    reads target, arguments and working directory through WScript.Shell.
+    """
+    app = tmp_path / "current"
+    (app / "scripts" / "lib").mkdir(parents=True)
+    (app / "scripts" / "start-demiurgos.ps1").write_text("# stub\n", encoding="ascii")
+    lib = app / "scripts" / "lib" / "desktop-shortcut.ps1"
+    shutil.copy2(SHORTCUT_LIB, lib)
+    programs = tmp_path / "Programs"
+    desktop = tmp_path / "Desktop"
+    desktop.mkdir()
+
+    script = (
+        f". '{lib}'; "
+        f"$w = Install-DemiurgosShortcuts -AppRoot '{app}' -Desktop "
+        f"-ProgramsDirectory '{programs}' -DesktopDirectory '{desktop}'; "
+        "$w | ForEach-Object { $_ }"
+    )
+    result = subprocess.run(
+        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script],
+        capture_output=True, text=True, timeout=120,
+    )
+    assert result.returncode == 0, result.stderr
+    assert (programs / "Demiurgos.lnk").is_file(), result.stdout + result.stderr
+    assert (desktop / "Demiurgos.lnk").is_file(), result.stdout + result.stderr
+
+    read = (
+        "(New-Object -ComObject WScript.Shell).CreateShortcut('"
+        f"{desktop / 'Demiurgos.lnk'}').TargetPath; "
+        "(New-Object -ComObject WScript.Shell).CreateShortcut('"
+        f"{desktop / 'Demiurgos.lnk'}').Arguments; "
+        "(New-Object -ComObject WScript.Shell).CreateShortcut('"
+        f"{desktop / 'Demiurgos.lnk'}').WorkingDirectory"
+    )
+    out = subprocess.run(
+        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", read],
+        capture_output=True, text=True, timeout=120,
+    )
+    assert out.returncode == 0, out.stderr
+    lines = [ln.strip() for ln in out.stdout.splitlines() if ln.strip()]
+    assert "powershell.exe" in lines[0].lower()
+    assert "start-demiurgos.ps1" in lines[1]
+    assert "-NoProfile" in lines[1] and "-ExecutionPolicy" in lines[1]
+    assert str(app) in lines[2]

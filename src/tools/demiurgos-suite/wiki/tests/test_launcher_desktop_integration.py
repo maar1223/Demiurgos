@@ -1,17 +1,18 @@
 # -*- coding: utf-8 -*-
-"""Desktop integration contract: menu entry automatic, Desktop icon opt-in.
+"""Desktop integration contract: menu entry and Desktop icon, both automatic.
 
-Two separate contracts, deliberately not one:
+One contract since 2026-12-10 (owner decision):
 
 - the **applications-menu** entry is standard installer behavior. The
   installer writes it on Linux from the shipped template, read as DATA — the
   installer never executes payload files (``test_installer_never_executes_
   payload_files``), so it may not call ``start-demiurgos.sh install``.
-- the visible **Desktop icon** is the user's own space: it is only written on
-  explicit request (``start-demiurgos.sh install --desktop``). A copied-down
+- the visible **Desktop icon** is written too, by the installer and by
+  ``start-demiurgos.sh install``, so a fresh device is enterable without a
+  second command. ``--desktop`` is still accepted and is a no-op. A copied-down
   ``.desktop`` shows up as an "Untrusted application launcher" on
-  GNOME/Nautilus until it is marked ``metadata::trusted``, so creating it
-  behind the user's back looks broken instead of helpful.
+  GNOME/Nautilus until it is marked ``metadata::trusted``, so the icon writer
+  sets that flag when ``gio`` is available.
 
 Both locations follow the freedesktop contract: a localized desktop keeps its
 folder in ``user-dirs.dirs`` (``~/Escritorio``, ``~/Documenti``, ...), so the
@@ -158,13 +159,13 @@ def test_each_xdg_user_dir_reads_its_own_key(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# `install` = menu entry; `install --desktop` = menu entry + Desktop icon
+# `install` writes BOTH entries; `--desktop` is accepted and is a no-op
 # ---------------------------------------------------------------------------
 
 
 @_POSIX_BASH
-def test_install_writes_the_menu_entry_and_no_desktop_icon(tmp_path):
-    """The menu entry is standard; the Desktop stays untouched without the flag."""
+def test_install_writes_both_entries(tmp_path):
+    """A fresh device is enterable from the menu and from the Desktop."""
     (tmp_path / "home" / "Escritorio").mkdir(parents=True, exist_ok=True)
     _write_user_dirs(tmp_path, 'XDG_DESKTOP_DIR="$HOME/Escritorio"')
 
@@ -172,8 +173,11 @@ def test_install_writes_the_menu_entry_and_no_desktop_icon(tmp_path):
     assert result.returncode == 0, result.stderr
 
     menu = tmp_path / "data" / "applications" / MENU_NAME
+    icon = tmp_path / "home" / "Escritorio" / MENU_NAME
     assert menu.is_file(), result.stdout + result.stderr
     assert stat.S_IMODE(menu.stat().st_mode) == 0o644
+    assert icon.is_file(), result.stdout + result.stderr
+    assert stat.S_IMODE(icon.stat().st_mode) == 0o755
     # The placeholder is substituted so the entry survives moves and upgrades.
     entry = menu.read_text(encoding="utf-8")
     assert "@PROJECT_ROOT@" not in entry
@@ -181,7 +185,6 @@ def test_install_writes_the_menu_entry_and_no_desktop_icon(tmp_path):
     # The dev checkout points at the stable wrapper, never at a versioned path.
     assert exec_line.endswith("/scripts/demiurgos start")
     assert "current/scripts" not in exec_line
-    assert not (tmp_path / "home" / "Escritorio" / MENU_NAME).exists()
 
 
 @_POSIX_BASH
@@ -234,10 +237,18 @@ def test_install_desktop_skips_the_icon_when_the_folder_is_read_only(tmp_path):
 
 
 @_POSIX_BASH
-def test_usage_documents_the_desktop_flag(tmp_path):
+def test_usage_no_longer_requires_the_desktop_flag(tmp_path):
+    """The flag is gone from usage; passing it stays accepted (no-op)."""
     result = _run_cli(tmp_path, "__not_an_action__")
     assert result.returncode == 2
-    assert "--desktop" in result.stderr
+    assert "install" in result.stderr
+    assert "--desktop" not in result.stderr
+
+    desktop = tmp_path / "home" / "Escritorio"
+    desktop.mkdir(parents=True, exist_ok=True)
+    _write_user_dirs(tmp_path, 'XDG_DESKTOP_DIR="$HOME/Escritorio"')
+    legacy = _run_cli(tmp_path, "install", "--desktop")
+    assert legacy.returncode == 0, legacy.stderr
 
 
 @_POSIX_BASH
@@ -466,3 +477,80 @@ def test_icon_referenced_by_the_template_exists_and_ships():
     entry = _text(DESKTOP_TEMPLATE)
     assert f"Icon=@PROJECT_ROOT@/docs/Logos-Demiurgos/dorado/01_svg_dorado/letra-D-6tonos.svg" in entry
     assert ICON.is_file()
+
+
+def _installer_icon_harness() -> str:
+    """The icon writer plus its dependencies, extracted from the installer."""
+    text = _text(INSTALLER)
+
+    def grab(name: str) -> str:
+        start = text.index(f"{name}() {{")
+        end = text.index("\n}\n", start) + len("\n}\n")
+        return text[start:end]
+
+    return (
+        'DESKTOP_TEMPLATE_REL="desktop/Demiurgos.desktop"\n'
+        + grab("applications_dir")
+        + "\n"
+        + grab("install_entrypoint")
+        + "\n"
+        + grab("desktop_icon_dir")
+        + "\n"
+        + grab("install_desktop_icon")
+        + "\ninstall_desktop_icon\n"
+    )
+
+
+@_POSIX_BASH
+def test_installer_writes_the_desktop_icon_on_linux(tmp_path):
+    """Owner rule, 2026-12-10: the installer writes the visible Desktop icon."""
+    root = tmp_path / "install"
+    (root / "current" / "desktop").mkdir(parents=True)
+    (root / "current" / "desktop" / MENU_NAME).write_text(
+        "[Desktop Entry]\nExec=@LAUNCHER_ENTRY@ start\nIcon=@PROJECT_ROOT@/icon.svg\n",
+        encoding="utf-8",
+    )
+    scripts = root / "current" / "scripts"
+    scripts.mkdir(parents=True)
+    wrapper = scripts / "demiurgos"
+    wrapper.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    wrapper.chmod(0o755)
+    (tmp_path / "home" / "Desktop").mkdir(parents=True, exist_ok=True)
+
+    harness = (
+        'set -u\nwarn() { printf "WARN: %s\\n" "$*" >&2; }\n'
+        + _installer_icon_harness()
+    )
+    env = _env(tmp_path)
+    env["INSTALL_ROOT"] = str(root)
+    env["OS"] = "Linux"
+    result = subprocess.run(
+        ["bash", "-c", harness],
+        env=env, capture_output=True, text=True, timeout=30, cwd=str(tmp_path),
+    )
+
+    assert result.returncode == 0, result.stderr
+    icon = tmp_path / "home" / "Desktop" / MENU_NAME
+    assert icon.is_file(), result.stdout + result.stderr
+    assert stat.S_IMODE(icon.stat().st_mode) == 0o755
+    entry = icon.read_text(encoding="utf-8")
+    assert "@PROJECT_ROOT@" not in entry
+    assert "@LAUNCHER_ENTRY@" not in entry
+
+
+@_POSIX_BASH
+def test_installer_icon_is_a_noop_off_linux(tmp_path):
+    (tmp_path / "home" / "Desktop").mkdir(parents=True, exist_ok=True)
+    harness = (
+        'set -u\nwarn() { printf "WARN: %s\\n" "$*" >&2; }\n'
+        + _installer_icon_harness()
+    )
+    env = _env(tmp_path)
+    env["INSTALL_ROOT"] = str(tmp_path / "install")
+    env["OS"] = "Darwin"
+    result = subprocess.run(
+        ["bash", "-c", harness],
+        env=env, capture_output=True, text=True, timeout=30, cwd=str(tmp_path),
+    )
+    assert result.returncode == 0, result.stderr
+    assert not (tmp_path / "home" / "Desktop" / MENU_NAME).exists()

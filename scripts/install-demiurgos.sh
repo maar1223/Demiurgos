@@ -591,12 +591,13 @@ write_channel_config() {
     printf 'install-demiurgos: persisted channel config at %s/channel.json\n' "$INSTALL_ROOT" >&2
 }
 
-# --- Linux applications-menu entry -----------------------------------------
-# The menu entry is standard installer behavior; the visible Desktop icon is
-# NOT written here. It stays opt-in (`start-demiurgos.sh install --desktop`):
-# a copied-down .desktop shows up as an "Untrusted application launcher" on
-# GNOME/Nautilus until it is marked metadata::trusted, so creating it behind
-# the user's back looks broken instead of helpful.
+# --- Linux desktop integration ----------------------------------------------
+# BOTH entries are written by the installer: the applications-menu entry and
+# the visible Desktop icon, so a fresh device is enterable without a second
+# command (owner rule, 2026-12-10). A copied-down .desktop shows up as an
+# "Untrusted application launcher" on GNOME/Nautilus until it is marked
+# metadata::trusted, so the icon writer sets that when gio is available and
+# warns when it is not.
 #
 # The template is read as DATA from the installed app and substituted here.
 # The installer never executes payload files (threat-matrix "documentation-like
@@ -636,6 +637,49 @@ install_desktop_entry() {
         || { warn "cannot write the applications menu entry; skipped"; return 0; }
     chmod 0644 "$menu_dir/Demiurgos.desktop" 2>/dev/null || true
     printf 'install-demiurgos: applications menu entry at %s/Demiurgos.desktop\n' "$menu_dir" >&2
+}
+
+desktop_icon_dir() {
+    # XDG's own answer when xdg-user-dirs is present, else the conventional
+    # path. Never a literal localized folder name.
+    local dir=""
+    if command -v xdg-user-dir >/dev/null 2>&1; then
+        dir="$(xdg-user-dir DESKTOP 2>/dev/null || true)"
+    fi
+    case "$dir" in
+        ""|"$HOME") dir="$HOME/Desktop" ;;
+    esac
+    printf '%s\n' "$dir"
+}
+
+install_desktop_icon() {
+    # The visible Desktop icon, written by the installer (owner rule,
+    # 2026-12-10). It is executable and marked trusted so GNOME/Nautilus do not
+    # greet the user with "Untrusted application launcher"; the copy happens
+    # even when the trust marking is unavailable.
+    local app_root="$INSTALL_ROOT/current" template desktop_dir target entry
+    [ "$OS" = "Linux" ] || return 0
+    template="$app_root/$DESKTOP_TEMPLATE_REL"
+    if [ ! -f "$template" ]; then
+        warn "no $DESKTOP_TEMPLATE_REL in the payload; the desktop icon is skipped"
+        return 0
+    fi
+    desktop_dir="$(desktop_icon_dir)"
+    [ -d "$desktop_dir" ] \
+        || { warn "no Desktop folder ($desktop_dir); the desktop icon is skipped"; return 0; }
+    entry="$(install_entrypoint || printf '%s' "$app_root/scripts/start-demiurgos.sh")"
+    target="$desktop_dir/Demiurgos.desktop"
+    sed -e "s|@PROJECT_ROOT@|$app_root|g" -e "s|@LAUNCHER_ENTRY@|$entry|g" \
+        "$template" > "$target" 2>/dev/null \
+        || { warn "cannot write the desktop icon; skipped"; return 0; }
+    chmod 0755 "$target" 2>/dev/null || true
+    if command -v gio >/dev/null 2>&1; then
+        gio set "$target" metadata::trusted true 2>/dev/null \
+            || warn "gio could not mark the desktop icon trusted; the file manager may ask once"
+    else
+        warn "gio not found; GNOME may ask you to allow launching the desktop icon once"
+    fi
+    printf 'install-demiurgos: desktop icon at %s\n' "$target" >&2
 }
 
 # --- data-root bootstrap-once + .env seed (4.9, S0-A) ------------------------
@@ -996,6 +1040,7 @@ if [ -L "$INSTALL_ROOT/current" ] && [ "$(readlink "$INSTALL_ROOT/current")" = "
     # earlier install that predates the runtime, is repaired by re-running the
     # installer without reinstalling the app. Provisioning is idempotent.
     install_desktop_entry
+    install_desktop_icon
     mkdir -p "$STAGING_ROOT"
     provision_hermes_runtime
     provision_graph_mcp
@@ -1021,6 +1066,7 @@ provision_hermes_runtime
 provision_graph_mcp
     bootstrap_data_root
     install_desktop_entry
+    install_desktop_icon
     prune_old_versions
 
     if [ "${DEMIURGOS_RESTART_AFTER_INSTALL:-0}" = "1" ]; then

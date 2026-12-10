@@ -431,9 +431,10 @@ jobs:
 
       - name: Desktop shortcut contract (real .lnk on Windows)
         # The lib is the single owner of the Windows desktop-integration rule:
-        # the Start Menu entry is automatic, the Desktop icon is opt-in. This
-        # cell executes it for real and reads the written .lnk back through
-        # WScript.Shell, so the target/arguments/icon contract cannot drift.
+        # since 2026-12-10 BOTH entries are written by the installers (owner
+        # rule), and -Desktop is still accepted. This cell executes it for real
+        # and reads the written .lnk back through WScript.Shell, so the
+        # target/arguments/icon contract cannot drift.
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
@@ -444,20 +445,13 @@ jobs:
           New-Item -ItemType Directory -Force -Path $desktop | Out-Null
           . ./scripts/lib/desktop-shortcut.ps1
 
-          $startMenuOnly = Install-DemiurgosShortcuts -AppRoot $PWD.Path `
-            -ProgramsDirectory $programs -DesktopDirectory $desktop
-          if (@($startMenuOnly).Count -ne 1) {
-            throw "expected one shortcut without -Desktop, got $(@($startMenuOnly).Count)"
-          }
-          if (Test-Path (Join-Path $desktop 'Demiurgos.lnk')) {
-            throw 'the desktop icon must stay opt-in'
-          }
-
           $both = Install-DemiurgosShortcuts -AppRoot $PWD.Path -Desktop `
             -ProgramsDirectory $programs -DesktopDirectory $desktop
           if (@($both).Count -ne 2) {
-            throw "expected two shortcuts with -Desktop, got $(@($both).Count)"
+            throw "expected both shortcuts with -Desktop, got $(@($both).Count)"
           }
+          $startMenu = Join-Path $programs 'Demiurgos.lnk'
+          if (-not (Test-Path -LiteralPath $startMenu)) { throw 'the Start Menu shortcut was not written' }
 
           $lnk = Join-Path $desktop 'Demiurgos.lnk'
           if (-not (Test-Path -LiteralPath $lnk)) { throw 'the desktop shortcut was not written' }

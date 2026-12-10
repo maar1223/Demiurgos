@@ -12,7 +12,7 @@
 # system Python: the interpreter always comes from the layout venv
 # (PYTHON_BIN) and the data-root .env is parsed in pure shell.
 #
-# Actions: start | restart | stop | install [--desktop]
+# Actions: start | restart | stop | install
 #
 # Bounded boot rollback (S6-2/D6): readiness requires a real HTTP 200 on
 # GET /health. When the new version fails to boot, the launcher falls back
@@ -985,15 +985,13 @@ show_status() {
     fi
 }
 
-# --- desktop integration (freedesktop menu + opt-in Desktop icon) ---------
-# Two separate contracts, deliberately not one:
-#   - the applications-menu entry is standard behavior; `install` always
-#     writes it (the installer core writes its own copy at install time);
-#   - the visible Desktop icon lives in the user's own space and is written
-#     ONLY with `--desktop`. A copied-down .desktop also shows up as an
-#     "Untrusted application launcher" on GNOME/Nautilus until it is marked
-#     metadata::trusted, so creating it behind the user's back looks broken
-#     instead of helpful.
+# --- desktop integration (freedesktop menu + Desktop icon) ----------------
+# Both entries are written by `install` (owner rule, 2026-12-10): a fresh
+# device must be enterable from the menu and from the Desktop. The installer
+# core writes its own copies at install time.
+# A copied-down .desktop shows up as an "Untrusted application launcher" on
+# GNOME/Nautilus until it is marked metadata::trusted, so the icon write marks
+# it when gio is available.
 resolve_entrypoint() {
     # Installed layout: the entry point must live OUTSIDE `current` so a flip or
     # a dangling link cannot take the shortcut down. Dev checkout: the wrapper
@@ -1036,15 +1034,25 @@ install_desktop() {
         "$DESKTOP_SOURCE" 2>/dev/null > "$icon_dir/Demiurgos.desktop" \
         || { printf 'Cannot write %s/Demiurgos.desktop; skipped the desktop icon.\n' "$icon_dir" >&2; return 0; }
     chmod 0755 "$icon_dir/Demiurgos.desktop"
+    # Best effort: without the trust flag GNOME/Nautilus shows the entry as an
+    # untrusted launcher that the user must allow once.
+    if command -v gio >/dev/null 2>&1; then
+        gio set "$icon_dir/Demiurgos.desktop" metadata::trusted true 2>/dev/null \
+            || printf 'Could not mark the desktop icon trusted; the file manager may ask once.\n' >&2
+    else
+        printf 'gio not found; GNOME may ask you to allow launching the desktop icon once.\n' >&2
+    fi
     printf 'Installed: %s/Demiurgos.desktop\n' "$icon_dir"
 }
 
 usage() {
-    printf 'Usage: %s [--build-if-stale] {start|restart|stop|restart-assistant} | install [--desktop]\n' "$0"
+    printf 'Usage: %s [--build-if-stale] {start|restart|stop|restart-assistant} | install\n' "$0"
 }
 
 BUILD_IF_STALE=0
-WITH_DESKTOP_ICON=0
+# Both entries are written by `install` (owner rule, 2026-12-10); `--desktop`
+# is still accepted and is a no-op.
+WITH_DESKTOP_ICON=1
 
 main() {
     local action="" arg

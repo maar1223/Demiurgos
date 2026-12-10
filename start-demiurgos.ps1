@@ -22,14 +22,15 @@
 # Run:  powershell.exe -NoProfile -File start-demiurgos.ps1
 #       powershell.exe -NoProfile -File start-demiurgos.ps1 restart
 #       powershell.exe -NoProfile -File start-demiurgos.ps1 stop
-#       powershell.exe -NoProfile -File start-demiurgos.ps1 install [-Desktop]
+#       powershell.exe -NoProfile -File start-demiurgos.ps1 install
 # ---------------------------------------------------------------------------
 
 param(
     [ValidateSet("start", "restart", "stop", "install")]
     [string]$Action = "start",
-    # `install` only: also drop the visible Desktop icon. The Start Menu entry
-    # is written either way (scripts/lib/desktop-shortcut.ps1 owns the rule).
+    # Accepted for compatibility and no longer required: `install` writes both
+    # the Start Menu entry and the visible Desktop icon (owner rule, 2026-12-10;
+    # scripts/lib/desktop-shortcut.ps1 owns the paths).
     [switch]$Desktop
 )
 
@@ -64,7 +65,7 @@ if ($env:DEMIURGOS_HOME) {
 if ($Action -eq "install") {
     try {
         . (Join-Path $appRoot "scripts\lib\desktop-shortcut.ps1")
-        $entries = Install-DemiurgosShortcuts -AppRoot $appRoot -Desktop:$Desktop
+        $entries = Install-DemiurgosShortcuts -AppRoot $appRoot -Desktop
         foreach ($entry in $entries) { Write-Host "Installed: $entry" }
     } catch {
         Write-Host $_.Exception.Message -ForegroundColor Red

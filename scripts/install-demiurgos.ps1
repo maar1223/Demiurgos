@@ -844,29 +844,28 @@ function Remove-OldVersions {
 }
 
 # --- Windows Start Menu entry ----------------------------------------------
-# Parity with the Linux applications-menu entry: written by the installer and
-# never fatal. The visible Desktop icon stays opt-in
-# (start-demiurgos.ps1 install -Desktop), so a re-run can always repair the
-# entry without touching the user's own Desktop folder.
+# Parity with the Linux desktop integration: BOTH entries (applications menu
+# and the visible Desktop icon) are written by the installer, so a fresh device
+# is enterable without a second command (owner rule, 2026-12-10). Never fatal.
 #
 # The helper is read from the installed app, not from wherever this installer
 # happens to sit, and it is dot-sourced only here: an older payload without
 # scripts\lib\desktop-shortcut.ps1 degrades to a warning.
-function Install-StartMenuShortcut {
+function Install-DesktopEntries {
     $appRoot = Join-Path $installRoot "current"
     $lib = Join-Path $appRoot "scripts\lib\desktop-shortcut.ps1"
     if (-not (Test-Path -LiteralPath $lib -PathType Leaf)) {
-        Warn "no scripts\lib\desktop-shortcut.ps1 in the payload; the Start Menu entry is skipped"
+        Warn "no scripts\lib\desktop-shortcut.ps1 in the payload; the Start Menu and Desktop shortcuts are skipped"
         return
     }
     try {
         . $lib
-        $written = Install-DemiurgosShortcuts -AppRoot $appRoot
+        $written = Install-DemiurgosShortcuts -AppRoot $appRoot -Desktop
         foreach ($entry in $written) {
-            Write-Host "install-demiurgos: Start Menu entry at $entry"
+            Write-Host "install-demiurgos: shortcut at $entry"
         }
     } catch {
-        Warn "could not write the Start Menu entry: $($_.Exception.Message)"
+        Warn "could not write the shortcuts: $($_.Exception.Message)"
     }
 }
 
@@ -934,7 +933,7 @@ try {
         # the installer's own to own: a user who deleted the entry, or an
         # earlier install that predates the runtime, is repaired by re-running
         # the installer without reinstalling the app.
-        Install-StartMenuShortcut
+        Install-DesktopEntries
         Invoke-HermesProvision
         Invoke-GraphMcpProvision
         # Repair the seed tree too: a user whose folder was deleted (or an
@@ -957,7 +956,7 @@ try {
     Invoke-HermesProvision
     Invoke-GraphMcpProvision
     Invoke-DataRootBootstrap
-    Install-StartMenuShortcut
+    Install-DesktopEntries
     Remove-OldVersions
 
     if ($env:DEMIURGOS_RESTART_AFTER_INSTALL -eq "1") {
