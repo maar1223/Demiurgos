@@ -30,10 +30,17 @@ param(
     [string]$Action = "start",
     # `install` only: also drop the visible Desktop icon. The Start Menu entry
     # is written either way (scripts/lib/desktop-shortcut.ps1 owns the rule).
-    [switch]$Desktop
+    [switch]$Desktop,
+    # Boot without opening a browser. The auto-start task uses it: bringing the
+    # stack back after a suspend must never pop a window on the user.
+    [switch]$NoBrowser
 )
 
 $ErrorActionPreference = "Stop"
+
+# The auto-start task boots headless: no window may pop on the user when the
+# stack comes back by itself. The flag feeds the same switch Open-Browser reads.
+if ($NoBrowser) { $env:DEMIURGOS_NO_BROWSER = "1" }
 
 # --- Paths derived from this launcher's own location (S0-C rule 1) ---------
 # Dev checkout: the script sits at <root>\start-demiurgos.ps1, so APP_ROOT is
