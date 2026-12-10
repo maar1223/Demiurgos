@@ -2344,6 +2344,12 @@ export const messages = {
     "app.checkingConfig": "Comprobando configuración…",
     "app.loadingIdeas": "Cargando Taller de Ideas…",
     "app.loadingEntity": "Cargando entidad…",
+    "app.backendDown.title": "El servidor no responde",
+    "app.backendDown.body":
+      "Demiurgos perdió la conexión con el servidor local. La pantalla que ves puede estar desactualizada, así que la interacción queda bloqueada hasta reconectar.",
+    "app.backendDown.retry": "Reintentar ahora",
+    "app.backendDown.hint":
+      "Si no vuelve, arrancalo otra vez con el acceso de Demiurgos.",
     "graph.resizeInspector": "Redimensionar panel de inspección",
     "inventory.classification": "Clasificación",
     "inventory.functionalCategory": "Categoría funcional",
@@ -4757,6 +4763,12 @@ export const messages = {
     "app.checkingConfig": "Checking configuration…",
     "app.loadingIdeas": "Loading Ideas Workshop…",
     "app.loadingEntity": "Loading entity…",
+    "app.backendDown.title": "The server is not responding",
+    "app.backendDown.body":
+      "Demiurgos lost the connection to the local server. What you see may be out of date, so interaction stays blocked until it reconnects.",
+    "app.backendDown.retry": "Retry now",
+    "app.backendDown.hint":
+      "If it does not come back, start it again from the Demiurgos shortcut.",
     "graph.resizeInspector": "Resize inspector panel",
     "inventory.classification": "Classification",
     "inventory.functionalCategory": "Functional category",
