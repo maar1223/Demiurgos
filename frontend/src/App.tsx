@@ -22,6 +22,7 @@ import { useOnboardingGate } from "@/hooks/useOnboardingGate";
 import { useAuthGate } from "@/hooks/useAuthGate";
 import { useTheme } from "@/hooks/useTheme";
 import { useAppLanguage } from "@/hooks/useAppLanguage";
+import { BackendOfflineOverlay } from "@/components/organisms/BackendOfflineOverlay";
 
 /** Lazy-loaded entity page — code-split because it's only used on entity routes */
 const EntityPage = lazy(() => import("@/pages/EntityPage"));
@@ -178,6 +179,9 @@ export default function App() {
 
         <Route path="*" element={<NotFound />} />
       </Routes>
+
+      {/* Above every route: a dead backend must never look like a working one. */}
+      <BackendOfflineOverlay />
     </BrowserRouter>
   );
 }
