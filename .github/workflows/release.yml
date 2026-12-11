@@ -134,6 +134,7 @@ jobs:
                    scripts/collect-diagnostics.sh \
                    scripts/lib/verify_checksum.sh scripts/lib/verify_checksum.ps1 \
                    scripts/lib/desktop-shortcut.ps1 \
+                   scripts/lib/demiurgos-launch.vbs \
                    third-party/hermes/LICENSE \
                    desktop/Demiurgos.desktop \
                    "docs/Logos-Demiurgos/dorado/01_svg_dorado/letra-D-6tonos.svg" \
@@ -174,6 +175,7 @@ jobs:
           scripts/lib/verify_checksum.sh
           scripts/lib/verify_checksum.ps1
           scripts/lib/desktop-shortcut.ps1
+          scripts/lib/demiurgos-launch.vbs
           third-party/hermes/LICENSE
           desktop/Demiurgos.desktop
           docs/Logos-Demiurgos/dorado/01_svg_dorado/letra-D-6tonos.svg
@@ -245,6 +247,7 @@ jobs:
             'scripts/collect-diagnostics.sh',
             'scripts/lib/verify_checksum.sh', 'scripts/lib/verify_checksum.ps1',
             'scripts/lib/desktop-shortcut.ps1',
+            'scripts/lib/demiurgos-launch.vbs',
             'third-party/hermes/LICENSE',
             'desktop/Demiurgos.desktop',
             'docs/Logos-Demiurgos/dorado/01_svg_dorado/letra-D-6tonos.svg',
@@ -284,6 +287,7 @@ jobs:
             'scripts/collect-diagnostics.sh',
             'scripts/lib/verify_checksum.sh', 'scripts/lib/verify_checksum.ps1',
             'scripts/lib/desktop-shortcut.ps1',
+            'scripts/lib/demiurgos-launch.vbs',
             'third-party/hermes/LICENSE',
             'desktop/Demiurgos.desktop',
             'docs/Logos-Demiurgos/dorado/01_svg_dorado/letra-D-6tonos.svg',

@@ -33,6 +33,7 @@ _WIKI = _HERE.parent
 REPO_ROOT = _WIKI.parents[3]  # wiki/ -> demiurgos-suite/ -> tools/ -> src/ -> repo
 
 SHORTCUT_LIB = REPO_ROOT / "scripts" / "lib" / "desktop-shortcut.ps1"
+SHIM = REPO_ROOT / "scripts" / "lib" / "demiurgos-launch.vbs"
 PS_LAUNCHER = REPO_ROOT / "start-demiurgos.ps1"
 PS_INSTALLER = REPO_ROOT / "scripts" / "install-demiurgos.ps1"
 ICON = (
@@ -120,11 +121,18 @@ def test_helper_sets_the_full_shortcut_contract():
 
 
 def test_helper_targets_powershell_51_not_the_script_file():
-    """A .lnk to a .ps1 opens Notepad and the policy blocks the launcher."""
+    """A .lnk to a .ps1 opens Notepad and the policy blocks the launcher.
+
+    Since 2026-12-10 the launcher runs through the wscript shim (no console
+    window); the shim is what pins PowerShell 5.1 and -ExecutionPolicy Bypass.
+    """
     text = _text(SHORTCUT_LIB)
-    assert "WindowsPowerShell\\v1.0\\powershell.exe" in text
-    assert "-ExecutionPolicy Bypass" in text
-    assert '-File `"$launcher`" start' in text
+    assert "wscript.exe" in text
+    assert "demiurgos-launch.vbs" in text
+    vbs = _text(SHIM)
+    assert "WindowsPowerShell\\v1.0\\powershell.exe" in vbs
+    assert "-ExecutionPolicy Bypass" in vbs
+    assert '-File """ & launcher & """ start"' in vbs
 
 
 def test_helper_sets_the_icon_with_index_zero():
@@ -288,8 +296,9 @@ def test_shortcuts_are_really_written_and_read_back(tmp_path):
 
     assert (programs / "Demiurgos.lnk").is_file()
     assert (desktop / "Demiurgos.lnk").is_file()
-    assert "TARGET=" in result.stdout and "powershell.exe" in result.stdout.lower()
-    assert "ARGS=" in result.stdout and "-ExecutionPolicy Bypass" in result.stdout
+    # No console window: the entry targets the GUI host and passes the shim.
+    assert "TARGET=" in result.stdout and "wscript.exe" in result.stdout.lower()
+    assert "ARGS=" in result.stdout and "demiurgos-launch.vbs" in result.stdout
     assert "ICON=" in result.stdout and "demiurgos.ico" in result.stdout
 
 
@@ -366,3 +375,24 @@ def test_helper_really_writes_both_shortcuts_and_reads_them_back(tmp_path):
     assert "start-demiurgos.ps1" in lines[1]
     assert "-NoProfile" in lines[1] and "-ExecutionPolicy" in lines[1]
     assert str(app) in lines[2]
+
+
+def test_launch_shim_is_ascii_and_resolves_the_launcher():
+    """The shim is what removes the console window; it must stay parseable.
+
+    wscript mis-decodes a BOM-less UTF-8 file with accents, so ASCII-only is a
+    hard rule (same reason as the PowerShell helpers).
+    """
+    raw = SHIM.read_bytes()
+    assert raw, "the shim is missing"
+    assert raw[0] != 0xEF, "no BOM"
+    assert all(byte < 128 for byte in raw), "ASCII only"
+    text = raw.decode("ascii")
+    assert 'CreateObject("WScript.Shell")' in text
+    # The app root comes from the shim's own location, so a move or an update
+    # does not break the entry.
+    assert "WScript.ScriptFullName" in text
+    assert "\\scripts\\start-demiurgos.ps1" in text
+    assert "-ExecutionPolicy Bypass" in text
+    # Window style 0 + no wait: no console, and the shortcut returns at once.
+    assert "sh.Run cmd, 0, False" in text

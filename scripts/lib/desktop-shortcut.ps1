@@ -47,6 +47,16 @@ function Get-DemiurgosLauncherPath {
     return $candidates[0]
 }
 
+function Get-DemiurgosLaunchShim {
+    # The shortcut never targets powershell.exe: that always opens a console
+    # window while the launcher boots. wscript.exe (a GUI host) runs the shim,
+    # which starts the launcher with window style 0 - no window at all.
+    param([Parameter(Mandatory = $true)][string]$AppRoot)
+    $candidate = Join-Path $AppRoot "scripts\lib\demiurgos-launch.vbs"
+    if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+    return $null
+}
+
 function Get-DemiurgosIconPath {
     param([Parameter(Mandatory = $true)][string]$AppRoot)
     return (Join-Path $AppRoot "docs\Logos-Demiurgos\dorado\03_ico_dorado\demiurgos.ico")
@@ -71,6 +81,7 @@ function New-DemiurgosShortcut {
         [string]$Name = "Demiurgos"
     )
     $launcher = Get-DemiurgosLauncherPath -AppRoot $AppRoot
+    $shim = Get-DemiurgosLaunchShim -AppRoot $AppRoot
     if (-not (Test-Path -LiteralPath $Directory -PathType Container)) {
         New-Item -ItemType Directory -Force -Path $Directory | Out-Null
     }
@@ -78,8 +89,16 @@ function New-DemiurgosShortcut {
     $shell = New-Object -ComObject WScript.Shell
     try {
         $shortcut = $shell.CreateShortcut($shortcutPath)
-        $shortcut.TargetPath = Get-DemiurgosPowerShellPath
-        $shortcut.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$launcher`" start"
+        if ($shim) {
+            # No console: wscript is a GUI host and the shim hides the launcher.
+            $shortcut.TargetPath = Join-Path $env:SystemRoot "System32\wscript.exe"
+            $shortcut.Arguments = "`"$shim`""
+        } else {
+            # Older payload without the shim: keep a working entry and accept
+            # the console window rather than shipping a dead shortcut.
+            $shortcut.TargetPath = Get-DemiurgosPowerShellPath
+            $shortcut.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$launcher`" start"
+        }
         $shortcut.WorkingDirectory = $AppRoot
         $shortcut.Description = "Demiurgos"
         $icon = Get-DemiurgosIconPath -AppRoot $AppRoot
