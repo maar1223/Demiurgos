@@ -4,10 +4,12 @@
 # One owner for the desktop-integration rule on Windows: where the shortcuts
 # live, what they point at, and which of them is opt-in. Both callers dot-
 # source this file instead of re-deriving the paths:
-#   - scripts/install-demiurgos.ps1 writes the Start Menu entry, automatic
-#     (parity with the Linux applications-menu entry);
-#   - start-demiurgos.ps1 install [-Desktop] is the explicit repair/opt-in
-#     path, and the only writer of the visible Desktop icon.
+#   - scripts/install-demiurgos.ps1 writes BOTH entries (Start Menu and the
+#     visible Desktop icon) on a fresh install, the owner's rule since
+#     2026-12-10;
+#   - start-demiurgos.ps1 install is the explicit repair path and writes both
+#     as well. The -Desktop switch is accepted for compatibility and is no
+#     longer required.
 #
 # Shortcuts target powershell.exe with -ExecutionPolicy Bypass rather than the
 # .ps1 file itself: a .lnk pointing at a .ps1 opens Notepad on a default
@@ -45,6 +47,16 @@ function Get-DemiurgosLauncherPath {
     return $candidates[0]
 }
 
+function Get-DemiurgosLaunchShim {
+    # The shortcut never targets powershell.exe: that always opens a console
+    # window while the launcher boots. wscript.exe (a GUI host) runs the shim,
+    # which starts the launcher with window style 0 - no window at all.
+    param([Parameter(Mandatory = $true)][string]$AppRoot)
+    $candidate = Join-Path $AppRoot "scripts\lib\demiurgos-launch.vbs"
+    if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+    return $null
+}
+
 function Get-DemiurgosIconPath {
     param([Parameter(Mandatory = $true)][string]$AppRoot)
     return (Join-Path $AppRoot "docs\Logos-Demiurgos\dorado\03_ico_dorado\demiurgos.ico")
@@ -69,6 +81,7 @@ function New-DemiurgosShortcut {
         [string]$Name = "Demiurgos"
     )
     $launcher = Get-DemiurgosLauncherPath -AppRoot $AppRoot
+    $shim = Get-DemiurgosLaunchShim -AppRoot $AppRoot
     if (-not (Test-Path -LiteralPath $Directory -PathType Container)) {
         New-Item -ItemType Directory -Force -Path $Directory | Out-Null
     }
@@ -76,8 +89,16 @@ function New-DemiurgosShortcut {
     $shell = New-Object -ComObject WScript.Shell
     try {
         $shortcut = $shell.CreateShortcut($shortcutPath)
-        $shortcut.TargetPath = Get-DemiurgosPowerShellPath
-        $shortcut.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$launcher`" start"
+        if ($shim) {
+            # No console: wscript is a GUI host and the shim hides the launcher.
+            $shortcut.TargetPath = Join-Path $env:SystemRoot "System32\wscript.exe"
+            $shortcut.Arguments = "`"$shim`""
+        } else {
+            # Older payload without the shim: keep a working entry and accept
+            # the console window rather than shipping a dead shortcut.
+            $shortcut.TargetPath = Get-DemiurgosPowerShellPath
+            $shortcut.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$launcher`" start"
+        }
         $shortcut.WorkingDirectory = $AppRoot
         $shortcut.Description = "Demiurgos"
         $icon = Get-DemiurgosIconPath -AppRoot $AppRoot
@@ -95,10 +116,9 @@ function New-DemiurgosShortcut {
 }
 
 function Install-DemiurgosShortcuts {
-    # The Start Menu entry is written always: that is standard installer
-    # behavior and the parity of the Linux applications-menu entry. The
-    # visible Desktop icon is written ONLY with -Desktop, because a shortcut
-    # dropped in the user's own Desktop folder behind their back is intrusive.
+    # Both entries are written by the installers and by the repair path
+    # (owner rule, 2026-12-10): a fresh device must be enterable from the Start
+    # Menu and from the Desktop without a second command.
     #
     # -ProgramsDirectory / -DesktopDirectory are a hermetic-test seam; the
     # defaults come from the shell's own known folders.
