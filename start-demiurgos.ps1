@@ -516,11 +516,17 @@ function Show-Startup {
     # Start the optional gateway and the API, then report. The browser opens as
     # soon as the API is ready; the gateway warms in parallel and never gates
     # the boot (S2-2).
+    #
+    # -OpenBrowser is opt-in on purpose: `start` on a stack that is already
+    # running must NOT open a second window (the user is already looking at
+    # one), and `restart` never opens one (the open tab reloads itself). Only
+    # the invocation that actually boots the API opens the browser.
+    param([switch]$OpenBrowser)
     Start-Gateway
     Start-Api
     if (Wait-ApiReady) {
         Write-Host "API ready on 127.0.0.1:$apiPort" -ForegroundColor Green
-        Open-Browser
+        if ($OpenBrowser) { Open-Browser }
         if ($hermesBin) {
             if (Wait-GatewayReady) {
                 Write-Host "Gateway ready on 127.0.0.1:$gatewayPort" -ForegroundColor Green
@@ -537,7 +543,10 @@ function Show-Startup {
 }
 
 switch ($Action) {
-    "start" { Show-Startup }
+    "start" {
+        # One window per boot: an already-running stack must not open another.
+        Show-Startup -OpenBrowser:(-not (Test-PortListening $apiPort))
+    }
     "restart" {
         Stop-Gateway
         Stop-Api

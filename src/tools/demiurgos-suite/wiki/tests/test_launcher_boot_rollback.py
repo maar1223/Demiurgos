@@ -137,13 +137,13 @@ class TestPosixRollbackContract:
     def test_browser_opens_right_after_the_api_is_healthy(self):
         """The tab opens as soon as /health answers; the gateway warms behind."""
         text = _text(PORTABLE_LAUNCHER)
-        start_line = next(
-            line for line in text.splitlines()
-            if line.strip().startswith("start) start_services;")
-        )
-        assert "open_browser" in start_line
-        assert "wait_for_gateway" not in start_line
-        assert "show_status" in start_line
+        # Since 2026-12-10 the branch spans several lines and gates the open on
+        # the stack not being up already.
+        start_block = text[text.index("        start)"):]
+        start_block = start_block[: start_block.index(";;")]
+        assert "open_browser" in start_block
+        assert "wait_for_gateway" not in start_block
+        assert "show_status" in start_block
         # Restart must NOT open a tab: the open tab reloads itself.
         restart_line = next(
             line for line in text.splitlines()
