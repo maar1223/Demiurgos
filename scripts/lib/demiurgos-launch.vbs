@@ -10,10 +10,17 @@
 ' survives a move or an update: <app>\scripts\lib\demiurgos-launch.vbs.
 Option Explicit
 
-Dim fso, sh, here, appRoot, ps, launcher, cmd
+Dim fso, sh, here, appRoot, ps, launcher, cmd, headless
 
 Set fso = CreateObject("Scripting.FileSystemObject")
 Set sh = CreateObject("WScript.Shell")
+
+' Optional first argument: "headless" boots without a browser. The auto-start
+' task uses it so a recovery never pops a window on the user.
+headless = ""
+If WScript.Arguments.Length > 0 Then
+    If LCase(WScript.Arguments(0)) = "headless" Then headless = " -NoBrowser"
+End If
 
 here = fso.GetParentFolderName(WScript.ScriptFullName)
 appRoot = fso.GetParentFolderName(fso.GetParentFolderName(here))
@@ -28,5 +35,5 @@ Else
 End If
 
 sh.CurrentDirectory = appRoot
-cmd = """" & ps & """ -NoProfile -ExecutionPolicy Bypass -File """ & launcher & """ start"
+cmd = """" & ps & """ -NoProfile -ExecutionPolicy Bypass -File """ & launcher & """ start" & headless
 sh.Run cmd, 0, False

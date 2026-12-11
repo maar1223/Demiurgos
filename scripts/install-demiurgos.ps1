@@ -871,16 +871,28 @@ function Install-DesktopEntries {
 
 # A stack that dies while the user is away (suspend, crash) must come back
 # without them. A 5-minute idempotent `start` covers logon and resume, needs no
-# resident process, and needs no admin: the task runs as the current user with
-# -NoBrowser, so it never pops a window. Best effort: a failure warns.
+# resident process, and needs no admin: the task runs as the current user.
+#
+# The action goes through the same wscript shim as the shortcut. Launching
+# powershell.exe directly flashed a console window every 5 minutes, which the
+# owner reported immediately; wscript is a GUI host, so there is no window.
 function Install-AutoStartTask {
-    $launcher = Join-Path $installRoot "current\scripts\start-demiurgos.ps1"
-    if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) {
-        Warn "no scripts\start-demiurgos.ps1 in the payload; the auto-start task is skipped"
-        return
+    $shim = Join-Path $installRoot "current\scripts\lib\demiurgos-launch.vbs"
+    $wscript = Join-Path $env:SystemRoot "System32\wscript.exe"
+    $action = $null
+    if ((Test-Path -LiteralPath $shim -PathType Leaf) -and (Test-Path -LiteralPath $wscript -PathType Leaf)) {
+        $action = "`"$wscript`" `"$shim`" headless"
+    } else {
+        # Older payload without the shim: keep a working task and accept the
+        # console flash rather than shipping a dead one.
+        $launcher = Join-Path $installRoot "current\scripts\start-demiurgos.ps1"
+        if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) {
+            Warn "no launcher in the payload; the auto-start task is skipped"
+            return
+        }
+        $shell = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
+        $action = "`"$shell`" -NoProfile -ExecutionPolicy Bypass -File `"$launcher`" start -NoBrowser"
     }
-    $shell = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
-    $action = "`"$shell`" -NoProfile -ExecutionPolicy Bypass -File `"$launcher`" start -NoBrowser"
     try {
         & schtasks.exe /create /tn "Demiurgos-AutoStart" /tr $action /sc minute /mo 5 /f | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "schtasks exit $LASTEXITCODE" }
