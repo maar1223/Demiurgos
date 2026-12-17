@@ -682,13 +682,26 @@ install_desktop_icon() {
     printf 'install-demiurgos: desktop icon at %s\n' "$target" >&2
 }
 # --- keep-alive timer (stack comes back without the user) --------------------
+# One Environment= line for the keep-alive unit. systemd --user does NOT inherit
+# the installer shell's environment, so every override that shaped this install
+# must travel into the unit or the timer's `start` resolves the defaults
+# (another data root, another port). Double-quoted per systemd.syntax so paths
+# with spaces survive; \, " and % are escaped.
+unit_env_line() {
+    local key="$1" value="$2"
+    value="${value//\\/\\\\}"
+    value="${value//\"/\\\"}"
+    value="${value//%/%%}"
+    printf 'Environment="%s=%s"' "$key" "$value"
+}
+
 # A stack that dies while the user is away (suspend, crash) must come back by
 # itself. A user timer that runs an idempotent `start` every 5 minutes covers
 # logon, resume and a crash, needs no root and no resident process, and boots
 # headless (DEMIURGOS_NO_BROWSER=1) so it never pops a window. Best effort: a
 # host without a user session bus gets a warning, never a failed install.
 install_autostart_timer() {
-    local unit_dir="$HOME/.config/systemd/user" app_root="$INSTALL_ROOT/current"
+    local unit_dir="$HOME/.config/systemd/user" app_root="$INSTALL_ROOT/current" data_root
     command -v systemctl >/dev/null 2>&1 || return 0
     [ -x "$app_root/scripts/start-demiurgos.sh" ] || {
         warn "no scripts/start-demiurgos.sh in the payload; the keep-alive timer is skipped"
@@ -698,13 +711,41 @@ install_autostart_timer() {
         warn "cannot create $unit_dir; the keep-alive timer is skipped"
         return 0
     }
+    # The repair path installs the timer before bootstrap_data_root, so resolve
+    # the data root the same way: DATA_ROOT -> existing pointer -> env override.
+    data_root="${DATA_ROOT:-}"
+    if [ -z "$data_root" ]; then
+        data_root="$(read_pointer_value 2>/dev/null || true)"
+    fi
+    if [ -z "$data_root" ]; then
+        data_root="${DEMIURGOS_DATA_ROOT:-}"
+    fi
+    local unit_env
+    unit_env="Environment=DEMIURGOS_NO_BROWSER=1
+$(unit_env_line DEMIURGOS_HOME "$INSTALL_ROOT")"
+    if [ -n "$data_root" ]; then
+        unit_env="$unit_env
+$(unit_env_line DEMIURGOS_DATA_ROOT "$data_root")"
+    fi
+    if [ -n "${DEMIURGOS_API_PORT:-}" ]; then
+        unit_env="$unit_env
+$(unit_env_line DEMIURGOS_API_PORT "$DEMIURGOS_API_PORT")"
+    fi
+    if [ -n "${DEMIURGOS_GATEWAY_PORT:-}" ]; then
+        unit_env="$unit_env
+$(unit_env_line DEMIURGOS_GATEWAY_PORT "$DEMIURGOS_GATEWAY_PORT")"
+    fi
+    if [ -n "${DEMIURGOS_HERMES_HOME:-}" ]; then
+        unit_env="$unit_env
+$(unit_env_line DEMIURGOS_HERMES_HOME "$DEMIURGOS_HERMES_HOME")"
+    fi
     cat > "$unit_dir/demiurgos-keepalive.service" <<EOF 2>/dev/null || {
 [Unit]
 Description=Demiurgos keep-alive (idempotent start)
 
 [Service]
 Type=oneshot
-Environment=DEMIURGOS_NO_BROWSER=1
+$unit_env
 ExecStart=$app_root/scripts/start-demiurgos.sh start
 EOF
         warn "cannot write the keep-alive unit; skipped"

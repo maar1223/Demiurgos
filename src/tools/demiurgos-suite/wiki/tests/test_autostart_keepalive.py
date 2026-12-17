@@ -62,6 +62,24 @@ def test_posix_installs_a_user_timer():
     assert "sudo" not in block
 
 
+def test_posix_unit_carries_the_install_environment():
+    """The unit must start the stack with the install's own env.
+
+    systemd --user does not inherit the installer shell's environment, so a
+    timer-fired `start` without DEMIURGOS_HOME / DEMIURGOS_DATA_ROOT / ports
+    resolves the defaults instead of the install's paths (the post-publish
+    smoke booted the API on the default port and /health never answered).
+    """
+    text = _text(SH_INSTALLER)
+    block = text[text.index("install_autostart_timer()"):]
+    block = block[: block.index("\n}\n")]
+    assert 'unit_env_line DEMIURGOS_HOME "$INSTALL_ROOT"' in block
+    assert 'unit_env_line DEMIURGOS_DATA_ROOT' in block
+    assert 'unit_env_line DEMIURGOS_API_PORT' in block
+    assert 'unit_env_line DEMIURGOS_GATEWAY_PORT' in block
+    assert 'unit_env_line DEMIURGOS_HERMES_HOME' in block
+
+
 def test_posix_calls_the_timer_on_fresh_install_and_on_repair():
     text = _text(SH_INSTALLER)
     assert len(re.findall(r"^\s*install_autostart_timer$", text, re.MULTILINE)) == 2
