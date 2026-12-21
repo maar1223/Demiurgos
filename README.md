@@ -1,18 +1,160 @@
-# Demiurgos
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/banner-dark.png">
+    <img src="docs/readme/banner-light.png" width="100%" alt="Demiurgos — Todo tu mundo ficticio en un solo lugar.">
+  </picture>
+</p>
 
-[English](README.en.md) · **Español**
+<p align="center">La plataforma local para escribir, organizar y conectar el lore de cualquier universo.<br>Tus archivos, tu criterio, tu canon.</p>
 
-**Tu mundo ficticio, ordenado y conectado.** Demiurgos es una aplicación web que se ejecuta en tu propia computadora para escribir, organizar y conectar el lore de cualquier mundo ficticio. Trabaja con archivos Markdown (formato **OKF**), incluye editor, grafo de entidades, importador de documentos y un asistente de IA. No está atada a un universo concreto: **Vibrantes** es un mundo de ejemplo, no un requisito.
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/Licencia-MIT-D8BE98?style=for-the-badge&amp;labelColor=12110F" alt="Licencia MIT"></a>
+  <img src="https://img.shields.io/badge/Estado-Beta-FF7F11?style=for-the-badge&amp;labelColor=12110F" alt="Estado beta">
+  <img src="https://img.shields.io/badge/Local--first-524F56?style=for-the-badge&amp;labelColor=12110F" alt="Local-first">
+</p>
 
-> **Estado:** beta, en desarrollo activo. El Core es gratuito; los talleres son opcionales y de compra única. El código fuente no se distribuye públicamente por defecto.
+<p align="center"><a href="README.en.md">English version</a></p>
+
+**Demiurgos** es una aplicación web que se instala en tu computadora y se abre en el navegador. Te ayuda a escribir, ordenar y conectar todo lo que pertenece a un mundo ficticio: personajes, lugares, historia, reglas, referencias y esas ideas que todavía no sabes dónde van.
+
+No hace falta saber programar. Tus mundos viven en una carpeta tuya, como archivos **Markdown** (formato **OKF**), y la aplicación funciona sin conexión.
+
+> **Demiurgos está en beta y en desarrollo activo.** Es gratuito, su código es abierto bajo licencia MIT y se sostiene con la comunidad.
 
 ---
 
-## Instalar en 3 pasos
+## En 30 segundos
 
-Demiurgos se instala **en tu carpeta de usuario** y no necesita Python, Node ni compilador. Solo hay que preparar dos herramientas una vez: `git` (para descargar el asistente) y `minisign` (para verificar la firma de los archivos). El instalador de Demiurgos no pide administrador; el bloque de preparación sí puede pedir tu contraseña para instalar esas herramientas del sistema.
+- **Qué es:** una aplicación local para escribir y ordenar el lore de cualquier mundo ficticio.
+- **Qué incluye:** wiki y editor, grafo de relaciones, importador de documentos, asistente de IA y tres talleres gratuitos.
+- **Qué la hace distinta:** la IA propone y tú apruebas cada cambio; nada se guarda como canon sin tu decisión.
+- **Quién manda:** tus mundos son archivos tuyos en tu computadora. Puedes cambiarlos, copiarlos y respaldarlos.
+- **Cuánto cuesta:** nada. Todo es gratuito; el código es MIT.
 
-### Antes: prepara `git` y `minisign` (solo la primera vez)
+---
+
+## Así se ve
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/screenshot-world-dark.png">
+    <img src="docs/readme/screenshot-world-light.png" width="860" alt="Vista de un mundo en Demiurgos: Lore, Personajes, Referencias y Relaciones y Canon">
+  </picture>
+</p>
+
+<p align="center"><sub>Vista de un mundo: Lore, Personajes, Referencias y Relaciones y Canon. La interfaz tiene modo claro y oscuro.</sub></p>
+
+---
+
+## Los tres talleres
+
+Demiurgos se organiza en **talleres**: espacios de trabajo con una intención propia. Hoy hay tres y todos son gratuitos.
+
+| Taller | Para qué sirve | Lo que puedes hacer |
+| --- | --- | --- |
+| **Taller de Mundo** | El espacio donde vive tu mundo. | Escribir y editar fichas de **Lore**, **Personajes** y **Referencias**; explorar el grafo y **Relaciones y Canon**; importar documentos; crear personajes con la creación guiada; exportar fichas a PDF. |
+| **Taller de Ideas** | Un banco global para lo que todavía no tiene mundo. | Guardar personajes, relaciones, ambientaciones, tramas y conceptos con tipo, etiquetas y estado; buscarlos; materializarlos en cualquier mundo con vista previa y relaciones propuestas. |
+| **Taller de Herramientas** | Tu biblioteca de metodologías creativas. | Crear tus propias skills conversando con el Co-creador, publicarlas en la biblioteca, activarlas por mundo e importar, exportar o comparar versiones. |
+
+### Taller de Ideas: una idea en cualquier momento
+
+El **Taller de Ideas** es un banco global, sin mundo activo: guarda todo lo que se te ocurra antes de decidir a qué universo pertenece. Y puedes capturarlo desde donde estés con **tu propio bot privado de Demiurgos en Telegram**.
+
+1. **Creas tu bot.** Creas tu propio bot de Demiurgos en Telegram y lo vinculas a tu instalación. No es un bot compartido: es tuyo.
+2. **Envías un mensaje.** Escribes la idea sin abrir la aplicación y sin elegir un mundo.
+3. **Queda en tu Taller de Ideas.** La idea entra a tu banco con su tipo, etiquetas y estado, lista para buscar, editar o materializar.
+
+La captura por Telegram es opcional y necesita conexión a internet. Cuando una idea madura, la materializas en el mundo que elijas: ves una vista previa y las relaciones propuestas antes de crear la ficha.
+
+---
+
+## Tú decides qué es canon
+
+El **Asistente de Demiurgos** puede buscar entidades, leer fichas, proponer ediciones, sugerir relaciones y trabajar con documentos `.docx`, `.pdf` e imágenes que le adjuntes. Cuando algo implica escribir, te muestra exactamente qué cambiaría (un **diff**) y no se guarda hasta que lo apruebas.
+
+**Un ejemplo concreto.** Pides un cambio en una ficha: el asistente propone el texto, ves el diff y, al aprobar, Demiurgos calcula una huella SHA-256 del contenido exacto. Si el archivo cambia aunque sea una coma antes de guardar, la huella ya no coincide y la escritura se rechaza. La confirmación es de un solo uso; el servidor local es el único que escribe.
+
+**Así viaja un cambio:**
+
+```mermaid
+flowchart LR
+    A["Pides un cambio"] --> B["La IA propone"]
+    B --> C["Ves el diff"]
+    C -->|Apruebas| D["Huella SHA-256 + token de un solo uso"]
+    C -->|Rechazas| E["No se escribe nada"]
+    D --> F["El servidor local escribe"]
+    F --> G["El grafo se actualiza"]
+```
+
+- **La IA no escribe tus archivos.** Propone; la propia aplicación valida y escribe solo lo que apruebas.
+- **La IA no otorga permisos.** No puede activar una escritura ni decidir qué es canon por su cuenta.
+- **Es opcional.** Puedes usar la wiki, el editor, el grafo, el importador, los talleres y la bóveda sin configurar ningún asistente. Si lo activas, eliges proveedor y modelo —local (Ollama, LM Studio) o remoto compatible—; cambiarlo no toca tus archivos ni tus reglas.
+- **Recuerda tu mundo.** El asistente tiene memoria propia por mundo (hechos, preferencias y relaciones) en una base local.
+- **Si algo falla, no escribe.** Si el proveedor falla o devuelve una respuesta inválida, no se realiza ninguna escritura: te muestra el motivo y puedes reintentar.
+
+---
+
+## Tus archivos y tu privacidad
+
+Demiurgos corre en tu equipo y se abre en `http://127.0.0.1:8000`. No hay una cuenta en la nube obligatoria ni un servidor que deba estar encendido para trabajar.
+
+- **Tus mundos son carpetas.** Viven en `Documentos/Demiurgos` (o la carpeta que elijas en el onboarding), como archivos Markdown con un encabezado YAML (**formato OKF**). Puedes cambiarla desde la app, copiarla a otro disco o respaldarla con el servicio de sincronización que uses.
+- **Bóveda local.** Una cuenta local protege la instalación. La contraseña es opcional; las palabras clave de recuperación (estilo EFF) se muestran una sola vez. La aplicación, la wiki, el grafo, los talleres y la bóveda funcionan sin conexión.
+- **Papelera e historial.** Lo que borras va a una papelera de 30 días por archivo y por mundo; el historial guarda versiones anteriores y permite restaurarlas. Importar y sincronizar guardan respaldos antes de escribir.
+- **Respaldo y restauración.** Eliges una carpeta de respaldo local (detecta proveedores sincronizados como Google Drive, OneDrive o iCloud) y ejecutas copias cuando quieres; la restauración se previsualiza antes de aplicar.
+- **Actualizaciones sin sorpresas.** No hay actualizaciones silenciosas: las pides tú. La versión instalada nunca se bloquea y volver a ejecutar el instalador repara o actualiza sin duplicar nada.
+- **Qué sale de tu equipo.** Solo lo que tú decidas: las actualizaciones que pidas, los informes de error que envíes, la captura de ideas por Telegram que actives con tu propio bot y el contexto acotado que reciba el proveedor de IA que configures. Demiurgos no tiene un servicio en la nube que reciba tu mundo.
+- **Interfaz en español e inglés**, con tema claro y oscuro. El idioma de la interfaz, la conversación y el contenido se configuran por separado.
+
+---
+
+## Hoy sí, hoy no y qué está en evaluación
+
+**Hoy sí.** Wiki y editor con historial y papelera; grafo de entidades y Relaciones y Canon; importador de Word, PDF, Markdown y Notion; Asistente de Demiurgos; creación guiada de personajes; talleres de Mundo, Ideas y Herramientas; captura de ideas por tu bot privado de Telegram; bóveda local; respaldo y restauración; exportación de una ficha o idea a PDF; proveedores de IA locales (Ollama, LM Studio) o remotos compatibles; interfaz en español e inglés; tema claro y oscuro.
+
+**Hoy no.** Colaboración multiusuario; plantillas específicas por sistema de juego; exportación de un mundo entero (la ficha individual sí se exporta a PDF); despliegue remoto o en VPS; macOS Intel, macOS anterior a 13 y Linux musl / Alpine.
+
+**En evaluación.** Rendimiento del importador con miles de notas y consumo de recursos: todavía no hay mediciones públicas. Las extensiones se priorizan según las peticiones de la comunidad, sin fechas comprometidas.
+
+---
+
+## ¿Reemplaza a Obsidian o Notion?
+
+No. Si ya tienes un flujo que funciona, Demiurgos no te obliga a migrar: tus archivos siguen siendo Markdown en tu carpeta. Aporta un flujo de canon alrededor de ellos: importación ordenada, grafo de entidades, conflictos estructurales y propuestas de IA que apruebas. Si tu mundo vive en Word o Notion, el importador es la puerta de entrada; si ya trabajas cómodo en Markdown puro, úsalo si necesitas ese control extra.
+
+---
+
+## Instalar Demiurgos
+
+Se instala en tu carpeta de usuario y se abre en el navegador. **No necesitas Python, Node ni compilador.** Solo preparar dos herramientas una vez: `git` (para descargar el asistente) y `minisign` (para verificar la firma de los archivos). El instalador de Demiurgos no pide administrador; el bloque de preparación puede pedir tu contraseña para instalar esas herramientas.
+
+El script de instalación es público y legible: verifica firmas y checksums antes de ejecutar nada.
+
+| Sistema | ¿Funciona? |
+| --- | --- |
+| Windows 10 / 11, 64 bits | Sí |
+| macOS 13 o superior, Apple Silicon (M1/M2/M3…) | Sí |
+| Linux 64 bits (x86_64 o ARM64), glibc 2.28 o superior | Sí |
+| macOS Intel, macOS anterior a 13, Linux musl / Alpine | No |
+
+### 1. Prepara `git` y `minisign` (solo la primera vez)
+
+**Linux**
+
+```bash
+# Debian / Ubuntu
+sudo apt install git minisign
+# Fedora: sudo dnf install git minisign
+# Arch:   sudo pacman -S git minisign
+```
+
+**macOS (Apple Silicon, macOS 13 o superior)**
+
+```bash
+# Si no tienes Homebrew:
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+brew install git minisign
+```
 
 **Windows 10/11** — abre PowerShell y ejecuta el bloque completo:
 
@@ -22,137 +164,42 @@ irm get.scoop.sh | iex
 scoop install git minisign
 ```
 
-**macOS (Apple Silicon, macOS 13 o superior)** — abre Terminal:
+### 2. Instala Demiurgos
 
-```bash
-# Si no tienes Homebrew:
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-brew install git minisign
-```
-
-**Linux** — abre Terminal:
-
-```bash
-# Debian / Ubuntu
-sudo apt install git minisign
-# Fedora: sudo dnf install git minisign
-# Arch:   sudo pacman -S git minisign
-```
-
-### Paso 1 — Instala Demiurgos
-
-**Linux / macOS:**
+**Linux / macOS**
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/maar1223/demiurgos-releases/main/install.sh | bash
 ```
 
-**Windows (PowerShell):**
+**Windows (PowerShell)** — en la misma ventana donde preparaste las herramientas:
 
 ```powershell
 irm https://raw.githubusercontent.com/maar1223/demiurgos-releases/main/install.ps1 | iex
 ```
 
-### Paso 2 — Espera a que termine
+El instalador verifica las firmas y los checksums antes de ejecutar nada. Tarda unos minutos según tu conexión; no cierres la ventana.
 
-El instalador verifica la firma y los checksums de todo lo que descarga **antes** de ejecutarlo. Después instala la aplicación y el asistente. Tarda unos minutos según tu conexión; no cierres la ventana. Al final verás:
-
-```
-install-demiurgos: done. Start Demiurgos with:
-  ...
-```
-
-### Paso 3 — Abre Demiurgos
+### 3. Abre Demiurgos
 
 | Sistema | Cómo abrirlo |
-|---|---|
-| **Linux** | Menú de aplicaciones → **Demiurgos**. Se abre el navegador (sin ventana de terminal). |
+| --- | --- |
+| **Linux** | Menú de aplicaciones → **Demiurgos**. Se abre el navegador. |
 | **Windows** | Menú Inicio → **Demiurgos**. Se abre el navegador. |
-| **macOS** | Todavía no hay acceso directo: ejecuta el comando de abajo. |
+| **macOS** | Todavía no hay acceso directo: ejecuta `~/.demiurgos/current/scripts/start-demiurgos.sh start` en Terminal. |
 
-```bash
-# Linux / macOS
-~/.demiurgos/current/scripts/start-demiurgos.sh start
-```
+La aplicación queda en `http://127.0.0.1:8000`; si el navegador no se abre solo, entra a esa dirección a mano.
 
-```powershell
-# Windows
-& "$env:LOCALAPPDATA\Demiurgos\current\scripts\start-demiurgos.ps1" start
-```
+Al abrirla por primera vez, el **onboarding** te guía para elegir el idioma, la carpeta de tus mundos y crear un mundo nuevo o importar uno existente. Puedes configurar el asistente de IA ahora o más tarde, desde el Perfil. Las instalaciones que ya existen nunca vuelven al onboarding.
 
-La aplicación queda en **http://127.0.0.1:8000** y el navegador se abre solo. Si no se abre, entra a esa dirección a mano. El acceso directo **en el escritorio** es opcional:
+**Primeros pasos:** crea un mundo vacío o importa un mundo existente (Markdown, Word `.docx`, PDF o exportaciones de Notion; el flujo es subir → analizar en solo lectura → revisar → aprobar → ejecutar). Después entra a la wiki, abre una ficha y empieza a escribir. Si quieres, prueba el asistente en el panel lateral o guarda una idea en el Taller de Ideas.
 
-```bash
-# Linux: agrega el icono al escritorio
-~/.demiurgos/current/scripts/start-demiurgos.sh install --desktop
-```
+<details>
+<summary><b>Actualizar, desinstalar, cambiar la carpeta de datos o resolver problemas</b></summary>
 
-```powershell
-# Windows: agrega el icono al escritorio
-& "$env:LOCALAPPDATA\Demiurgos\current\scripts\start-demiurgos.ps1" install -Desktop
-```
+**Actualizar.** Vuelve a ejecutar el mismo comando de instalación. No hay actualizaciones silenciosas ni cambios sin que lo pidas, y volver a ejecutarlo repara o actualiza sin duplicar nada.
 
----
-
-## ¿Funciona en mi equipo?
-
-| Sistema | ¿Soportado? |
-|---|---|
-| Windows 10 / 11, 64 bits | ✅ |
-| macOS 13 o superior, **Apple Silicon** (M1/M2/M3…) | ✅ |
-| Linux 64 bits (x86_64 o ARM64), glibc 2.28 o superior | ✅ |
-| macOS con procesador **Intel** | ❌ |
-| macOS anterior a 13 | ❌ |
-| Linux musl / Alpine | ❌ |
-
-Para comprobar tu versión:
-
-```bash
-# macOS
-sw_vers -productVersion && uname -m
-# Linux
-ldd --version | head -1 && uname -m
-```
-
-```powershell
-# Windows
-winver
-```
-
-Si tu sistema no está en la lista, el instalador se detiene al principio con un mensaje claro y no deja nada a medias.
-
----
-
-## Si algo falla
-
-| Mensaje o síntoma | Qué hacer |
-|---|---|
-| `minisign is required to verify the signed manifest` | Instala `minisign` con el bloque de arriba y vuelve a ejecutar el comando. |
-| `is git installed?` o falla el asistente | Instala `git` con el bloque de arriba y vuelve a ejecutar el comando. |
-| Windows bloquea el script (`ExecutionPolicy`) | Ejecuta `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` y prueba otra vez. |
-| `Intel Macs are not supported` | Los Mac con Intel no están soportados en esta etapa. |
-| `macOS 13 or newer is required` | Actualiza macOS. |
-| `musl/Alpine is not supported` o `glibc 2.28 or newer` | Usa una distribución Linux basada en glibc (Debian, Ubuntu, Fedora…). |
-| El navegador no se abrió | Abre **http://127.0.0.1:8000** a mano. |
-| La app no arranca | Mira los registros en `~/.demiurgos/logs/` (Linux/macOS) o `%LOCALAPPDATA%\Demiurgos\logs\` (Windows). |
-| Necesitas pedir ayuda | Linux/macOS: `~/.demiurgos/current/scripts/collect-diagnostics.sh` genera un `.tar.gz`. Revísalo antes de compartirlo. Windows: usa **Perfil → Reporte de errores** dentro de la app. |
-
-Volver a ejecutar el mismo comando de instalación es seguro: no duplica nada y repara lo que falte.
-
----
-
-## Después de instalar
-
-| Qué | Dónde |
-|---|---|
-| Programa | `~/.demiurgos` (Linux/macOS) · `%LOCALAPPDATA%\Demiurgos` (Windows) |
-| Tus mundos y datos | `Documentos/Demiurgos` (tu carpeta de Documentos) |
-| Registros | `~/.demiurgos/logs` · `%LOCALAPPDATA%\Demiurgos\logs` |
-| Acceso del menú | Linux: `~/.local/share/applications/Demiurgos.desktop` · Windows: menú Inicio |
-
-- **Actualizar:** vuelve a ejecutar el mismo comando de instalación. No hay actualizaciones silenciosas ni cambios sin que los pidas.
-- **Desinstalar:** primero detén la app y luego borra la carpeta del programa. Tus mundos quedan intactos en `Documentos/Demiurgos`; bórralos solo si tú quieres.
-- **Cambiar la carpeta de datos:** usa `--data-root RUTA` al instalar, o el ajuste dentro de la app.
+**Desinstalar.** Primero detén la aplicación y luego borra la carpeta del programa. Tus mundos quedan intactos en `Documentos/Demiurgos`; bórralos solo si tú quieres.
 
 ```bash
 # Linux / macOS: detener antes de borrar
@@ -169,54 +216,34 @@ Remove-Item -Recurse -Force "$env:LOCALAPPDATA\Demiurgos"
 # Opcional: borra "Documentos\Demiurgos"      ← borra tus mundos
 ```
 
----
+**Cambiar la carpeta de datos.** Usa `--data-root RUTA` al instalar, o el ajuste dentro de la aplicación.
 
-## Primeros pasos
+**Si algo falla.** Los registros están en `~/.demiurgos/logs/` (Linux/macOS) o `%LOCALAPPDATA%\Demiurgos\logs\` (Windows). Revisa la [guía de instalación completa](docs/install/ONE_SCREEN_GUIDE.md) y la [matriz de sistemas soportados](docs/install/SUPPORT_MATRIX.md). Para pedir ayuda, en Linux/macOS puedes generar un diagnóstico con `~/.demiurgos/current/scripts/collect-diagnostics.sh`; en Windows, adjunta los registros y usa **Perfil → Reporte de errores** dentro de la aplicación.
 
-Al abrirla por primera vez, Demiurgos te guía con el **onboarding**: eliges el idioma de la interfaz, configuras el proveedor de IA y creas un mundo nuevo o importas uno existente. Las instalaciones que ya existen nunca vuelven al onboarding.
-
-- **Crear un mundo:** empieza vacío y usa el editor o el Taller de Mundo.
-- **Importar un mundo:** acepta Markdown, Word (`.docx`), PDF y exportaciones de Notion. El flujo es **subir → analizar → revisar → aprobar → ejecutar**, con rollback.
-- **Asistente:** el panel lateral conversa con el asistente. Nada se guarda sin que apruebes el diff.
-- **Papelera:** lo borrado va a una papelera de 30 días, por archivo y por mundo.
+</details>
 
 ---
 
-## Qué puedes hacer
+## Gratis, abierto y en comunidad
 
-| Función | Qué hace |
-|---|---|
-| **Wiki y editor** | Crear, editar, restaurar y comparar archivos OKF; historial y estados `draft`/`stable`. |
-| **Grafo de entidades** | Entidades, enlaces y backlinks derivados de tus archivos, con búsqueda. |
-| **Importador** | Word, PDF, Markdown y Notion → Markdown limpio con frontmatter OKF. |
-| **Asistente de IA** | Chat con streaming, sugerencias de edición y aprobación por diff. |
-| **Creación guiada** | Taller de personajes con protocolo de confirmación y propuestas sin escribir en disco. |
-| **Ideas** | Banco de ideas con versiones y captura opcional por Telegram. |
-| **Metodologías y talleres** | Talleres editables y compilables por el autor. |
-| **Bóveda local** | Una cuenta local, contraseña opcional y palabras de recuperación EFF, 100% offline. |
-| **Papelera** | Retención de 30 días por archivo y por mundo. |
+Demiurgos es **gratuito** y su código es abierto bajo **licencia MIT** ([LICENSE](LICENSE)). Puedes usar, estudiar, modificar y compartir el software, incluso en proyectos propios. No hay versiones de pago, licencias por módulo ni funciones bloqueadas.
 
----
+El proyecto se sostiene con la comunidad, no con el software:
 
-## Configuración avanzada
+- **Comunidad en Skool.** Contenido inédito, un espacio para creadores de mundos y acompañamiento directo del autor para quienes usan la herramienta.
+- **Canal de YouTube.** Información gratuita sobre Demiurgos para que más gente lo use, aporte ideas para su desarrollo y mantenimiento, y reporte errores.
+- **Talleres futuros.** Se definen con las peticiones de la comunidad, registradas en GitHub Issues. Si la comunidad no los necesita o no los pide, no se programan; si los pide, se construyen y son gratuitos.
 
-La configuración es opcional y por variables de entorno; no hace falta un `.env` para la bóveda. Las más útiles:
+El registro público de errores y peticiones vive en [GitHub Issues](https://github.com/maar1223/Demiurgos/issues); Skool y YouTube son espacios de comunidad y formación, no el único archivo del proyecto.
 
-| Variable | Valor por defecto | Para qué |
-|---|---|---|
-| `DEMIURGOS_LANGUAGE` | `es` | Idioma de la interfaz. |
-| `DEMIURGOS_API_PORT` / `DEMIURGOS_GATEWAY_PORT` | `8000` / `8642` | Cambiar si el puerto está ocupado. |
-| `DEMIURGOS_AUTH_MODE` | `local-dev` | `local-dev` (sesión local) o `credentials` (bóveda con contraseña). |
-| `DEMIURGOS_TEXT_PROVIDER/ENDPOINT/MODEL` | opencode-go | Proveedor del asistente. |
-| `DEMIURGOS_DATA_ROOT` | `Documentos/Demiurgos` | Carpeta de datos (no escribe el puntero; usa `--data-root` para que sea permanente). |
+¿Encontraste un bug o tienes una idea? Puedes enviar un reporte desde **Perfil → Reporte de errores** o abrir un issue en [GitHub](https://github.com/maar1223/Demiurgos/issues). Las ideas y peticiones de la comunidad definen qué se construye después.
 
-El detalle completo está en [`.env.example`](.env.example). Demiurgos se ejecuta como aplicación local en `127.0.0.1`; el despliegue remoto/VPS está fuera del alcance del MVP.
+<details>
+<summary><b>Para desarrolladores y configuración avanzada</b></summary>
 
----
+Demiurgos se ejecuta como aplicación local en `127.0.0.1`; el despliegue remoto o en VPS está fuera del alcance del MVP.
 
-## Para desarrolladores
-
-La instalación de un comando es la vía soportada para usuarios. Para trabajar sobre el código:
+**Trabajar desde el código**
 
 ```bash
 git clone https://github.com/maar1223/Demiurgos.git
@@ -227,16 +254,37 @@ cd frontend && npm install && cd ..
 ./scripts/start-demiurgos.sh start
 ```
 
-Pruebas: `pytest src/tools/demiurgos-suite/wiki/tests/` y `cd frontend && npm test`. El stack técnico, las decisiones de producto y la arquitectura están en [`docs/`](docs/), y la guía de instalación detallada en [`docs/install/ONE_SCREEN_GUIDE.md`](docs/install/ONE_SCREEN_GUIDE.md).
+Pruebas: `pytest src/tools/demiurgos-suite/wiki/tests/` y `cd frontend && npm test`.
+
+**Configuración por variables de entorno**
+
+No hace falta un `.env` para la bóveda. Las variables más útiles:
+
+| Variable | Valor por defecto | Para qué |
+| --- | --- | --- |
+| `DEMIURGOS_LANGUAGE` | `es` | Idioma de la interfaz. |
+| `DEMIURGOS_API_PORT` / `DEMIURGOS_GATEWAY_PORT` | `8000` / `8642` | Cambiar si el puerto está ocupado. |
+| `DEMIURGOS_AUTH_MODE` | `local-dev` | `local-dev` (sesión local) o `credentials` (bóveda con contraseña). |
+| `DEMIURGOS_TEXT_PROVIDER` / `DEMIURGOS_TEXT_ENDPOINT` / `DEMIURGOS_TEXT_MODEL` | opencode-go | Proveedor del asistente. |
+| `DEMIURGOS_DATA_ROOT` | `Documentos/Demiurgos` | Carpeta de datos (no escribe el puntero; usa `--data-root` para que sea permanente). |
+
+El detalle completo está en [`.env.example`](.env.example).
+
+**Documentación técnica**
+
+- [Constitución de la plataforma](docs/architecture/demiurgos-platform.md)
+- [Contenido vs. estado](docs/architecture/CONTENT_AND_STATE.md)
+- [Guía de instalación detallada](docs/install/ONE_SCREEN_GUIDE.md)
+- [Matriz de soporte](docs/install/SUPPORT_MATRIX.md)
+- [Publicación y versionado](docs/RELEASING.md)
+
+</details>
 
 ---
 
-## Estado y licencia
+<p align="center">
+  Hecho por <a href="https://github.com/maar1223">@maar1223</a><br>
+  <a href="LICENSE">Licencia MIT</a> · <a href="README.en.md">English version</a>
+</p>
 
-- **Freeware propietario:** el Core es gratuito; los talleres son una compra única opcional.
-- La versión instalada nunca se bloquea: una ventana de actualización vencida no degrada lo que ya tienes.
-- Los mundos son privados: el contenido de `mundos/` está fuera del repositorio y nunca se publica.
-- Hecho por [@maar1223](https://github.com/maar1223).
-- English version: [README.en.md](README.en.md)
-
-*"No asumir nada. Si tienes dudas, busca el contexto en el proyecto."*
+<p align="center"><em>«No asumir nada. Si tienes dudas, busca el contexto en el proyecto.»</em></p>
