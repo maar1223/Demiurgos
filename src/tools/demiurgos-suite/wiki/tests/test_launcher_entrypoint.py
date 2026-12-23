@@ -13,6 +13,13 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import pytest
+
+_POSIX_ONLY = pytest.mark.skipif(
+    os.name == "nt",
+    reason="POSIX shell wrapper: Windows uses the PowerShell shortcut",
+)
+
 _HERE = Path(__file__).resolve().parent
 _WIKI = _HERE.parent
 REPO_ROOT = _WIKI.parents[3]
@@ -71,6 +78,7 @@ def test_template_exec_points_at_the_stable_entry_point() -> None:
     assert "start-demiurgos.sh" not in exec_lines[0]
 
 
+@_POSIX_ONLY
 def test_entrypoint_runs_the_active_version(tmp_path) -> None:
     version = _version(tmp_path, "0.1.0", "active")
     (tmp_path / "current").symlink_to("app/0.1.0")
@@ -82,6 +90,7 @@ def test_entrypoint_runs_the_active_version(tmp_path) -> None:
     assert (tmp_path / "current").resolve() == version.resolve()
 
 
+@_POSIX_ONLY
 def test_entrypoint_repairs_a_dangling_current_to_the_newest_bootable(tmp_path) -> None:
     _version(tmp_path, "0.1.0", "old", mtime=1_700_000_000)
     _version(tmp_path, "0.2.0", "newest", mtime=1_800_000_000)
@@ -95,6 +104,7 @@ def test_entrypoint_repairs_a_dangling_current_to_the_newest_bootable(tmp_path) 
     assert "repairing current -> app/0.2.0" in _log(tmp_path)
 
 
+@_POSIX_ONLY
 def test_entrypoint_fails_loudly_when_nothing_is_bootable(tmp_path) -> None:
     (tmp_path / "app").mkdir()
     done = _run(_entrypoint(tmp_path))
@@ -103,6 +113,7 @@ def test_entrypoint_fails_loudly_when_nothing_is_bootable(tmp_path) -> None:
     assert "no bootable Demiurgos version" in _log(tmp_path)
 
 
+@_POSIX_ONLY
 def test_entrypoint_falls_back_to_a_dev_checkout(tmp_path) -> None:
     """Run from a repo checkout: <root>/scripts + <root>/.venv is bootable."""
     (tmp_path / "scripts").mkdir()

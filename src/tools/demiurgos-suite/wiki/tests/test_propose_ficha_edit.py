@@ -17,7 +17,9 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     root = mundos / "Vibrantes"
     (root / "personajes").mkdir(parents=True)
     (root / "personajes" / "ganic.md").write_text(
-        "---\ntitle: Ganic\n---\n# Ganic\n\nViejo.\n", encoding="utf-8"
+        "---\ntitle: Ganic\n---\n# Ganic\n\nViejo.\n",
+        encoding="utf-8",
+        newline="\n",
     )
     monkeypatch.setattr(graph_mcp_server, "_MUNDOS_PATH", mundos)
     monkeypatch.setattr(graph_mcp_server, "_DEFAULT_WORLD", "Vibrantes")
@@ -58,7 +60,9 @@ def test_existing_file_preserves_on_disk_frontmatter(world: Path) -> None:
         "---\n"
         "# Ganic\n\nViejo.\n"
     )
-    (world / "personajes" / "ganic.md").write_text(current, encoding="utf-8")
+    (world / "personajes" / "ganic.md").write_text(
+        current, encoding="utf-8", newline="\n"
+    )
     body = "# Ganic\n\nNuevo.\n"
 
     result = graph_mcp_server.propose_ficha_edit(
@@ -88,7 +92,9 @@ def test_existing_file_discards_the_model_frontmatter(world: Path) -> None:
         "---\ntype: Personaje\nid: ganic\nrelaciones:\n- hesia-viltri\n---\n"
         "# Ganic\n\nViejo.\n"
     )
-    (world / "personajes" / "ganic.md").write_text(current, encoding="utf-8")
+    (world / "personajes" / "ganic.md").write_text(
+        current, encoding="utf-8", newline="\n"
+    )
     model_payload = (
         "---\ntype: personaje\nmundo: Vibrantes\ncanon_state: canon\n---\n"
         "# Ganic\n\nNuevo.\n"

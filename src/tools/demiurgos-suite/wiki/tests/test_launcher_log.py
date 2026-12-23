@@ -2,9 +2,18 @@
 """Launcher diagnostics log: a Terminal=false boot must stay explainable."""
 from __future__ import annotations
 
+import os
+import shutil
 import socket
 import subprocess
 from pathlib import Path
+
+import pytest
+
+_BASH_PROBE = pytest.mark.skipif(
+    os.name == "nt" or shutil.which("bash") is None,
+    reason="POSIX-bash launcher probe: on Windows a bare `bash` is the WSL stub",
+)
 
 _HERE = Path(__file__).resolve().parent
 _WIKI = _HERE.parent
@@ -25,11 +34,13 @@ def _run(body: str, log: Path, tmp_path: Path) -> subprocess.CompletedProcess:
     )
 
 
+@_BASH_PROBE
 def test_launcher_syntax_is_clean() -> None:
     done = subprocess.run(["bash", "-n", str(LAUNCHER)], capture_output=True)
     assert done.returncode == 0
 
 
+@_BASH_PROBE
 def test_log_event_never_aborts_a_boot(tmp_path) -> None:
     log = tmp_path / "absent" / "launcher.log"
     done = _run('log_event "probe"; echo "rc=$?"', log, tmp_path)
@@ -44,6 +55,7 @@ def test_no_log_event_argument_carries_a_secret() -> None:
     assert not [line for line in calls if any(word in line for word in forbidden)]
 
 
+@_BASH_PROBE
 def test_port_conflict_is_written_to_the_launcher_log(tmp_path) -> None:
     """A boot aborted by a squatted port must leave the reason in the log."""
     with socket.socket() as sock:
@@ -57,6 +69,7 @@ def test_port_conflict_is_written_to_the_launcher_log(tmp_path) -> None:
     assert "port" in log.read_text(encoding="utf-8").lower()
 
 
+@_BASH_PROBE
 def test_readiness_fails_fast_when_the_api_process_died(tmp_path) -> None:
     """A dead process must not burn the whole cold-start budget."""
     log = tmp_path / "logs" / "launcher.log"
@@ -75,6 +88,7 @@ def test_readiness_fails_fast_when_the_api_process_died(tmp_path) -> None:
     assert "exited before" in log.read_text(encoding="utf-8")
 
 
+@_BASH_PROBE
 def test_readiness_succeeds_when_the_api_answers(tmp_path) -> None:
     log = tmp_path / "launcher.log"
     body = 'http_health_ok(){ return 0; }; wait_for_health 8000 api && echo ready'

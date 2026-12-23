@@ -160,6 +160,10 @@ def test_a_failed_rotation_is_logged(tmp_path, caplog):
     assert any("log rotation copy failed" in record.getMessage() for record in caplog.records)
 
 
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="POSIX file modes: Windows does not preserve chmod 0600",
+)
 def test_the_archive_is_staged_privately_before_any_eviction(tmp_path, monkeypatch):
     # S5/T1.1 (review R1-toc-mode): the staged copy is created with a private
     # mode, so a hardened log is never briefly world-readable mid-rotation.
