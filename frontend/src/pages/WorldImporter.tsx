@@ -3051,7 +3051,7 @@ function CandidateCard({
       }}
       data-decision={decisionState}
       className={cn(
-        "group scroll-mt-6 rounded-lg border bg-surface-raised",
+        "group scroll-mt-20 rounded-lg border bg-surface-raised",
         needsReview
           ? decision === "exclude"
             ? "border-status-error bg-status-error/5"
