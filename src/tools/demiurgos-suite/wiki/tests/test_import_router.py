@@ -1647,6 +1647,7 @@ class TestAutoSectionClassifier:
         )
         candidates = store.candidates_for(job_id)
         target = next(c for c in candidates if c.canonical_id == "Hermana Mira")
+        before_revision = store.get_job(job_id).revision
 
         approved = client.post(
             f"/api/world1/imports/{job_id}/approve",
@@ -1672,7 +1673,7 @@ class TestAutoSectionClassifier:
             "referencias/")
         # Revision bumped → the old approval token cannot write stale targets.
         stored_job = store.get_job(job_id)
-        assert stored_job.revision > store.get_job(job_id).revision - 1
+        assert stored_job.revision == before_revision + 1
         execute = client.post(
             f"/api/world1/imports/{job_id}/execute",
             json={
@@ -1917,3 +1918,35 @@ def test_section_move_retires_previous_executed_copy_to_trash(tmp_path):
     papelera_entries = list(
         (mundos / "world1" / ".papelera" / old_section).rglob("*.md"))
     assert papelera_entries
+
+
+def test_review_sections_rejects_unknown_duplicate_and_oversized_changes(tmp_path):
+    client, store, _spool, _mundos, job_id, _analyzed = _loose_analysis(
+        tmp_path, {"doc.md": b"# Documento\n\nUna aldea junto al rio."})
+    candidate = store.candidates_for(job_id)[0]
+    before = store.get_job(job_id).revision
+
+    unknown = client.post(
+        f"/api/world1/imports/{job_id}/review/sections",
+        json={"changes": [{"candidate_id": "nope", "section": "lore"}]},
+    )
+    assert unknown.status_code == 400, unknown.text
+
+    duplicate = client.post(
+        f"/api/world1/imports/{job_id}/review/sections",
+        json={"changes": [
+            {"candidate_id": candidate.candidate_id, "section": "lore"},
+            {"candidate_id": candidate.candidate_id, "section": "personajes"},
+        ]},
+    )
+    assert duplicate.status_code == 400, duplicate.text
+
+    oversized = client.post(
+        f"/api/world1/imports/{job_id}/review/sections",
+        json={"changes": [
+            {"candidate_id": f"c{i}", "section": "lore"} for i in range(1001)
+        ]},
+    )
+    assert oversized.status_code == 413, oversized.text
+    assert store.get_job(job_id).revision == before
+    assert store.candidates_for(job_id)[0].section == candidate.section

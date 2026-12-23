@@ -1298,6 +1298,11 @@ def create_import_router(
             raise problem("import.bad_state", state=job.state.value,
                           detail=f"Cannot change sections in state {job.state.value}")
 
+        if len(body.changes) > 1000:
+            raise problem(
+                "import.too_many_changes",
+                detail="Too many section changes in a single request",
+            )
         changes: dict[str, str] = {}
         for item in body.changes:
             section = (item.section or "").strip().lower()
@@ -1307,13 +1312,22 @@ def create_import_router(
                     section=item.section,
                     detail=f"Invalid section: {item.section!r}",
                 )
+            if item.candidate_id in changes:
+                raise problem(
+                    "import.invalid_candidate",
+                    detail=f"Duplicate candidate_id: {item.candidate_id}",
+                )
             changes[item.candidate_id] = section
 
         candidates = _store.candidates_for(job_id)
         by_id = {c.candidate_id: c for c in candidates}
-        affected = [
-            by_id[cid] for cid in changes if cid in by_id
-        ]
+        missing = [cid for cid in changes if cid not in by_id]
+        if missing:
+            raise problem(
+                "import.invalid_candidate",
+                detail=f"Unknown candidate_id: {missing[0]}",
+            )
+        affected = [by_id[cid] for cid in changes]
         if not affected:
             return {
                 "updated": 0,
