@@ -12,6 +12,8 @@ import type {
   ImportJobResponse,
   ImportJobState,
   ImportReviewResponse,
+  ImportSectionChange,
+  ImportSectionUpdateResponse,
   JobPage,
 } from "@/api/types";
 
@@ -198,6 +200,25 @@ export function getImportReview(
   jobId: string,
 ): Promise<ImportReviewResponse> {
   return apiFetch<ImportReviewResponse>(importsUrl(mundo, jobId, "/review"));
+}
+
+/**
+ * POST /api/{mundo}/imports/{id}/review/sections — set the destination
+ * section of one or more candidates before approval (invalidates any prior
+ * approval by bumping the job revision).
+ */
+export function updateImportSections(
+  mundo: string,
+  jobId: string,
+  changes: ImportSectionChange[],
+): Promise<ImportSectionUpdateResponse> {
+  return apiFetch<ImportSectionUpdateResponse>(
+    importsUrl(mundo, jobId, "/review/sections"),
+    {
+      method: "POST",
+      body: JSON.stringify({ changes }),
+    },
+  );
 }
 
 /**

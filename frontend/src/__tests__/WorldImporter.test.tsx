@@ -33,6 +33,7 @@ vi.mock("@/api/importer", () => ({
   rollbackImportJob: vi.fn(),
   deleteImportJob: vi.fn(),
   postReviewDecisions: vi.fn(),
+  updateImportSections: vi.fn(),
   IMPORT_CHUNK_BYTES: 512 * 1024,
   IMPORT_MAX_FILE_BYTES: 500 * 1024 * 1024,
   IMPORT_MAX_JOB_BYTES: 5 * 1024 * 1024 * 1024,
@@ -61,6 +62,7 @@ import {
   listImportJobs,
   postReviewDecisions,
   streamImportFile,
+  updateImportSections,
 } from "@/api/importer";
 
 const world = { name: "mundo", path: "/mundo", lore_count: 1, character_count: 0, reference_count: 0 };
@@ -120,6 +122,10 @@ function candidate(overrides: Partial<ImportCandidate> = {}): ImportCandidate {
     // clean; per-test overrides attach enrichment payloads where relevant.
     enrichment_json: null,
     enrichment_status: "disabled",
+    section: "lore",
+    section_origin: "auto",
+    section_confidence: "high",
+    target_resolution: null,
     ...overrides,
   };
 }
@@ -454,99 +460,133 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     ).toBeInTheDocument();
   });
 
-  it("renders a section dropdown per selected file with the classifier options (BLOQUE 1 piece 1)", async () => {
-    renderImporter();
-    await screen.findByRole("heading", { name: "Importar contenido" });
-    const input = screen.getByLabelText("Selección de fuentes");
-    fireEvent.change(input, {
-      target: {
-        files: [
-          new File(["abc"], "planos.md"),
-          new File(["def"], "personas.md"),
-        ],
-      },
-    });
-
-    const selects = await screen.findAllByRole("combobox");
-    expect(selects).toHaveLength(2);
-    const options = Array.from(selects[0].querySelectorAll("option")).map(
-      (o) => o.value,
-    );
-    expect(options).toEqual(["lore", "personajes", "referencias"]);
-    // ``sagas`` must NOT be offered (its retirement is a separate change).
-    expect(options).not.toContain("sagas");
-  });
-
-  it("pre-fills the dropdown from the content heuristic (BLOQUE 1 piece 1)", async () => {
-    renderImporter();
-    await screen.findByRole("heading", { name: "Importar contenido" });
-    const input = screen.getByLabelText("Selección de fuentes");
-    fireEvent.change(input, {
-      target: {
-        files: [new File(["El glosario de términos"], "referencias.md")],
-      },
-    });
-
-    const dropdown = await screen.findByLabelText("Sección de referencias.md");
-    await waitFor(() => expect(dropdown).toHaveValue("referencias"));
-  });
-
-  it("defaults the dropdown to lore when the content has no signal (BLOQUE 1 piece 1)", async () => {
-    renderImporter();
-    await screen.findByRole("heading", { name: "Importar contenido" });
-    const input = screen.getByLabelText("Selección de fuentes");
-    fireEvent.change(input, {
-      target: { files: [new File(["Un texto neutro"], "neutral.md")] },
-    });
-
-    const dropdown = await screen.findByLabelText("Sección de neutral.md");
-    expect(dropdown).toHaveValue("lore");
-  });
-
-  it("keeps the author's manual override and sends it in the create body (BLOQUE 1 piece 1)", async () => {
+  it("does not ask for a section upfront and explains automatic classification", async () => {
     mockAnalyzeToReview([candidate()]);
     renderImporter();
     await screen.findByRole("heading", { name: "Importar contenido" });
     const input = screen.getByLabelText("Selección de fuentes");
     fireEvent.change(input, {
-      target: { files: [new File(["abc"], "planos.md")] },
+      target: {
+        files: [new File(["abc"], "planos.md"), new File(["def"], "personas.md")],
+      },
     });
 
-    const dropdown = await screen.findByLabelText("Sección de planos.md");
-    fireEvent.change(dropdown, { target: { value: "personajes" } });
-    expect(dropdown).toHaveValue("personajes");
+    expect(
+      await screen.findByText(tEs("importer.select.autoSectionHint")),
+    ).toBeInTheDocument();
+    // No per-file section dropdown in the selection step.
+    expect(screen.queryAllByRole("combobox")).toHaveLength(0);
 
     fireEvent.click(screen.getByRole("button", { name: /Analizar/ }));
     await screen.findByRole("heading", { name: tEs("importer.heading.review") });
-    expect(createImportJob).toHaveBeenCalledWith(
-      "mundo",
-      expect.objectContaining({
-        source_kind: "loose",
-        files: ["planos.md"],
-        sections: { "planos.md": "personajes" },
-      }),
-    );
+    const createCall = (createImportJob as Mock).mock.calls[0];
+    expect(createCall[1]).not.toHaveProperty("sections");
   });
 
-  it("sends the heuristic suggestion in the create body when the author keeps it (BLOQUE 1 piece 1)", async () => {
-    mockAnalyzeToReview([candidate()]);
+  it("shows auto-classified destinations and changes a branch section in review", async () => {
+    const lore = candidate({
+      candidate_id: "c1",
+      normalized_identity: "Vado Ceniza",
+      canonical_id: "Vado Ceniza",
+      display_title: "Vado Ceniza",
+      section: "lore",
+      target_resolution: {
+        canonical_path: "lore/vado-ceniza/vado-ceniza.md",
+        status: "resolved",
+      },
+    });
+    const character = candidate({
+      candidate_id: "c2",
+      normalized_identity: "Hermana Mira",
+      canonical_id: "Hermana Mira",
+      display_title: "Hermana Mira",
+      section: "personajes",
+      section_confidence: "high",
+      target_resolution: {
+        canonical_path: "personajes/hermana-mira/hermana-mira.md",
+        status: "resolved",
+      },
+    });
+    const moved = {
+      ...character,
+      section: "referencias",
+      section_origin: "author",
+      target_resolution: {
+        canonical_path: "referencias/hermana-mira/hermana-mira.md",
+        status: "resolved",
+      },
+    };
+    mockAnalyzeToReview([lore, character]);
+    (updateImportSections as Mock).mockResolvedValue({
+      updated: 1,
+      candidates: [moved],
+      job: job({ revision: 2 }),
+      digest: "digest1",
+    });
     renderImporter();
     await screen.findByRole("heading", { name: "Importar contenido" });
-    const input = screen.getByLabelText("Selección de fuentes");
-    fireEvent.change(input, {
-      target: { files: [new File(["El glosario"], "glosario.md")] },
+    fireEvent.change(screen.getByLabelText("Selección de fuentes"), {
+      target: { files: [new File(["abc"], "enciclopedia.md")] },
     });
-
-    const dropdown = await screen.findByLabelText("Sección de glosario.md");
-    await waitFor(() => expect(dropdown).toHaveValue("referencias"));
-
     fireEvent.click(screen.getByRole("button", { name: /Analizar/ }));
     await screen.findByRole("heading", { name: tEs("importer.heading.review") });
-    expect(createImportJob).toHaveBeenCalledWith(
-      "mundo",
-      expect.objectContaining({
-        sections: { "glosario.md": "referencias" },
-      }),
+
+    expect(screen.getByTestId("import-destinations")).toBeInTheDocument();
+    expect(screen.getByText("Lore: 1")).toBeInTheDocument();
+    expect(screen.getByText("Personajes: 1")).toBeInTheDocument();
+
+    const groupSelect = screen.getByLabelText("Sección para Hermana Mira");
+    expect(groupSelect).toHaveValue("personajes");
+    fireEvent.change(groupSelect, { target: { value: "referencias" } });
+    await waitFor(() =>
+      expect(updateImportSections).toHaveBeenCalledWith("mundo", "job1", [
+        { candidate_id: "c2", section: "referencias" },
+      ]),
+    );
+    expect(
+      screen.getByTestId("destination-path-c2"),
+    ).toHaveTextContent("referencias/hermana-mira/hermana-mira.md");
+  });
+
+  it("lets the author change one ficha destination from the candidate detail", async () => {
+    const lore = candidate({
+      candidate_id: "c1",
+      normalized_identity: "Vado Ceniza",
+      canonical_id: "Vado Ceniza",
+      display_title: "Vado Ceniza",
+      section: "lore",
+    });
+    mockAnalyzeToReview([lore]);
+    (updateImportSections as Mock).mockResolvedValue({
+      updated: 1,
+      candidates: [
+        {
+          ...lore,
+          section: "personajes",
+          section_origin: "author",
+          target_resolution: {
+            canonical_path: "personajes/vado-ceniza/vado-ceniza.md",
+            status: "resolved",
+          },
+        },
+      ],
+      job: job({ revision: 2 }),
+      digest: "digest1",
+    });
+    renderImporter();
+    await screen.findByRole("heading", { name: "Importar contenido" });
+    fireEvent.change(screen.getByLabelText("Selección de fuentes"), {
+      target: { files: [new File(["abc"], "enciclopedia.md")] },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Analizar/ }));
+    await screen.findByRole("heading", { name: tEs("importer.heading.review") });
+
+    const select = screen.getByLabelText("Sección destino de Vado Ceniza");
+    fireEvent.change(select, { target: { value: "personajes" } });
+    await waitFor(() =>
+      expect(updateImportSections).toHaveBeenCalledWith("mundo", "job1", [
+        { candidate_id: "c1", section: "personajes" },
+      ]),
     );
   });
 });

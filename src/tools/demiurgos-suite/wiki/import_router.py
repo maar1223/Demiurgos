@@ -66,6 +66,20 @@ from import_service import (
 )
 import okf_contract
 import import_notion
+import import_classifier
+from import_classifier import (
+    CONFIDENCE_HIGH,
+    CONFIDENCE_LOW,
+    ORIGIN_AUTO,
+    ORIGIN_FILE,
+    SECTION_AMBIGUOUS_CODE,
+    SECTIONS as AUTO_SECTIONS,
+    SectionDecision,
+    classify_ficha,
+    load_existing_sections,
+    refine_with_type,
+    section_ambiguous_issue,
+)
 from world_authority import normalize_world_name
 from import_registry import (
     _clear_cancel,
@@ -225,6 +239,15 @@ class DecisionItem(BaseModel):
 
 class DecisionsRequest(BaseModel):
     decisions: list[DecisionItem] = []
+
+
+class SectionChange(BaseModel):
+    candidate_id: str
+    section: str
+
+
+class SectionChangesRequest(BaseModel):
+    changes: list[SectionChange] = []
 
 
 class _LazyStore:
@@ -748,6 +771,29 @@ def create_import_router(
                     # when text enrichment was not requested.
                     enrichment_status = _aggregate_status(candidates)
 
+            # Auto-section refinement: the assistant's frontmatter ``type`` may
+            # refine a non-confident deterministic proposal, and every
+            # candidate's canonical target is resolved from its final section
+            # before collision checks and persistence.
+            from import_analysis import resolve_target as _resolve_target
+            for candidate in candidates:
+                if (candidate.section_origin == ORIGIN_AUTO
+                        and candidate.frontmatter is not None):
+                    refined = refine_with_type(
+                        SectionDecision(
+                            candidate.section,
+                            candidate.section_confidence or "medium",
+                            candidate.section_origin,
+                        ),
+                        candidate.frontmatter.type,
+                    )
+                    candidate.section = refined.section
+                    candidate.section_confidence = refined.confidence
+                    candidate.section_origin = refined.origin
+                candidate.target_resolution = _resolve_target(
+                    job.world, candidate, mundos_dir=mundos_dir(),
+                ).model_dump()
+
             # --- Collision detection (BLOQUE 3) ---
             # Analyze-time collision stamping: after enrichment + vision and
             # BEFORE persistence, every candidate is checked against the
@@ -921,6 +967,10 @@ def create_import_router(
                         if i.get("code") != "identity"]
                 candidate.okf_issues = kept + [
                     i.to_dict() for i in validation.issues]
+                if (candidate.section_origin == ORIGIN_AUTO
+                        and candidate.section_confidence == CONFIDENCE_LOW):
+                    candidate.okf_issues.append(section_ambiguous_issue())
+                    candidate.status = "conflict"
 
             # Cooperative cancellation: if a cancel was requested while the
             # slow enrichment ran, stop here — do NOT persist REVIEW (or any
@@ -1171,6 +1221,153 @@ def create_import_router(
         _store.add_event(job_id, f"review_decisions:{accepted}")
         return {"accepted": accepted}
 
+    @router.post("/{job_id}/review/sections")
+    def review_sections(mundo: str, job_id: str, request: Request,
+                        body: SectionChangesRequest) -> dict:
+        """Change destination sections for one or more candidates in review.
+
+        Validates the section, persists the author choice + recomputed
+        target, refreshes section-dependent duplicate/path-collision issues
+        for affected candidates, and bumps the job revision so any prior
+        approval is invalidated (it must be re-issued for the new targets).
+        """
+        principal = guard(request)
+        from import_analysis import resolve_target
+        job = _store.get_job(job_id)
+        if job is None or job.world != mundo:
+            raise problem("import.job_not_found")
+        if job.owner_principal != getattr(principal, "id", str(principal)):
+            raise problem("import.not_owner")
+        if job.state != ImportJobState.REVIEW:
+            raise problem("import.bad_state", state=job.state.value,
+                          detail=f"Cannot change sections in state {job.state.value}")
+
+        changes: dict[str, str] = {}
+        for item in body.changes:
+            section = (item.section or "").strip().lower()
+            if section not in AUTO_SECTIONS:
+                raise problem(
+                    "import.invalid_section",
+                    section=item.section,
+                    detail=f"Invalid section: {item.section!r}",
+                )
+            changes[item.candidate_id] = section
+
+        candidates = _store.candidates_for(job_id)
+        by_id = {c.candidate_id: c for c in candidates}
+        affected: list[Candidate] = []
+        for candidate_id, section in changes.items():
+            candidate = by_id.get(candidate_id)
+            if candidate is None:
+                continue
+            candidate.section = section
+            candidate.section_origin = import_classifier.ORIGIN_AUTHOR
+            candidate.section_confidence = CONFIDENCE_HIGH
+            candidate.target_resolution = resolve_target(
+                job.world, candidate,
+                mundos_dir=mundos_dir(),
+            ).model_dump()
+            candidate.okf_issues = [
+                issue for issue in candidate.okf_issues
+                if issue.get("code") not in {
+                    SECTION_AMBIGUOUS_CODE,
+                    "path-collision",
+                    "duplicate-target",
+                }
+            ]
+            affected.append(candidate)
+
+        if not affected:
+            return {
+                "updated": 0,
+                "candidates": [],
+                "job": job.model_dump_redacted(),
+                "digest": _service.candidate_digest(job) if _service else "",
+            }
+
+        # Refresh duplicate-target across the whole job (another candidate may
+        # already occupy the new destination) and path-collision for the moved
+        # candidates. Persist every changed review row.
+        for candidate in candidates:
+            candidate.okf_issues = [
+                issue for issue in candidate.okf_issues
+                if issue.get("code") != "duplicate-target"
+            ]
+        groups: dict[str, list[Candidate]] = {}
+        for candidate in candidates:
+            resolution = candidate.target_resolution or {}
+            if resolution.get("status") == "resolved":
+                groups.setdefault(str(resolution.get("canonical_path", "")),
+                                  []).append(candidate)
+        changed_ids = {c.candidate_id for c in affected}
+        for canonical_path, group in groups.items():
+            if len(group) <= 1:
+                continue
+            for candidate in group:
+                candidate.okf_issues.append({
+                    "code": "duplicate-target",
+                    "message": (
+                        "Multiple candidates in this job target the same path: "
+                        f"{canonical_path}"),
+                    "field": "target",
+                    "reference": canonical_path,
+                })
+                candidate.status = "conflict"
+                changed_ids.add(candidate.candidate_id)
+
+        for candidate in affected:
+            resolution = candidate.target_resolution or {}
+            if resolution.get("status") != "resolved":
+                continue
+            target_path = (
+                mundos_dir() / mundo / str(resolution.get("canonical_path", ""))
+            )
+            if not target_path.exists():
+                continue
+            try:
+                current = target_path.read_text(encoding="utf-8")
+                rendered = (
+                    render_frontmatter_document(
+                        candidate.frontmatter, candidate.content_preview,
+                        canonical_id=candidate.canonical_id or "")
+                    if _is_funnel_frontmatter(candidate)
+                    else candidate.content_preview
+                )
+                decision = plan_merge(current, rendered)
+                if decision.action == "review":
+                    candidate.okf_issues.append({
+                        "code": "path-collision",
+                        "message": (
+                            "Target ficha exists with different content; "
+                            "merge requires review."),
+                        "field": "target",
+                        "reference": resolution.get("canonical_path", ""),
+                    })
+                    candidate.status = "conflict"
+            except Exception:  # noqa: BLE001 — fail-open advisory
+                pass
+
+        for candidate in affected:
+            _store.update_candidate_section(candidate.candidate_id, candidate)
+            _store.update_candidate_review(
+                candidate.candidate_id, candidate.status, candidate.okf_issues)
+        for candidate in candidates:
+            if candidate.candidate_id in changed_ids and candidate not in affected:
+                _store.update_candidate_review(
+                    candidate.candidate_id, candidate.status,
+                    candidate.okf_issues)
+
+        new_job = _store.update_job(
+            job_id, expected_revision=job.revision,
+            state=ImportJobState.REVIEW)
+        _store.add_event(job_id, f"review_sections:{len(affected)}")
+        return {
+            "updated": len(affected),
+            "candidates": [c.model_dump() for c in affected],
+            "job": new_job.model_dump_redacted(),
+            "digest": _service.candidate_digest(new_job) if _service else "",
+        }
+
     @router.post("/{job_id}/approve")
     def approve(mundo: str, job_id: str, request: Request,
                 body: ApproveRequest) -> dict:
@@ -1393,6 +1590,7 @@ def _analyze_via_service(job: ImportJob, files: list[dict],
     from import_models import Provenance
 
     read_root = root_dir or spool.job_dir
+    existing_sections = load_existing_sections(mundos_dir, job.world)
 
     # Section-lookup normalization (BLOQUE 1 piece 1): the author picks the
     # classifier section per ORIGINAL source path (e.g. ``X.docx``), and the
@@ -1461,6 +1659,12 @@ def _analyze_via_service(job: ImportJob, files: list[dict],
                 title=display_title, type=None, description="", relaciones=[],
                 state=FrontmatterState.MANUAL),
             section=section_lookup.get(relative, ""),
+            section_origin=(
+                ORIGIN_FILE if section_lookup.get(relative, "") else ""
+            ),
+            section_confidence=(
+                CONFIDENCE_HIGH if section_lookup.get(relative, "") else ""
+            ),
             materialized_path=ficha.materialized_path or "",
         )
 
@@ -1573,6 +1777,46 @@ def _analyze_via_service(job: ImportJob, files: list[dict],
                 image=media.image,
                 spool_relative_path=media.spool_relative_path,
             ))
+
+        # Auto-section classification (per ficha, no upfront choice): an
+        # explicit per-file override from the legacy API wins; otherwise each
+        # ficha gets a deterministic proposed section, with roots classified
+        # first and descendants inheriting their root.
+        if ficha_candidates and not ficha_candidates[0].section:
+            root_sections: dict[str, str] = {}
+            for candidate in ficha_candidates:
+                cid = candidate.canonical_id or ""
+                if "::" in cid:
+                    continue
+                decision = classify_ficha(
+                    source_path=f.source_path,
+                    title=candidate.display_title or "",
+                    body=candidate.content_preview,
+                    canonical_id=cid,
+                    existing_sections=existing_sections,
+                )
+                candidate.section = decision.section
+                candidate.section_origin = decision.origin
+                candidate.section_confidence = decision.confidence
+                root_sections[cid] = decision.section
+            for candidate in ficha_candidates:
+                cid = candidate.canonical_id or ""
+                if "::" not in cid:
+                    continue
+                segments = cid.split("::")
+                decision = classify_ficha(
+                    source_path=f.source_path,
+                    title=candidate.display_title or "",
+                    body=candidate.content_preview,
+                    canonical_id=cid,
+                    ancestor_titles=segments[:-1],
+                    inherited_section=root_sections.get(segments[0]),
+                    existing_sections=existing_sections,
+                )
+                candidate.section = decision.section
+                candidate.section_origin = decision.origin
+                candidate.section_confidence = decision.confidence
+
         candidates.extend(ficha_candidates)
     # Server-owned OKF authority: diagnose every candidate against the sole
     # contract so only valid candidates are eligible (2.8).

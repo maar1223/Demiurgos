@@ -421,6 +421,12 @@ class Candidate(BaseModel):
     # job's ``sections`` map. Empty for legacy jobs or files without a map
     # entry — ``resolve_target`` then falls through to the source-path branch.
     section: str = ""
+    # Auto-section classifier provenance: ``auto`` (detected), ``file``
+    # (explicit API override), ``author`` (chosen in review). Confidence is
+    # ``high``/``medium``/``low``; low adds the advisory ``section-ambiguous``
+    # issue so the ficha lands in "Requiere tu decisión".
+    section_origin: str = ""
+    section_confidence: str = ""
     # Tree-aware materialized path (import folder rule): the exact relative
     # target computed at analysis from the heading tree (folder only when the
     # heading has children or is H1; a childless heading at level > 1 lands

@@ -46,6 +46,7 @@ import {
   resumeImportJob,
   rollbackImportJob,
   streamImportFile,
+  updateImportSections,
   waitForJobTerminal,
 } from "@/api/importer";
 import { VALID_SECTIONS } from "@/lib/constants";
@@ -138,21 +139,6 @@ const CLASSIFIER_SECTION_KEYS: Record<ClassifierSection, MessageKey> = {
 
 function sectionKey(section: string): MessageKey {
   return CLASSIFIER_SECTION_KEYS[section as ClassifierSection] ?? "section.lore";
-}
-
-/** Read the first ``limit`` bytes of a File as text (advisory input).
- *  Uses FileReader — supported by every browser and jsdom (Blob.text() is
- *  not available in jsdom and degrades the heuristic to an empty string).
- *  Fail-open: any read error yields ``""`` → the heuristic defaults to lore. */
-function readFileHead(file: File, limit: number): Promise<string> {
-  const blob = file.slice(0, limit);
-  return new Promise((resolve) => {
-    const reader = new FileReader();
-    reader.onload = () =>
-      resolve(typeof reader.result === "string" ? reader.result : "");
-    reader.onerror = () => resolve("");
-    reader.readAsText(blob);
-  });
 }
 
 type Step = "select" | "analyzing" | "review" | "result";
@@ -444,6 +430,8 @@ export default function WorldImporter() {
   const [elapsedSec, setElapsedSec] = useState(0);
 
   const [candidates, setCandidates] = useState<ImportCandidate[]>([]);
+  // Auto-section destination update in flight (candidate id or "__group__").
+  const [sectionUpdatingId, setSectionUpdatingId] = useState<string | null>(null);
   // The review digest is never displayed; the approval response carries the
   // digest bound to execution (approval.digest).
   const [approval, setApproval] = useState<ImportApprovalResponse | null>(null);
@@ -924,34 +912,13 @@ export default function WorldImporter() {
     }
     // Reset the input value so re-selecting the same files fires change again.
     event.target.value = "";
-    // Classifier (BLOQUE 1 piece 1): advisory heuristic pre-fill — read the
-    // head of each file and upgrade the section when the author has not
-    // explicitly chosen one for that file yet. Persisted sections of a
-    // resumed job win over the heuristic (D2: the author's prior decision is
-    // final); an in-flight manual override also keeps its value.
-    for (const s of selected) {
-      const head = await readFileHead(s.file, SUGGESTION_SCAN_BYTES);
-      setSources((prev) =>
-        prev.map((p) =>
-          p.relative === s.relative && !persistedSections[p.relative] && p.section === "lore"
-            ? { ...p, section: suggestDocumentSection(head) }
-            : p,
-        ),
-      );
-    }
+    // Destination sections are classified per ficha on the server during the
+    // read-only analysis and can be changed in review; no upfront choice.
   };
 
   const openPicker = () => fileInputRef.current?.click();
 
   // --- classifier (BLOQUE 1 piece 1) --------------------------------------
-
-  /** Author override: the author's explicit choice is final (D2) — the
-   *  heuristic suggestion is discarded for that file. */
-  const handleSectionChange = (relative: string, section: string) => {
-    setSources((prev) =>
-      prev.map((s) => (s.relative === relative ? { ...s, section } : s)),
-    );
-  };
 
   // --- analyze (read-only) ------------------------------------------------
 
@@ -985,22 +952,16 @@ export default function WorldImporter() {
           t("importer.phase.analyzingReadOnly"),
         );
       } else {
-        // Classifier (BLOQUE 1 piece 1): thread the author-chosen sections
-        // (relative_path → section) into the create-job request; the server
-        // validates them and persists them on the job for resume.
-        const sections: Record<string, string> = {};
-        for (const s of sources) {
-          if (s.section) sections[s.relative] = s.section;
-        }
+        // No upfront section map: the server classifies each ficha during
+        // the read-only analysis and the author adjusts destinations in review.
         const { job: created } = await createImportJob(mundo, {
           source_kind: sourceKind,
           files: sources.map((s) => s.relative),
-          sections,
         });
         activeJobId = created.job_id;
         setJobId(created.job_id);
         setJob(created);
-        persistJob(created.job_id, sourceKind, sections);
+        persistJob(created.job_id, sourceKind);
 
         // Stream every file as durable chunks (idempotent at same offsets).
         const count = sources.length;
@@ -1231,6 +1192,39 @@ export default function WorldImporter() {
       return next;
     });
     setApproval(null);
+  };
+
+  const handleSectionsChange = async (
+    candidateIds: string[],
+    section: string,
+  ) => {
+    if (!mundo || !jobId || candidateIds.length === 0) return;
+    setError(null);
+    setSectionUpdatingId(candidateIds.length === 1 ? candidateIds[0] : "__group__");
+    try {
+      const result = await updateImportSections(
+        mundo,
+        jobId,
+        candidateIds.map((candidate_id) => ({ candidate_id, section })),
+      );
+      const byId = new Map(
+        result.candidates.map((candidate) => [candidate.candidate_id, candidate]),
+      );
+      setCandidates((prev) =>
+        prev.map((candidate) => {
+          const updated = byId.get(candidate.candidate_id);
+          return updated ? { ...candidate, ...updated } : candidate;
+        }),
+      );
+      if (result.job) setJob(result.job);
+      // Targets changed → any prior approval is stale.
+      setApproval(null);
+      setSelectedGroups(new Set());
+    } catch (err) {
+      setError(importErrorMessage(err, t));
+    } finally {
+      setSectionUpdatingId(null);
+    }
   };
 
   const handleApprove = async () => {
@@ -1478,6 +1472,28 @@ export default function WorldImporter() {
       icon: "package",
     },
   ];
+  const destinationCounts = {
+    lore: candidates.filter((c) => (c.section || "lore") === "lore").length,
+    personajes: candidates.filter((c) => c.section === "personajes").length,
+    referencias: candidates.filter((c) => c.section === "referencias").length,
+  };
+  const destinationGroups = Array.from(
+    candidates.reduce((map, candidate) => {
+      const root = (
+        candidate.canonical_id
+        || candidate.display_title
+        || candidate.normalized_identity
+      ).split("::")[0] || candidate.normalized_identity;
+      const list = map.get(root) ?? [];
+      list.push(candidate);
+      map.set(root, list);
+      return map;
+    }, new Map<string, ImportCandidate[]>()),
+  ).map(([root, items]) => ({
+    root,
+    items,
+    sections: Array.from(new Set(items.map((item) => item.section || "lore"))),
+  }));
   const historySourceLabel = (kind: ImportSourceKind): string =>
     kind === "folder"
       ? t("importer.source.folder")
@@ -1772,26 +1788,6 @@ export default function WorldImporter() {
                             </span>
                           </span>
                           <span className="flex shrink-0 items-center gap-3">
-                            {/* Classifier (BLOQUE 1 piece 1): per-file section
-                                choice. Pre-filled by the heuristic (or the
-                                persisted job sections on resume); the author
-                                may override — the choice is final (D2). */}
-                            <select
-                              value={s.section}
-                              onChange={(e) =>
-                                handleSectionChange(s.relative, e.target.value)
-                              }
-                              aria-label={t("importer.sectionOf", {
-                                relative: s.relative,
-                              })}
-                              className="rounded border border-edge bg-surface px-1.5 py-0.5 text-xs text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50"
-                            >
-                              {CLASSIFIER_SECTIONS.map((opt) => (
-                                <option key={opt} value={opt}>
-                                  {t(sectionKey(opt))}
-                                </option>
-                              ))}
-                            </select>
                             <span className="text-xs text-muted">
                               {formatBytes(s.size)}
                             </span>
@@ -1799,6 +1795,11 @@ export default function WorldImporter() {
                         </li>
                       ))}
                     </ul>
+                  )}
+                  {sources.length > 0 && (
+                    <p className="mt-2 text-xs text-muted">
+                      {t("importer.select.autoSectionHint")}
+                    </p>
                   )}
                 </>
               )}
@@ -2176,6 +2177,86 @@ export default function WorldImporter() {
             </div>
           )}
 
+          {candidates.length > 0 && (
+            <section
+              className="mt-6 rounded-lg border border-edge bg-surface-raised p-4"
+              data-testid="import-destinations"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="font-heading text-h4 text-primary">
+                    {t("importer.sections.title")}
+                  </h2>
+                  <p className="mt-1 text-small text-muted">
+                    {t("importer.sections.intro")}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {(["lore", "personajes", "referencias"] as const).map(
+                    (section) => (
+                      <Badge
+                        key={section}
+                        variant={destinationCounts[section] > 0 ? "default" : "info"}
+                        className="border-edge bg-surface text-primary"
+                      >
+                        {t(sectionKey(section))}: {destinationCounts[section]}
+                      </Badge>
+                    ),
+                  )}
+                  {sectionUpdatingId && <Spinner size="sm" />}
+                </div>
+              </div>
+              <div className="mt-4 flex flex-col gap-2">
+                {destinationGroups.map((group) => {
+                  const common = group.sections.length === 1 ? group.sections[0] : "";
+                  return (
+                    <div
+                      key={group.root}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-edge bg-surface px-3 py-2 text-small"
+                    >
+                      <span className="min-w-0">
+                        <span className="font-medium text-primary">{group.root}</span>
+                        <span className="ml-2 text-xs text-muted">
+                          {t("importer.sections.groupCount", {
+                            count: group.items.length,
+                          })}
+                        </span>
+                      </span>
+                      <label className="flex items-center gap-2 text-xs text-muted">
+                        {t("importer.sections.groupLabel")}
+                        <select
+                          value={common}
+                          onChange={(e) =>
+                            void handleSectionsChange(
+                              group.items.map((item) => item.candidate_id),
+                              e.target.value,
+                            )
+                          }
+                          disabled={sectionUpdatingId !== null}
+                          aria-label={t("importer.sections.groupAria", {
+                            group: group.root,
+                          })}
+                          className="rounded border border-edge bg-surface px-1.5 py-0.5 text-xs text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50"
+                        >
+                          {common === "" && (
+                            <option value="" disabled>
+                              {t("importer.sections.mixed")}
+                            </option>
+                          )}
+                          {CLASSIFIER_SECTIONS.map((section) => (
+                            <option key={section} value={section}>
+                              {t(sectionKey(section))}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
           {/* Grouped approval */}
           {candidates.length > 0 && (
             <>
@@ -2240,6 +2321,13 @@ export default function WorldImporter() {
                     suggestionDecisions={suggestionDecisions}
                     onSuggestionDecision={handleSuggestionDecision}
                     decidingSuggestionId={decidingSuggestionId}
+                    onSectionChange={(section) =>
+                      void handleSectionsChange(
+                        [candidate.candidate_id],
+                        section,
+                      )
+                    }
+                    sectionUpdating={sectionUpdatingId !== null}
                   />
                 ))}
               </div>
@@ -2385,6 +2473,8 @@ function CandidateCard({
   suggestionDecisions,
   onSuggestionDecision,
   decidingSuggestionId,
+  onSectionChange,
+  sectionUpdating,
 }: {
   candidate: ImportCandidate;
   mundo: string;
@@ -2395,6 +2485,8 @@ function CandidateCard({
     decision: "approve" | "reject",
   ) => void;
   decidingSuggestionId: string | null;
+  onSectionChange: (section: string) => void;
+  sectionUpdating: boolean;
 }) {
   const { t } = useAppLanguage();
   const ambiguousImages = candidate.images.filter(
@@ -2436,6 +2528,9 @@ function CandidateCard({
           </span>
         </span>
         <span className="flex items-center gap-2">
+          <Badge className="border-edge bg-surface text-primary">
+            {t(sectionKey(candidate.section || "lore"))}
+          </Badge>
           {fmBadge && (
             <span
               data-testid={`frontmatter-state-${candidate.candidate_id}`}
@@ -2464,6 +2559,36 @@ function CandidateCard({
         </span>
       </summary>
       <div className="border-t border-edge px-4 py-3">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-edge bg-surface px-3 py-2 text-small">
+          <label className="flex items-center gap-2 text-xs text-muted">
+            {t("importer.candidate.sectionLabel")}
+            <select
+              value={candidate.section || "lore"}
+              onChange={(e) => onSectionChange(e.target.value)}
+              disabled={sectionUpdating}
+              aria-label={t("importer.candidate.sectionAria", {
+                title: fichaTitle,
+              })}
+              className="rounded border border-edge bg-surface px-1.5 py-0.5 text-xs text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50"
+            >
+              {CLASSIFIER_SECTIONS.map((section) => (
+                <option key={section} value={section}>
+                  {t(sectionKey(section))}
+                </option>
+              ))}
+            </select>
+          </label>
+          {candidate.target_resolution &&
+            typeof candidate.target_resolution.canonical_path === "string" &&
+            candidate.target_resolution.canonical_path && (
+              <span
+                className="break-all font-mono text-xs text-muted"
+                data-testid={`destination-path-${candidate.candidate_id}`}
+              >
+                {candidate.target_resolution.canonical_path}
+              </span>
+            )}
+        </div>
         <dl className="grid grid-cols-1 gap-x-6 gap-y-1 text-small tablet:grid-cols-2">
           <div>
             <dt className="text-xs text-muted">{t("importer.candidate.origin")}</dt>

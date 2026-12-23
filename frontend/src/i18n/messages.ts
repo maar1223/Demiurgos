@@ -1575,6 +1575,17 @@ export const messages = {
       "Selecciona al menos un archivo para continuar.",
     "importer.select.readOnlyHint":
       "Solo lectura: podrás revisar y aprobar antes de importar.",
+    "importer.select.autoSectionHint":
+      "Cada ficha se clasificará automáticamente en Lore, Personajes o Referencias. Podrás ajustarlo en la revisión.",
+    "importer.sections.title": "Destino de las fichas",
+    "importer.sections.intro":
+      "Cada ficha se clasificó automáticamente. Revisa o cambia la sección por rama o por ficha antes de aprobar.",
+    "importer.sections.groupCount": "{count} fichas",
+    "importer.sections.groupLabel": "Sección de la rama",
+    "importer.sections.groupAria": "Sección para {group}",
+    "importer.sections.mixed": "Mixta",
+    "importer.candidate.sectionLabel": "Sección destino",
+    "importer.candidate.sectionAria": "Sección destino de {title}",
     "importer.worldBadge": "Mundo: {mundo}",
     "importer.preservation.title": "Tu contenido actual nunca se reemplaza sin tu aprobación explícita.",
     "importer.preservation.body": "Las fichas editadas se conservan; se agregan solo las imágenes y referencias faltantes. Los reemplazos autorizados guardan la versión anterior 30 días en la papelera.",
@@ -4083,6 +4094,17 @@ export const messages = {
     "importer.select.needSources": "Select at least one file to continue.",
     "importer.select.readOnlyHint":
       "Read-only: you can review and approve before importing.",
+    "importer.select.autoSectionHint":
+      "Each ficha is classified automatically into Lore, Characters or References. You can adjust it in review.",
+    "importer.sections.title": "Ficha destinations",
+    "importer.sections.intro":
+      "Each ficha was classified automatically. Review or change the section per branch or per ficha before approving.",
+    "importer.sections.groupCount": "{count} fichas",
+    "importer.sections.groupLabel": "Branch section",
+    "importer.sections.groupAria": "Section for {group}",
+    "importer.sections.mixed": "Mixed",
+    "importer.candidate.sectionLabel": "Destination section",
+    "importer.candidate.sectionAria": "Destination section for {title}",
     "importer.worldBadge": "World: {mundo}",
     "importer.preservation.title": "Your current content is never replaced without your explicit approval.",
     "importer.preservation.body": "Edited fichas are preserved; only missing images and references are added. Authorized replacements keep the previous version in the trash for 30 days.",

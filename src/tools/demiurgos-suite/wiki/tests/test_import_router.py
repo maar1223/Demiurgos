@@ -909,9 +909,9 @@ class TestClassifierSections:
         assert cands[0].target_resolution["canonical_path"] == \
             "personajes/protagonista/protagonista.md"
 
-    def test_candidate_without_map_entry_gets_empty_section(self, tmp_path):
-        """Empty sections → candidate.section ``""`` → legacy branch derives
-        the root from the source path (zero behavior change)."""
+    def test_candidate_without_map_entry_gets_auto_section(self, tmp_path):
+        """Empty sections → per-ficha auto classification proposes the
+        destination instead of falling through to an unknown section."""
         client, store, _, _ = _make_app(tmp_path)
         resp = self._create(client, ["Lore/Enciclopedia.md"], {})
         assert resp.status_code == 201, resp.text
@@ -922,9 +922,10 @@ class TestClassifierSections:
         assert result["job"]["state"] == "review", result
         cands = store.candidates_for(job_id)
         assert len(cands) == 1
-        assert cands[0].section == ""
+        assert cands[0].section == "lore"
+        assert cands[0].section_origin == "auto"
         assert cands[0].target_resolution["canonical_path"] == \
-            "lore/Enciclopedia.md"
+            "lore/enciclopedia/enciclopedia.md"
 
 
 # ---------------------------------------------------------------------------
@@ -1538,3 +1539,156 @@ class TestCancelDuringAnalyze:
             "cancel (Opción A) reaps the DB row")
         assert store.candidates_for(job["job_id"]) == [], (
             "no candidates may be persisted for a cancelled analyze")
+
+
+# ---------------------------------------------------------------------------
+# Importer auto-section — per-ficha classification + review override
+# ---------------------------------------------------------------------------
+
+
+class TestAutoSectionClassifier:
+    def _analyze_files(self, tmp_path, files, *, enricher=None):
+        client, store, spool, mundos = _make_app(tmp_path, enricher=enricher)
+        resp = client.post(
+            "/api/world1/imports",
+            json={"source_kind": "loose", "files": list(files)},
+        )
+        assert resp.status_code == 201, resp.text
+        job_id = resp.json()["job"]["job_id"]
+        for relative, data in files.items():
+            streamed = client.post(
+                f"/api/world1/imports/{job_id}/stream",
+                json={
+                    "relative": relative,
+                    "offset": 0,
+                    "data_b64": base64.b64encode(data).decode(),
+                },
+            )
+            assert streamed.status_code == 200, streamed.text
+        analyzed = _analyze(client, job_id, enrich=enricher is not None)
+        assert analyzed["job"]["state"] == "review", analyzed
+        return client, store, spool, mundos, job_id
+
+    def test_mixed_document_routes_lore_and_character_roots_per_ficha(self, tmp_path):
+        body = (
+            "# Vado Ceniza\n\n"
+            "Vado Ceniza es una aldea pequeña de Teena junto al río Ceniza. "
+            "Sus casas de piedra y el puente de Gelat sostienen el mercado y "
+            "el trueque de la región.\n\n"
+            "## El puente de Gelat\n\n"
+            "Cuando el río crece, la aldea depende del puente y del mercado.\n\n"
+            "# Hermana Mira\n\n"
+            "Hermana Mira es la partera y curandera de la aldea. Tiene "
+            "cincuenta y ocho años, manos anchas y una voz serena; lleva "
+            "siempre un delantal oscuro y habla despacio con su familia.\n\n"
+            "## Perfil\n\n"
+            "De baja estatura, manos anchas y delantal de lienzo. Su padre "
+            "la llevó al bautizo y ella recuerda aquella mañana.\n\n"
+            "## La disputa del puente\n\n"
+            "Mira se opone a rehacer el puente de Sold; su propuesta conserva "
+            "una franja de Gelat junto al río y el mercado.\n"
+        )
+        _client, store, _spool, _mundos, job_id = self._analyze_files(
+            tmp_path, {"enciclopedia.md": body.encode("utf-8")})
+        cands = store.candidates_for(job_id)
+        by_title = {c.display_title: c for c in cands}
+        assert set(by_title) == {"Vado Ceniza", "Hermana Mira"}
+        assert by_title["Vado Ceniza"].section == "lore"
+        assert by_title["Hermana Mira"].section == "personajes"
+        assert by_title["Hermana Mira"].section_origin == "auto"
+        assert by_title["Hermana Mira"].target_resolution["canonical_path"].startswith(
+            "personajes/")
+
+    def test_multiple_documents_keep_explicit_path_sections(self, tmp_path):
+        _client, store, _spool, _mundos, job_id = self._analyze_files(
+            tmp_path,
+            {
+                "personajes/ana.md": b"# Ana\n\nUna heroina del reino.",
+                "lore/ciudad.md": b"# Ciudad\n\nUna ciudad del reino.",
+                "referencias/fuentes.md": (
+                    b"# Fuentes\n\nMaterial de apoyo externo. No es canon."
+                ),
+            },
+        )
+        sections = {
+            c.provenance.source_path: c.section
+            for c in store.candidates_for(job_id)
+        }
+        assert sections == {
+            "personajes/ana.md": "personajes",
+            "lore/ciudad.md": "lore",
+            "referencias/fuentes.md": "referencias",
+        }
+
+    def test_frontmatter_type_refines_a_non_confident_auto_section(self, tmp_path):
+        _client, store, _spool, _mundos, job_id = self._analyze_files(
+            tmp_path,
+            {"misterio.md": b"# Misterio\n\nUn texto neutro sin pistas claras."},
+            enricher=_funnel_enricher("personaje"),
+        )
+        candidate = store.candidates_for(job_id)[0]
+        assert candidate.section == "personajes"
+        assert candidate.section_origin == "auto"
+
+    def test_review_section_change_updates_target_and_invalidates_approval(
+        self, tmp_path
+    ):
+        client, store, _spool, _mundos, job_id = self._analyze_files(
+            tmp_path,
+            {"enciclopedia.md": (
+                b"# Vado Ceniza\n\nUna aldea junto al rio.\n\n"
+                b"# Hermana Mira\n\nHermana Mira es la partera y curandera; "
+                b"tiene cincuenta anos y habla despacio con su padre.\n"
+            )},
+        )
+        candidates = store.candidates_for(job_id)
+        target = next(c for c in candidates if c.canonical_id == "Hermana Mira")
+
+        approved = client.post(
+            f"/api/world1/imports/{job_id}/approve",
+            json={"group_ids": ["fichas"], "suggestion_ids": []},
+        )
+        assert approved.status_code == 200, approved.text
+        approval = approved.json()
+
+        changed = client.post(
+            f"/api/world1/imports/{job_id}/review/sections",
+            json={"changes": [{"candidate_id": target.candidate_id,
+                               "section": "referencias"}]},
+        )
+        assert changed.status_code == 200, changed.text
+        body = changed.json()
+        assert body["updated"] == 1
+        updated = next(c for c in body["candidates"]
+                       if c["candidate_id"] == target.candidate_id)
+        assert updated["section"] == "referencias"
+        assert updated["section_origin"] == "author"
+        assert updated["section_confidence"] == "high"
+        assert updated["target_resolution"]["canonical_path"].startswith(
+            "referencias/")
+        # Revision bumped → the old approval token cannot write stale targets.
+        stored_job = store.get_job(job_id)
+        assert stored_job.revision > store.get_job(job_id).revision - 1
+        execute = client.post(
+            f"/api/world1/imports/{job_id}/execute",
+            json={
+                "digest": approval["digest"],
+                "token": approval["token"],
+                "group_ids": ["fichas"],
+                "suggestion_ids": [],
+            },
+        )
+        assert execute.status_code == 409
+
+    def test_review_section_change_rejects_invalid_section(self, tmp_path):
+        client, store, _spool, _mundos, job_id = self._analyze_files(
+            tmp_path,
+            {"doc.md": b"# Documento\n\nUna aldea y su historia."},
+        )
+        candidate = store.candidates_for(job_id)[0]
+        resp = client.post(
+            f"/api/world1/imports/{job_id}/review/sections",
+            json={"changes": [{"candidate_id": candidate.candidate_id,
+                               "section": "sagas"}]},
+        )
+        assert resp.status_code == 400

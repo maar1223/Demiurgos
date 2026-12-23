@@ -62,6 +62,8 @@ CREATE TABLE IF NOT EXISTS candidates (
     enrichment_json TEXT,
     enrichment_status TEXT NOT NULL DEFAULT 'disabled',
     section TEXT NOT NULL DEFAULT '',
+    section_origin TEXT NOT NULL DEFAULT '',
+    section_confidence TEXT NOT NULL DEFAULT '',
     materialized_path TEXT NOT NULL DEFAULT '',
     UNIQUE (world, source_hash, normalized_identity));
 CREATE TABLE IF NOT EXISTS items (
@@ -110,6 +112,8 @@ _BOOTSTRAP_COLUMNS = (
     # candidate. Legacy rows default to ``""`` → resolve_target falls through
     # to the legacy source-path branch (zero behavior change).
     ("section", "TEXT NOT NULL DEFAULT ''"),
+    ("section_origin", "TEXT NOT NULL DEFAULT ''"),
+    ("section_confidence", "TEXT NOT NULL DEFAULT ''"),
     # Tree-aware materialized path (import folder rule): the exact target
     # computed at analysis. Legacy rows default to ``""`` → resolve_target
     # falls back to the folder-per-heading per-segment derivation.
@@ -540,8 +544,9 @@ class ImportJobStore:
                 " display_title, summary, frontmatter_json, media_diagnostics_json,"
                 " status, okf_issues_json, size_bytes, images_json, merge_json,"
                 " replacement_json, target_resolution_json,"
-                " enrichment_json, enrichment_status, section, materialized_path)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " enrichment_json, enrichment_status, section,"
+                " section_origin, section_confidence, materialized_path)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (candidate.candidate_id, candidate.job_id, candidate.job_id,
                  candidate.world,
                  candidate.normalized_identity, candidate.canonical_id,
@@ -562,6 +567,8 @@ class ImportJobStore:
                  if candidate.enrichment_json is not None else None,
                  candidate.enrichment_status,
                  candidate.section,
+                 candidate.section_origin,
+                 candidate.section_confidence,
                  candidate.materialized_path),
             )
             self._conn.commit()
@@ -631,12 +638,27 @@ class ImportJobStore:
         with self._lock:
             self._conn.execute(
                 "UPDATE candidates SET section=?, target_resolution_json=?,"
-                " materialized_path=? WHERE candidate_id=?",
+                " materialized_path=?, section_origin=?, section_confidence=?"
+                " WHERE candidate_id=?",
                 (candidate.section,
                  _json(candidate.target_resolution)
                  if candidate.target_resolution else None,
                  candidate.materialized_path,
+                 candidate.section_origin,
+                 candidate.section_confidence,
                  candidate_id),
+            )
+            self._conn.commit()
+
+    def update_candidate_review(self, candidate_id: str,
+                                status: str,
+                                okf_issues: list[dict]) -> None:
+        """Persist review status + advisory issues recomputed at review time."""
+        with self._lock:
+            self._conn.execute(
+                "UPDATE candidates SET status=?, okf_issues_json=?"
+                " WHERE candidate_id=?",
+                (status, _json(okf_issues), candidate_id),
             )
             self._conn.commit()
 
@@ -792,6 +814,14 @@ class ImportJobStore:
             section = row["section"]
         except (IndexError, KeyError):
             section = ""
+        try:
+            section_origin = row["section_origin"]
+        except (IndexError, KeyError):
+            section_origin = ""
+        try:
+            section_confidence = row["section_confidence"]
+        except (IndexError, KeyError):
+            section_confidence = ""
         # Tree-aware materialized path (import folder rule): added via
         # idempotent bootstrap; legacy rows default to ``""`` (→ the
         # folder-per-heading resolve_target fallback).
@@ -828,6 +858,8 @@ class ImportJobStore:
             enrichment_json=enrichment_json,
             enrichment_status=es_raw or "disabled",
             section=section,
+            section_origin=section_origin,
+            section_confidence=section_confidence,
             materialized_path=materialized_path)
 
     # -- items / events ----------------------------------------------------

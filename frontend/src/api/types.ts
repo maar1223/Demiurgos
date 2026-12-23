@@ -1579,6 +1579,29 @@ export interface ImportCandidate {
   enrichment_json: ImportSuggestion[] | null;
   /** Server-attributed diagnostic state of the enrichment attempt. */
   enrichment_status: EnrichmentStatus;
+  /** Auto-section destination chosen/proposed for this ficha. */
+  section?: string;
+  section_origin?: string;
+  section_confidence?: string;
+  /** Resolved canonical destination (server-owned target resolution). */
+  target_resolution?: {
+    canonical_path?: string;
+    status?: string;
+    [key: string]: unknown;
+  } | null;
+}
+
+/** Response of POST /api/{mundo}/imports/{id}/review/sections. */
+export interface ImportSectionChange {
+  candidate_id: string;
+  section: string;
+}
+
+export interface ImportSectionUpdateResponse {
+  updated: number;
+  candidates: ImportCandidate[];
+  job: ImportJob;
+  digest: string;
 }
 
 /** Public job view — never carries the opaque observability token. */
