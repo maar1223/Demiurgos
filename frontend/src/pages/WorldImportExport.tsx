@@ -119,73 +119,112 @@ export default function WorldImportExport() {
             </p>
           </div>
 
-          {/* The theme has three disjoint screens (mobile <768, tablet
-              768–1199, desktop >=1200), so both tablet and desktop must set
-              two columns; otherwise desktop falls back to one column. */}
           <div className="col-span-full grid grid-cols-1 gap-4 tablet:grid-cols-2 desktop:grid-cols-2">
             <section className="flex flex-col rounded-xl border border-edge bg-surface-raised p-5">
-              <h2 className="font-heading text-h4 text-primary">
-                {t("worldPackage.path1.title")}
-              </h2>
-              <p className="mt-2 text-small text-muted">
-                {t("worldPackage.path1.copy")}
-              </p>
-              <p className="mt-3 text-small text-muted">
-                {t("worldPackage.path1.note")}
-              </p>
-              <div className="mt-5 flex flex-1 items-end">
+              <div className="flex items-start gap-3">
+                <span
+                  aria-hidden
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-action/10 text-action"
+                >
+                  <Icon name="upload" size={18} />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="font-heading text-h4 text-primary">
+                    {t("worldPackage.path1.title")}
+                  </h2>
+                  <p className="mt-2 text-small text-muted">
+                    {t("worldPackage.path1.copy")}
+                  </p>
+                </div>
+              </div>
+              <div className="mt-3">
+                <Badge
+                  variant="default"
+                  className="border-edge bg-surface text-muted"
+                >
+                  {t("worldPackage.path1.note")}
+                </Badge>
+              </div>
+              <div className="mt-5 flex flex-1 items-end border-t border-edge pt-4">
                 <Button
                   type="button"
+                  className="w-full"
                   onClick={() =>
                     navigate(
                       `/wiki/${encodeURIComponent(mundo)}/importer`,
                     )
                   }
                 >
+                  <Icon name="upload" size={16} />
                   {t("worldPackage.path1.button")}
                 </Button>
               </div>
             </section>
 
             <section className="flex flex-col rounded-xl border border-edge bg-surface-raised p-5">
-              <h2 className="font-heading text-h4 text-primary">
-                {t("worldPackage.path2.title")}
-              </h2>
-              <p className="mt-2 text-small text-muted">
-                {t("worldPackage.path2.copy")}
-              </p>
-              <p className="mt-3 text-small text-muted">
-                {t("worldPackage.path2.note")}
-              </p>
-
-              <div className="mt-5 flex flex-col gap-3">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() => void handleExport()}
-                  disabled={exporting}
+              <div className="flex items-start gap-3">
+                <span
+                  aria-hidden
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-action/10 text-action"
                 >
-                  {exporting
-                    ? t("worldPackage.export.exporting")
-                    : t("worldPackage.export.button")}
-                </Button>
+                  <Icon name="package" size={18} />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="font-heading text-h4 text-primary">
+                    {t("worldPackage.path2.title")}
+                  </h2>
+                  <p className="mt-2 text-small text-muted">
+                    {t("worldPackage.path2.copy")}
+                  </p>
+                </div>
+              </div>
+              <div className="mt-3">
+                <Badge
+                  variant="default"
+                  className="border-edge bg-surface text-muted"
+                >
+                  {t("worldPackage.path2.note")}
+                </Badge>
+              </div>
+
+              <div className="mt-5 flex flex-1 flex-col justify-end border-t border-edge pt-4">
+                <div className="grid grid-cols-1 gap-3 desktop:grid-cols-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="w-full"
+                    onClick={() => void handleExport()}
+                    disabled={exporting}
+                  >
+                    {exporting ? (
+                      <Spinner size="sm" />
+                    ) : (
+                      <Icon name="download" size={16} />
+                    )}
+                    {exporting
+                      ? t("worldPackage.export.exporting")
+                      : t("worldPackage.export.button")}
+                  </Button>
+
+                  <PackageImportPanel
+                    inlineTrigger
+                    existingWorldNames={worlds.map((candidate) => candidate.name)}
+                    currentWorld={mundo}
+                    triggerLabel={t("worldPackage.import.button")}
+                    onImported={() => {
+                      void mutate();
+                    }}
+                    onOpenImported={handleOpenImported}
+                  />
+                </div>
 
                 {exportError && (
                   <ErrorBanner
+                    className="mt-3"
                     message={exportError}
                     onRetry={() => void handleExport()}
                   />
                 )}
-
-                <PackageImportPanel
-                  existingWorldNames={worlds.map((candidate) => candidate.name)}
-                  currentWorld={mundo}
-                  triggerLabel={t("worldPackage.import.button")}
-                  onImported={() => {
-                    void mutate();
-                  }}
-                  onOpenImported={handleOpenImported}
-                />
               </div>
             </section>
           </div>

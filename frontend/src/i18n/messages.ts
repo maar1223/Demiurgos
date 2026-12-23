@@ -2457,13 +2457,13 @@ export const messages = {
     "worldPackage.path1.title": "Importar contenido",
     "worldPackage.path1.copy":
       "Suma fichas desde Word, PDF, Markdown o Notion. Se analiza en solo lectura y tú apruebas antes de escribir.",
-    "worldPackage.path1.note": "Escribe en este mundo (con tu aprobación)",
-    "worldPackage.path1.button": "Importar contenido →",
+    "worldPackage.path1.note": "En este mundo · con tu aprobación",
+    "worldPackage.path1.button": "Importar contenido",
     "worldPackage.path2.title": "Paquete de mundo (.zip)",
     "worldPackage.path2.copy":
       "Lleva el mundo completo a otra instalación o tráelo de vuelta: fichas, imágenes, historial, papelera, relaciones y conflictos.",
     "worldPackage.path2.note":
-      "Crea o exporta un mundo entero (nunca sobrescribe el actual)",
+      "Mundo nuevo · nunca sobrescribe el actual",
     "worldPackage.export.button": "Exportar este mundo (.zip)",
     "worldPackage.export.exporting": "Exportando…",
     "worldPackage.export.error": "No se pudo exportar el mundo.",
@@ -4945,13 +4945,13 @@ export const messages = {
     "worldPackage.path1.title": "Import content",
     "worldPackage.path1.copy":
       "Add fichas from Word, PDF, Markdown or Notion. It is analyzed read-only and you approve before writing.",
-    "worldPackage.path1.note": "Writes to this world (with your approval)",
-    "worldPackage.path1.button": "Import content →",
+    "worldPackage.path1.note": "In this world · with your approval",
+    "worldPackage.path1.button": "Import content",
     "worldPackage.path2.title": "World package (.zip)",
     "worldPackage.path2.copy":
       "Take the complete world to another installation or bring it back: fichas, images, history, trash, relations and conflicts.",
     "worldPackage.path2.note":
-      "Creates or exports an entire world (never overwrites the current one)",
+      "New world · never overwrites the current one",
     "worldPackage.export.button": "Export this world (.zip)",
     "worldPackage.export.exporting": "Exporting…",
     "worldPackage.export.error": "Could not export the world.",

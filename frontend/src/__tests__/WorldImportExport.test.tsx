@@ -211,7 +211,7 @@ describe("WorldImportExport hub", () => {
       ),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("Escribe en este mundo (con tu aprobación)"),
+      screen.getByText("En este mundo · con tu aprobación"),
     ).toBeInTheDocument();
     expect(
       screen.getByText(
@@ -220,12 +220,12 @@ describe("WorldImportExport hub", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Crea o exporta un mundo entero (nunca sobrescribe el actual)",
+        "Mundo nuevo · nunca sobrescribe el actual",
       ),
     ).toBeInTheDocument();
 
     expect(
-      screen.getByRole("button", { name: "Importar contenido →" }),
+      screen.getByRole("button", { name: "Importar contenido" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Exportar este mundo (.zip)" }),
@@ -240,7 +240,7 @@ describe("WorldImportExport hub", () => {
     renderHub();
 
     await user.click(
-      screen.getByRole("button", { name: "Importar contenido →" }),
+      screen.getByRole("button", { name: "Importar contenido" }),
     );
 
     expect(screen.getByTestId("importer-page")).toBeInTheDocument();

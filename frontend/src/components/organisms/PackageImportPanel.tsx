@@ -8,6 +8,7 @@ import type {
 import { importWorldPackage, inspectWorldPackage } from "@/api/worldPackage";
 import { Badge } from "@/components/atoms/Badge";
 import { Button } from "@/components/atoms/Button";
+import { Icon } from "@/components/atoms/Icon";
 import { Spinner } from "@/components/atoms/Spinner";
 import { ErrorBanner } from "@/components/organisms/ErrorBanner";
 import { useAppLanguage } from "@/hooks/useAppLanguage";
@@ -129,6 +130,9 @@ export interface PackageImportPanelProps {
   /** Onboarding navigates straight to the new world on success; the hub
    *  keeps a success state with an explicit "Abrir mundo importado" action. */
   autoOpenOnSuccess?: boolean;
+  /** Hub layout: render the trigger button as a grid item beside the export
+   *  button, while the review/success sections span the full row. */
+  inlineTrigger?: boolean;
 }
 
 /**
@@ -144,6 +148,7 @@ export function PackageImportPanel({
   onOpenImported,
   onImported,
   autoOpenOnSuccess = false,
+  inlineTrigger = false,
 }: PackageImportPanelProps) {
   const { t } = useAppLanguage();
   const inputId = useId();
@@ -243,7 +248,7 @@ export function PackageImportPanel({
   };
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className={inlineTrigger ? "contents" : "flex flex-col gap-4"}>
       <input
         ref={inputRef}
         id={inputId}
@@ -260,16 +265,25 @@ export function PackageImportPanel({
           <Button
             type="button"
             variant="secondary"
+            className={inlineTrigger ? "w-full" : undefined}
             onClick={() => inputRef.current?.click()}
             disabled={inspecting || importing}
           >
+            <Icon name="upload" size={16} />
             {triggerLabel}
           </Button>
         </div>
       )}
 
       {inspecting && (
-        <div className="flex items-center gap-2 text-small text-muted" role="status">
+        <div
+          className={
+            inlineTrigger
+              ? "col-span-full flex items-center gap-2 text-small text-muted"
+              : "flex items-center gap-2 text-small text-muted"
+          }
+          role="status"
+        >
           <Spinner size="sm" />
           {t("worldPackage.import.inspecting")}
         </div>
@@ -277,6 +291,7 @@ export function PackageImportPanel({
 
       {inspectError && (
         <ErrorBanner
+          className={inlineTrigger ? "col-span-full" : undefined}
           message={inspectError}
           onRetry={() => {
             setInspectError(null);
@@ -287,7 +302,11 @@ export function PackageImportPanel({
       {inspect && !result && (
         <section
           aria-labelledby={`${nameFieldId}-review`}
-          className="rounded-lg border border-edge bg-surface p-4"
+          className={
+            inlineTrigger
+              ? "col-span-full rounded-lg border border-edge bg-surface p-4"
+              : "rounded-lg border border-edge bg-surface p-4"
+          }
         >
           <h3
             id={`${nameFieldId}-review`}
@@ -471,7 +490,13 @@ export function PackageImportPanel({
       )}
 
       {result && (
-        <section className="rounded-lg border border-status-success/40 bg-surface p-4">
+        <section
+          className={
+            inlineTrigger
+              ? "col-span-full rounded-lg border border-status-success/40 bg-surface p-4"
+              : "rounded-lg border border-status-success/40 bg-surface p-4"
+          }
+        >
           <h3 className="font-heading text-h4 text-primary">
             {t("worldPackage.import.successTitle")}
           </h3>
