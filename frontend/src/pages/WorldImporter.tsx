@@ -3053,9 +3053,11 @@ function CandidateCard({
       className={cn(
         "group scroll-mt-6 rounded-lg border bg-surface-raised",
         needsReview
-          ? decision !== null
-            ? "border-status-success bg-status-success/5"
-            : "border-action/40"
+          ? decision === "exclude"
+            ? "border-status-error bg-status-error/5"
+            : decision === "include"
+              ? "border-status-success bg-status-success/5"
+              : "border-action/40"
           : "border-edge",
       )}
     >
@@ -3074,7 +3076,11 @@ function CandidateCard({
             <span
               className={cn(
                 "block text-xs font-normal",
-                decision !== null ? "text-status-success" : "text-action",
+                decision === "exclude"
+                  ? "text-status-error"
+                  : decision === "include"
+                    ? "text-status-success"
+                    : "text-action",
               )}
             >
               {reviewReason}
@@ -3090,7 +3096,7 @@ function CandidateCard({
           {needsReview ? (
             decision === "exclude" ? (
               <span data-testid={`candidate-state-${candidate.candidate_id}`}>
-                <Badge className="border-edge bg-surface text-muted">
+                <Badge className="border-status-error/40 bg-status-error/10 text-status-error">
                   {t("importer.candidate.leftOut")}
                 </Badge>
               </span>
@@ -3157,9 +3163,11 @@ function CandidateCard({
                   name={`decision-${candidate.candidate_id}`}
                   className={cn(
                     "mt-0.5 h-4 w-4",
-                    decision !== null
+                    decision === "include"
                       ? "accent-status-success"
-                      : "accent-action",
+                      : decision === "exclude"
+                        ? "accent-status-error"
+                        : "accent-action",
                   )}
                   checked={decision === "include"}
                   onChange={() => onDecisionChange("include")}
@@ -3177,7 +3185,7 @@ function CandidateCard({
                 className={cn(
                   "flex cursor-pointer items-start gap-2 rounded-md border p-2 transition-colors focus-within:ring-2 focus-within:ring-action/50",
                   decision === "exclude"
-                    ? "border-status-success bg-status-success/10"
+                    ? "border-status-error bg-status-error/10"
                     : "border-edge bg-surface hover:border-action/40",
                 )}
               >
@@ -3186,9 +3194,11 @@ function CandidateCard({
                   name={`decision-${candidate.candidate_id}`}
                   className={cn(
                     "mt-0.5 h-4 w-4",
-                    decision !== null
-                      ? "accent-status-success"
-                      : "accent-action",
+                    decision === "exclude"
+                      ? "accent-status-error"
+                      : decision === "include"
+                        ? "accent-status-success"
+                        : "accent-action",
                   )}
                   checked={decision === "exclude"}
                   onChange={() => onDecisionChange("exclude")}
@@ -3249,16 +3259,22 @@ function CandidateCard({
           <div
             className={cn(
               "mt-3 rounded-md border p-3",
-              decision !== null
-                ? "border-status-success/50 bg-status-success/5"
-                : "border-action/40 bg-action/5",
+              decision === "exclude"
+                ? "border-status-error/50 bg-status-error/5"
+                : decision === "include"
+                  ? "border-status-success/50 bg-status-success/5"
+                  : "border-action/40 bg-action/5",
             )}
             data-testid={`issues-${candidate.candidate_id}`}
           >
             <p
               className={cn(
                 "text-xs font-medium",
-                decision !== null ? "text-status-success" : "text-action",
+                decision === "exclude"
+                  ? "text-status-error"
+                  : decision === "include"
+                    ? "text-status-success"
+                    : "text-action",
               )}
             >
               {t("importer.candidate.okfPending")}

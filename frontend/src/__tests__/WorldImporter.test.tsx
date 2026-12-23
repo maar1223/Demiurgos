@@ -351,9 +351,18 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     );
     expect(cardOf("c2").open).toBe(false);
     expect(cardOf("c2")).toHaveAttribute("data-decision", "exclude");
-    expect(cardOf("c2").className).toContain("border-status-success");
+    expect(cardOf("c2").className).toContain("border-status-error");
+    expect(cardOf("c2").className).not.toContain("border-status-success");
     expect(screen.getByTestId("candidate-state-c2")).toHaveTextContent(
       "dejada fuera",
+    );
+    expect(
+      within(screen.getByTestId("review-decision-c2"))
+        .getByRole("radio", { name: /Dejar fuera/ })
+        .closest("label")?.className,
+    ).toContain("border-status-error");
+    expect(screen.getByTestId("issues-c2").className).toContain(
+      "border-status-error/50",
     );
     expect(cardOf("c1").open).toBe(false);
     expect(cardOf("c3").open).toBe(false);
