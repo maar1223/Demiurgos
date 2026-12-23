@@ -100,8 +100,13 @@ export UV_PYTHON_INSTALL_DIR
     || fail "frontend/ is missing at $REPO_ROOT"
 
 # --- version label ---------------------------------------------------------
-base="$(git -C "$REPO_ROOT" describe --tags --abbrev=0 2>/dev/null | sed 's/^v//')"
-[ -n "$base" ] || fail "no git tag found; cannot derive the base version (git describe failed)"
+# A shallow CI checkout has no tags, so `git describe` exits 128. Fall back to
+# 0.0.0 — valid SemVer build metadata that never claims a release base — so
+# the plan and the dry run stay usable everywhere.
+base="$(git -C "$REPO_ROOT" describe --tags --abbrev=0 2>/dev/null | sed 's/^v//' || true)"
+if [ -z "$base" ]; then
+    base="0.0.0"
+fi
 
 sha="$(git -C "$REPO_ROOT" rev-parse --short=7 HEAD)"
 dirty=""
