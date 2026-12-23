@@ -18,7 +18,6 @@ import type {
   ClassificationSuggestion,
   EnrichmentStatus,
   FrontmatterState,
-  ImportApprovalResponse,
   ImportCandidate,
   ImportExecutionOutcome,
   ImportImagePlacement,
@@ -281,6 +280,41 @@ function humanizeIssue(
   }
 }
 
+function blockingIssues(
+  candidate: ImportCandidate,
+): Record<string, unknown>[] {
+  return candidate.okf_issues.filter(
+    (issue) =>
+      !(
+        issue &&
+        typeof issue === "object" &&
+        (issue as { advisory?: boolean }).advisory === true
+      ),
+  );
+}
+
+function candidateNeedsReview(candidate: ImportCandidate): boolean {
+  return (
+    candidate.status === "conflict" ||
+    blockingIssues(candidate).length > 0 ||
+    candidate.images.some((i) => i.placement_status === "ambiguous")
+  );
+}
+
+function candidateReviewReason(
+  candidate: ImportCandidate,
+  t: TFunction,
+): string {
+  const blocking = blockingIssues(candidate);
+  if (blocking.length > 0) {
+    return humanizeIssue(blocking[0], t, candidate.frontmatter?.type);
+  }
+  if (candidate.images.some((i) => i.placement_status === "ambiguous")) {
+    return t("importer.candidate.ambiguous");
+  }
+  return t("importer.issue.generic");
+}
+
 /**
  * Opción A — a history row is manually deletable only when it is terminal
  * (audit/debug kept by default but removable on demand) or an empty review.
@@ -466,9 +500,9 @@ export default function WorldImporter() {
   const [candidates, setCandidates] = useState<ImportCandidate[]>([]);
   // Auto-section destination update in flight (candidate id or "__group__").
   const [sectionUpdatingId, setSectionUpdatingId] = useState<string | null>(null);
-  // The review digest is never displayed; the approval response carries the
-  // digest bound to execution (approval.digest).
-  const [approval, setApproval] = useState<ImportApprovalResponse | null>(null);
+  // The review digest is never displayed; confirm closes the reviewed
+  // diagnosis and approve + execute run as one explicitly confirmed action.
+  const [confirmImportOpen, setConfirmImportOpen] = useState(false);
   const [selectedGroups, setSelectedGroups] = useState<Set<string>>(new Set());
   const [outcomes, setOutcomes] = useState<ImportExecutionOutcome[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -888,7 +922,7 @@ export default function WorldImporter() {
     setJob(null);
     setJobId(null);
     setCandidates([]);
-    setApproval(null);
+    setConfirmImportOpen(false);
     setSelectedGroups(new Set());
     setOutcomes([]);
     setError(null);
@@ -941,7 +975,7 @@ export default function WorldImporter() {
     }
     setExcludedCount(excluded);
     setSources(selected);
-    setApproval(null);
+    setConfirmImportOpen(false);
     setSelectedGroups(new Set());
     // Mirror the server bounds for honest pre-flight; the server enforces.
     const aggregate = selected.reduce((sum, s) => sum + s.size, 0);
@@ -1185,13 +1219,11 @@ export default function WorldImporter() {
         rejected.push(c);
         continue;
       }
-      const needsReview =
-        c.status === "conflict" ||
-        c.okf_issues.some(
-          (issue) => !(issue && typeof issue === "object" && (issue as { advisory?: boolean }).advisory === true),
-        ) ||
-        c.images.some((i) => i.placement_status === "ambiguous");
-      (needsReview ? revisar : fichas).push(c);
+      if (candidateNeedsReview(c)) {
+        revisar.push(c);
+      } else {
+        fichas.push(c);
+      }
     }
     const imagePlacements = candidates
       .flatMap((c) => c.images)
@@ -1230,8 +1262,71 @@ export default function WorldImporter() {
   }, [candidates, t]);
 
   const selectedGroupIds = [...selectedGroups];
-  const canApprove = selectedGroupIds.length > 0 && !approval;
-  const canImport = approval !== null && !importing;
+  const groupCount = (id: string) =>
+    groups.groups.find((group) => group.id === id)?.count ?? 0;
+  const selectedFichaCount =
+    (selectedGroups.has("fichas") ? groupCount("fichas") : 0) +
+    (selectedGroups.has("revisar") ? groupCount("revisar") : 0);
+  const selectedImageCount = selectedGroups.has("imagenes")
+    ? groupCount("imagenes")
+    : 0;
+  const canImport =
+    selectedGroupIds.length > 0 && !importing && sectionUpdatingId === null;
+  const importButtonLabel =
+    selectedFichaCount > 0
+      ? t(
+          selectedFichaCount === 1
+            ? "importer.approval.importFichas.one"
+            : "importer.approval.importFichas.many",
+          { count: selectedFichaCount },
+        )
+      : selectedImageCount > 0
+        ? t(
+            selectedImageCount === 1
+              ? "importer.approval.importImages.one"
+              : "importer.approval.importImages.many",
+            { count: selectedImageCount },
+          )
+        : t("importer.approval.import");
+  const confirmSummary =
+    [
+      ...(selectedFichaCount > 0
+        ? [
+            t(
+              selectedFichaCount === 1
+                ? "importer.approval.confirm.fichas.one"
+                : "importer.approval.confirm.fichas.many",
+              { count: selectedFichaCount },
+            ),
+          ]
+        : []),
+      ...(selectedImageCount > 0
+        ? [
+            t(
+              selectedImageCount === 1
+                ? "importer.approval.confirm.images.one"
+                : "importer.approval.confirm.images.many",
+              { count: selectedImageCount },
+            ),
+          ]
+        : []),
+    ].join(", ") || t("importer.approval.confirm.selected");
+
+  // Safe groups are selected by default; anything that needs an explicit
+  // decision (the review group) stays unchecked. Re-run when the job or its
+  // revision changes (open, re-analyze, destination change), never on a
+  // suggestion decision that only refreshes candidate rows.
+  useEffect(() => {
+    if (step !== "review" || !jobId) return;
+    setSelectedGroups(
+      new Set(
+        groups.groups
+          .filter((group) => !group.requiresReview && group.count > 0)
+          .map((group) => group.id),
+      ),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jobId, job?.revision, step, candidates.length]);
 
   const toggleGroup = (id: string) => {
     setSelectedGroups((prev) => {
@@ -1240,7 +1335,6 @@ export default function WorldImporter() {
       else next.add(id);
       return next;
     });
-    setApproval(null);
   };
 
   const handleSectionsChange = async (
@@ -1266,15 +1360,14 @@ export default function WorldImporter() {
         }),
       );
       if (result.job) setJob(result.job);
-      // Targets changed → any prior approval is stale.
-      setApproval(null);
-      setSelectedGroups(new Set());
+      // Targets changed → close any open confirmation; the effect reseeds the
+      // default selection from the updated revision.
+      setConfirmImportOpen(false);
     } catch (err) {
       reportImportError(err);
       // A failed/conflicting mutation may leave the server ahead of the UI:
-      // drop any local approval and re-read the authoritative review.
-      setApproval(null);
-      setSelectedGroups(new Set());
+      // close the confirmation and re-read the authoritative review.
+      setConfirmImportOpen(false);
       try {
         const review = await getImportReview(mundo, jobId);
         setCandidates(review.candidates);
@@ -1284,34 +1377,6 @@ export default function WorldImporter() {
       }
     } finally {
       setSectionUpdatingId(null);
-    }
-  };
-
-  const handleApprove = async () => {
-    if (!mundo || !jobId || selectedGroupIds.length === 0 || sectionUpdatingId !== null) return;
-    setError(null);
-    try {
-      // Slice 2 — bind the approval to the suggestion IDs the reviewer
-      // actually approved (defaults to empty = no enrichment). The server
-      // re-validates each ID's review_state and digest before issuing the
-      // single-use token; stale IDs surface as a 409 here.
-      const granted = await approveImportGroups(
-        mundo,
-        jobId,
-        selectedGroupIds,
-        approvedSuggestionIds,
-      );
-      setApproval(granted);
-    } catch (err) {
-      reportImportError(err);
-      // The diagnosis may have changed: re-read the review so the user
-      // decides on current facts.
-      try {
-        const review = await getImportReview(mundo, jobId);
-        setCandidates(review.candidates);
-        } catch {
-        // keep the current view; the error banner explains what happened
-      }
     }
   };
 
@@ -1387,23 +1452,33 @@ export default function WorldImporter() {
     void candidateId;
   };
 
-  const handleExecute = async () => {
-    if (sectionUpdatingId !== null) return;
-    if (!mundo || !jobId || !approval) return;
+  const handleConfirmImport = async () => {
+    if (!mundo || !jobId || selectedGroupIds.length === 0) return;
+    if (sectionUpdatingId !== null || importing) return;
+    setConfirmImportOpen(false);
     setImporting(true);
     setError(null);
     setPhaseMessage(t("importer.phase.importing"));
     // The step stays "review" — the importing progress panel renders there.
     try {
-      // PR3+ — ``approvedSuggestionIds`` carries BOTH text and vision
-      // suggestion IDs (both families write into the same array via
-      // handleSuggestionDecision), so approved vision images are bound to the
-      // token and reach execute in the same request.
+      // Bind the approval to the suggestion IDs the reviewer actually
+      // approved (defaults to empty = no enrichment). The server
+      // re-validates each ID's review_state and digest before issuing the
+      // single-use token; stale IDs surface as a 409 here.
+      const granted = await approveImportGroups(
+        mundo,
+        jobId,
+        selectedGroupIds,
+        approvedSuggestionIds,
+      );
+      // PR3+: approvedSuggestionIds carries BOTH text and vision suggestion
+      // IDs, so approved vision images are bound to the token and reach
+      // execute in the same request.
       const result = await executeImport(
         mundo,
         jobId,
-        approval.digest,
-        approval.token,
+        granted.digest,
+        granted.token,
         approvedSuggestionIds,
       );
       setJob(result.job);
@@ -1425,13 +1500,12 @@ export default function WorldImporter() {
         setStep("result");
         return;
       }
-      setApproval(null);
       reportImportError(err);
       setStep("review");
       try {
         const review = await getImportReview(mundo, jobId);
         setCandidates(review.candidates);
-        } catch {
+      } catch {
         // keep current review data
       }
     } finally {
@@ -1559,8 +1633,11 @@ export default function WorldImporter() {
       new Set(group.items.map((item) => item.section || "")),
     ),
   }));
-  const reviewNeedsCount =
-    groups.groups.find((group) => group.id === "revisar")?.count ?? 0;
+  const reviewCandidates = candidates.filter(
+    (candidate) =>
+      candidate.status !== "rejected" && candidateNeedsReview(candidate),
+  );
+  const reviewNeedsCount = reviewCandidates.length;
   const destinationsNeedAttention =
     destinationCounts.unassigned > 0 ||
     destinationGroups.some((group) => group.sections.length > 1);
@@ -2339,6 +2416,38 @@ export default function WorldImporter() {
             ))}
           </ol>
 
+          {/* Fichas needing a decision are surfaced with their reason before
+              the full candidate list, so a novice knows where to look. */}
+          {reviewCandidates.length > 0 && (
+            <div
+              data-testid="review-needed-list"
+              className="mt-4 rounded-lg border border-action/40 bg-action/5 p-4"
+            >
+              <h2 className="font-heading text-h4 text-primary">
+                {t("importer.review.needs.title")} ({reviewCandidates.length})
+              </h2>
+              <p className="mt-1 text-small text-muted">
+                {t("importer.review.needs.hint")}
+              </p>
+              <ul className="mt-3 flex flex-col gap-2">
+                {reviewCandidates.map((reviewCandidate) => (
+                  <li
+                    key={reviewCandidate.candidate_id}
+                    className="rounded-md border border-action/30 bg-surface px-3 py-2 text-small"
+                  >
+                    <span className="font-medium text-primary">
+                      {reviewCandidate.display_title ||
+                        reviewCandidate.normalized_identity}
+                    </span>
+                    <span className="ml-2 text-xs text-muted">
+                      {candidateReviewReason(reviewCandidate, t)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {candidates.length === 0 && (
             <div className="mt-6">
               <EmptyState
@@ -2615,71 +2724,41 @@ export default function WorldImporter() {
                 </div>
               </fieldset>
 
-              {/* Approval + execution gate */}
+              {/* Step 3 — what to import. One explicit confirmation gates
+                  the server-owned approve + execute sequence. */}
               <div className="mt-4 rounded-lg border border-edge bg-surface-raised p-4">
-                {!approval ? (
-                  <>
-                    <p className="text-small text-muted">
-                      {t("importer.approval.bound")}
-                    </p>
-                    {approvedSuggestionIds.length > 0 && (
-                      <p
-                        className="mt-2 text-small text-primary"
-                        data-testid="approved-suggestions-summary"
-                      >
-                        <Icon name="lightbulb" size={14} />
-                        <span className="ml-2">
-                          {t(approvedSuggestionIds.length === 1 ? "importer.approval.suggestions.one" : "importer.approval.suggestions.many", { count: approvedSuggestionIds.length })}
-                        </span>
-                      </p>
-                    )}
-                    <div className="mt-3">
-                      <Button
-                        variant="secondary"
-                        onClick={handleApprove}
-                        disabled={!canApprove || sectionUpdatingId !== null}
-                      >
-                        {t("importer.approval.approveGroups")}
-                      </Button>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <p className="text-small text-primary" role="status">
-                      <Icon name="check" size={16} />
-                      <span className="ml-2">
-                        {t(selectedGroupIds.length === 1 ? "importer.approval.approved.one" : "importer.approval.approved.many", { count: selectedGroupIds.length })}
-                      </span>
-                    </p>
-                    <p className="mt-2 text-small text-muted">
-                      {t("importer.approval.writeWarning")}
-                    </p>
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      <Button
-                        variant="primary"
-                        onClick={handleExecute}
-                        disabled={!canImport || sectionUpdatingId !== null}
-                        aria-describedby="import-write-warning"
-                      >
-                        <Icon name="save" size={16} />
-                        {t("importer.approval.import")}
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        onClick={() => setApproval(null)}
-                        disabled={importing}
-                      >
-                        {t("importer.approval.changeSelection")}
-                      </Button>
-                    </div>
-                    <p
-                      id="import-write-warning"
-                      className="mt-2 text-xs text-muted"
-                    >
-                      {t("importer.approval.permanent")}
-                    </p>
-                  </>
+                <p className="text-small text-muted">
+                  {t("importer.approval.bound")}
+                </p>
+                {approvedSuggestionIds.length > 0 && (
+                  <p
+                    className="mt-2 text-small text-primary"
+                    data-testid="approved-suggestions-summary"
+                  >
+                    <Icon name="lightbulb" size={14} />
+                    <span className="ml-2">
+                      {t(approvedSuggestionIds.length === 1 ? "importer.approval.suggestions.one" : "importer.approval.suggestions.many", { count: approvedSuggestionIds.length })}
+                    </span>
+                  </p>
                 )}
+                <div className="mt-3">
+                  <Button
+                    variant="primary"
+                    data-testid="import-cta"
+                    onClick={() => setConfirmImportOpen(true)}
+                    disabled={!canImport}
+                    aria-describedby="import-write-warning"
+                  >
+                    <Icon name="save" size={16} />
+                    {importButtonLabel}
+                  </Button>
+                </div>
+                <p
+                  id="import-write-warning"
+                  className="mt-2 text-xs text-muted"
+                >
+                  {t("importer.approval.permanent")}
+                </p>
               </div>
 
               {/* Advanced reference — collapsed by default. */}
@@ -2758,6 +2837,23 @@ export default function WorldImporter() {
             navigate(editorPathForTarget(mundo, target))
           }
         />
+      )}
+
+      {confirmImportOpen && (
+        <ConfirmDialog
+          title={t("importer.approval.confirm.title")}
+          message={t("importer.approval.confirm.message", {
+            summary: confirmSummary,
+          })}
+          confirmLabel={importButtonLabel}
+          isBusy={importing}
+          onConfirm={() => void handleConfirmImport()}
+          onClose={() => setConfirmImportOpen(false)}
+        >
+          <p className="text-xs text-muted">
+            {t("importer.approval.writeWarning")}
+          </p>
+        </ConfirmDialog>
       )}
 
       {deleteTarget && (

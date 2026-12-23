@@ -192,7 +192,7 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     window.sessionStorage.clear();
   });
 
-  it("keeps the write action disabled until an explicit approval", async () => {
+  it("preselects safe groups and requires explicit confirmation before writing", async () => {
     mockAnalyzeToReview([candidate()]);
     renderImporter();
 
@@ -202,16 +202,16 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
 
     await selectFileAndAnalyze();
 
-    // Review step: approval is required and the write action does NOT
-    // exist until an explicit approval binds the reviewed diagnosis.
+    // Review step: the safe group is preselected, but nothing is written
+    // until the reviewer opens and confirms the import dialog.
     expect(
-      screen.getByRole("button", { name: /Revisar y aprobar/ }),
-    ).toBeDisabled();
-    expect(
-      screen.queryByRole("button", { name: "Importar" }),
-    ).not.toBeInTheDocument();
+      screen.getByRole("checkbox", { name: /Fichas \(1\)/ }),
+    ).toBeChecked();
+    const cta = screen.getByTestId("import-cta");
+    expect(cta).toHaveTextContent("Importar 1 ficha");
+    expect(cta).toBeEnabled();
+    expect(executeImport).not.toHaveBeenCalled();
 
-    // Explicitly approve a group → the write action appears enabled.
     const approval: ImportApprovalResponse = {
       approval_id: "a1",
       token: "tok-1",
@@ -219,15 +219,39 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
       expires_at: "2026-01-01T00:30:00",
     };
     (approveImportGroups as Mock).mockResolvedValue(approval);
-    fireEvent.click(
-      screen.getByRole("checkbox", { name: /Fichas \(1\)/ }),
-    );
-    fireEvent.click(
-      screen.getByRole("button", { name: /Revisar y aprobar/ }),
-    );
+    (executeImport as Mock).mockResolvedValue({
+      job: job({ state: "completed" }),
+      outcomes: [],
+    });
 
-    await screen.findByText(/Aprobaste 1 grupo/);
-    expect(screen.getByRole("button", { name: "Importar" })).toBeEnabled();
+    fireEvent.click(cta);
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText(/Se importará: 1 ficha/),
+    ).toBeInTheDocument();
+    expect(approveImportGroups).not.toHaveBeenCalled();
+    expect(executeImport).not.toHaveBeenCalled();
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Importar 1 ficha" }),
+    );
+    await waitFor(() => {
+      expect(approveImportGroups).toHaveBeenCalledWith(
+        "mundo",
+        expect.any(String),
+        ["fichas"],
+        [],
+      );
+    });
+    await waitFor(() => {
+      expect(executeImport).toHaveBeenCalledWith(
+        "mundo",
+        expect.any(String),
+        "digest1",
+        "tok-1",
+        [],
+      );
+    });
   });
 
   it("flags ambiguous image placements for review and excludes them from auto groups", async () => {
@@ -258,13 +282,12 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     ).toBeInTheDocument();
     expect(screen.getByText("requiere revisión")).toBeInTheDocument();
 
-    // The review group is not selected by default.
+    // The review group is not selected by default and nothing else is
+    // selected either (the only ficha is in review), so importing stays off.
     expect(
       screen.getByRole("checkbox", { name: /Fichas que necesitan tu revisión/ }),
     ).not.toBeChecked();
-    expect(
-      screen.getByRole("button", { name: /Revisar y aprobar/ }),
-    ).toBeDisabled();
+    expect(screen.getByTestId("import-cta")).toBeDisabled();
   });
 
   it("surfaces DOCX position metadata and actionable warnings in image review (PR2)", async () => {
@@ -752,6 +775,26 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     expect(
       screen.queryByText(/diagnóstico completo revisado/),
     ).not.toBeInTheDocument();
+
+    // Fichas needing a decision are surfaced with their reason and are
+    // never part of the default selection.
+    const needed = screen.getByTestId("review-needed-list");
+    expect(needed).toHaveTextContent("El Mercado de Arcilla");
+    expect(needed).toHaveTextContent(
+      "A esta ficha de tipo Evento le falta una fecha.",
+    );
+    expect(
+      screen.getByRole("checkbox", { name: /Fichas que necesitan tu revisión/ }),
+    ).not.toBeChecked();
+    expect(screen.getByTestId("import-cta")).toBeDisabled();
+
+    // Selecting the review group makes the import CTA count both fichas.
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: /Fichas que necesitan tu revisión/ }),
+    );
+    expect(screen.getByTestId("import-cta")).toHaveTextContent(
+      "Importar 2 fichas",
+    );
   });
 
   it("keeps multi-column grids on desktop (>=1200px)", async () => {
@@ -1342,11 +1385,10 @@ describe("WorldImporter — history + recovery (slice 2)", () => {
       outcomes: [],
     });
 
+    fireEvent.click(screen.getByTestId("import-cta"));
+    const dialog = await screen.findByRole("dialog");
     fireEvent.click(
-      screen.getByRole("checkbox", { name: /Fichas \(1\)/ }),
-    );
-    fireEvent.click(
-      screen.getByRole("button", { name: /Revisar y aprobar/ }),
+      within(dialog).getByRole("button", { name: "Importar 1 ficha" }),
     );
     await waitFor(() => {
       expect(approveImportGroups).toHaveBeenCalledWith(
@@ -1357,7 +1399,6 @@ describe("WorldImporter — history + recovery (slice 2)", () => {
       );
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Importar" }));
     await waitFor(() => {
       expect(executeImport).toHaveBeenCalledWith(
         "mundo",
@@ -1515,11 +1556,17 @@ describe("WorldImporter — history + recovery (slice 2)", () => {
       outcomes: [],
     });
 
+    // Swap the preselected fichas group for the images group, then confirm.
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: /Fichas \(1\)/ }),
+    );
     fireEvent.click(
       screen.getByRole("checkbox", { name: /Imágenes/ }),
     );
+    fireEvent.click(screen.getByTestId("import-cta"));
+    const dialog = await screen.findByRole("dialog");
     fireEvent.click(
-      screen.getByRole("button", { name: /Revisar y aprobar/ }),
+      within(dialog).getByRole("button", { name: "Importar" }),
     );
     await waitFor(() => {
       expect(approveImportGroups).toHaveBeenCalledWith(
@@ -1530,7 +1577,6 @@ describe("WorldImporter — history + recovery (slice 2)", () => {
       );
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Importar" }));
     await waitFor(() => {
       expect(executeImport).toHaveBeenCalledWith(
         "mundo",
@@ -1595,9 +1641,7 @@ describe("WorldImporter — history + recovery (slice 2)", () => {
     expect(banner).toHaveAttribute("data-enrichment-status", "error");
     expect(banner).toHaveTextContent(/El asistente no respondió/);
     // Fail-open: analyze already succeeded — the page is still in review.
-    expect(
-      screen.getByRole("button", { name: /Revisar y aprobar/ }),
-    ).toBeInTheDocument();
+    expect(screen.getByTestId("import-cta")).toBeInTheDocument();
   });
 
   it("hides the enrichment banner when status is 'disabled' (legacy path)", async () => {
