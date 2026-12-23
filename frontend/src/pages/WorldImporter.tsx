@@ -3118,13 +3118,6 @@ function CandidateCard({
               {t("importer.candidate.ready")}
             </span>
           )}
-          {fmBadge && (
-            <span
-              data-testid={`frontmatter-state-${candidate.candidate_id}`}
-            >
-              <Badge variant={fmBadge.variant}>{t(fmBadge.labelKey)}</Badge>
-            </span>
-          )}
           {candidate.images.length > 0 && (
             <Badge variant="info">{t("importer.candidate.imagesCount", { count: candidate.images.length })}</Badge>
           )}
@@ -3507,6 +3500,15 @@ function CandidateCard({
             {t("importer.candidate.technicalDetails")}
           </summary>
           <div className="mt-2 px-1 pb-1">
+        {fmBadge && (
+          <p
+            data-testid={`frontmatter-state-${candidate.candidate_id}`}
+            className="mb-2 px-1 text-xs text-muted"
+          >
+            {t("importer.candidate.metadataOrigin")}:{" "}
+            <span className="text-primary">{t(fmBadge.labelKey)}</span>
+          </p>
+        )}
         <dl
           data-testid={`candidate-meta-${candidate.candidate_id}`}
           className="grid grid-cols-1 gap-x-6 gap-y-1 text-small tablet:grid-cols-2 desktop:grid-cols-2"

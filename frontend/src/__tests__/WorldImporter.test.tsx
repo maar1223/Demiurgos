@@ -2190,9 +2190,18 @@ describe("WorldImporter — structured frontmatter review (Phase 4)", () => {
       "Ayagares::Descripción Física::Forma Base",
     );
 
-    // State badge reads "generado" for the generated state.
+    // Internal metadata origin lives inside the collapsed technical details,
+    // never as a competing pill in the summary row.
     expect(screen.getByTestId("frontmatter-state-c1")).toHaveTextContent(
-      "generado",
+      "Generados por el asistente",
+    );
+    expect(
+      within(screen.getByTestId("technical-details-c1")).getByTestId(
+        "frontmatter-state-c1",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("candidate-summary-c1")).not.toHaveTextContent(
+      "Generados por el asistente",
     );
 
     // The reviewed frontmatter (title/type/description/relaciones) is visible.
@@ -2211,7 +2220,7 @@ describe("WorldImporter — structured frontmatter review (Phase 4)", () => {
     );
   });
 
-  it("renders a fallback state badge when enrichment failed open", async () => {
+  it("labels the fallback metadata origin when enrichment failed open", async () => {
     mockAnalyzeToReview([
       candidate({
         display_title: "Manual Ficha",
@@ -2228,7 +2237,7 @@ describe("WorldImporter — structured frontmatter review (Phase 4)", () => {
     await selectFileAndAnalyze();
 
     expect(screen.getByTestId("frontmatter-state-c1")).toHaveTextContent(
-      "respaldo",
+      "De respaldo (el asistente no respondió)",
     );
   });
 
