@@ -625,3 +625,54 @@ describe("Onboarding world package import", () => {
     );
   });
 });
+
+describe("WorldImportExport hub — verification regressions", () => {
+  const mutate = vi.fn();
+
+  beforeEach(() => {
+    (useWorlds as Mock).mockReturnValue({
+      worlds: [world("Actual")],
+      isLoading: false,
+      error: null,
+      mutate,
+    });
+    (inspectWorldPackage as Mock).mockReset();
+    (importWorldPackage as Mock).mockReset();
+    mutate.mockReset();
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("shows the package original name in the review", async () => {
+    (inspectWorldPackage as Mock).mockResolvedValue(
+      inspectPayload({ world_name: "Mi Mundo", suggested_name: "Mi-Mundo" }),
+    );
+    renderHub();
+    selectPackage(new File(["zip"], "paquete.zip"));
+    await screen.findByRole("heading", { name: "Revisar paquete" });
+    expect(screen.getByText("Mi Mundo")).toBeInTheDocument();
+  });
+
+  it("offers a suggestion on a server 409 for a name not in the worlds list", async () => {
+    (inspectWorldPackage as Mock).mockResolvedValue(inspectPayload());
+    (importWorldPackage as Mock).mockRejectedValue(
+      new ApiError(409, "Ya existe un mundo con ese nombre."),
+    );
+    const user = userEvent.setup();
+    renderHub();
+    selectPackage(new File(["zip"], "marescalia.zip"));
+    await screen.findByRole("heading", { name: "Revisar paquete" });
+    await user.click(screen.getByRole("button", { name: "Crear mundo" }));
+    expect(
+      await screen.findByText(tEs("worldPackage.import.nameCollision")),
+    ).toBeInTheDocument();
+    await user.click(
+      await screen.findByRole("button", { name: "Marescalia-2" }),
+    );
+    expect(screen.getByLabelText("Nombre del mundo nuevo")).toHaveValue(
+      "Marescalia-2",
+    );
+  });
+});

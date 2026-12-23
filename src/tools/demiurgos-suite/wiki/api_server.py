@@ -2066,6 +2066,10 @@ def import_world_package_route(
     finally:
         if remove_spool:
             _unlink_quiet(str(spool_path))
+    # A successful import is a world creation: record it in local onboarding
+    # state exactly like POST /api/worlds (the world step becomes satisfied).
+    registry = _local_state()
+    registry.atomic_commit(_commit_world_created(registry.snapshot()))
     return JSONResponse(status_code=201, content=result)
 
 

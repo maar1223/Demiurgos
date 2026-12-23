@@ -163,6 +163,10 @@ export function PackageImportPanel({
   const [importing, setImporting] = useState(false);
   const [inspectError, setInspectError] = useState<string | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
+  // A 409 from the server can happen even when the local worlds list is stale
+  // (or a root file collides). Treat it like a client-side collision so the
+  // suggestion appears and Create stays disabled until the name changes.
+  const [serverCollision, setServerCollision] = useState(false);
 
   const reset = () => {
     inspectSeq.current += 1;
@@ -174,6 +178,7 @@ export function PackageImportPanel({
     setImporting(false);
     setInspectError(null);
     setServerError(null);
+    setServerCollision(false);
   };
 
   const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -190,6 +195,7 @@ export function PackageImportPanel({
       if (seq !== inspectSeq.current) return;
       setInspect(next);
       setName(next.suggested_name ?? "");
+      setServerCollision(false);
     } catch (cause) {
       if (seq !== inspectSeq.current) return;
       setInspectError(inspectErrorMessage(cause, t));
@@ -198,8 +204,12 @@ export function PackageImportPanel({
     }
   };
 
-  const nameError = inspect
+  const clientNameError = inspect
     ? validateWorldName(name, existingWorldNames, inspect)
+    : null;
+  const nameError: NameErrorKey | null = inspect
+    ? (clientNameError ??
+      (serverCollision ? "worldPackage.import.nameCollision" : null))
     : null;
   const suggestion =
     inspect && nameError === "worldPackage.import.nameCollision"
@@ -221,6 +231,13 @@ export function PackageImportPanel({
       setResult(created);
     } catch (cause) {
       setImporting(false);
+      if (cause instanceof ApiError && cause.status === 409) {
+        // The inline collision error (below the name field) already explains
+        // it; keep the spooled package so the user can retry with a new name.
+        setServerCollision(true);
+        setServerError(null);
+        return;
+      }
       setServerError(importErrorMessage(cause, t));
     }
   };
@@ -283,6 +300,12 @@ export function PackageImportPanel({
             <div>
               <dt className="text-muted">{t("worldPackage.import.fileLabel")}</dt>
               <dd className="break-words text-primary">{selectedFile?.name}</dd>
+            </div>
+            <div>
+              <dt className="text-muted">
+                {t("worldPackage.import.worldNameLabel")}
+              </dt>
+              <dd className="break-words text-primary">{inspect.world_name}</dd>
             </div>
             <div>
               <dt className="text-muted">
@@ -369,6 +392,7 @@ export function PackageImportPanel({
                 onChange={(event) => {
                   setName(event.target.value);
                   setServerError(null);
+                  setServerCollision(false);
                 }}
                 className="rounded-lg border border-edge bg-surface px-3 py-2 text-body text-primary"
                 autoComplete="off"
@@ -391,6 +415,7 @@ export function PackageImportPanel({
                   onClick={() => {
                     setName(suggestion);
                     setServerError(null);
+                    setServerCollision(false);
                   }}
                 >
                   {suggestion}

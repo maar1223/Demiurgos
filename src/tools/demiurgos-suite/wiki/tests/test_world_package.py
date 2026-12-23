@@ -1034,3 +1034,57 @@ def test_existing_world_listing_route_unchanged(route_env):
     resp = client.get("/api/worlds")
     assert resp.status_code == 200
     assert [w["name"] for w in resp.json()] == ["MundoPrueba"]
+
+
+def test_onboarding_status_after_import_matches_create_world(
+        route_env, tmp_path: Path):
+    client, mundos, state = route_env
+    reg = api_server._local_state()
+    st = reg.snapshot()
+    st.setdefault("onboarding", {})["completed_steps"] = [
+        "step0", "account", "content_folder",
+    ]
+    st["onboarding"]["completed"] = False
+    st["onboarding"]["current_step"] = "world"
+    reg.atomic_commit(st)
+    archive = tmp_path / "onboard.zip"
+    _write_native_zip(archive, {"lore/a.md": b"# A\n"})
+    inspected = client.post(
+        "/api/worlds/package/inspect",
+        files={"file": ("onboard.zip", archive.read_bytes(), "application/zip")},
+    ).json()
+    resp = client.post(
+        "/api/worlds/package/import",
+        json={"package_id": inspected["package_id"], "name": "OnboardImport"},
+    )
+    assert resp.status_code == 201, resp.text
+    status = client.get("/api/onboarding/status").json()
+    assert status["completed"] is True
+    assert "world" in status["completed_steps"]
+    assert "ready" in status["completed_steps"]
+    assert status["blocking_pending"] == []
+    assert reg.snapshot()["capabilities"]["world"] == "configured"
+
+
+def test_legacy_root_sections_ignore_leeme_creditos(tmp_path: Path):
+    archive = tmp_path / "rootlegacy.zip"
+    _write_zip(archive, {
+        "lore/a.md": b"# A\n",
+        "personajes/b.md": b"# B\n",
+        "LEEME.md": b"leeme",
+        "CREDITOS.md": b"creditos",
+    })
+    mundos = tmp_path / "mundos"
+    mundos.mkdir()
+    wp.import_world_package(archive, mundos, "RootLegacy")
+    assert not (mundos / "RootLegacy" / "LEEME.md").exists()
+    assert not (mundos / "RootLegacy" / "CREDITOS.md").exists()
+    assert (mundos / "RootLegacy" / "lore" / "a.md").is_file()
+
+
+@pytest.mark.parametrize("bad_name", ["world/lore/a:b.md", "world/lore/x. ", "world/lore/x./a.md"])
+def test_package_rejects_windows_unsafe_segments(tmp_path: Path, bad_name: str):
+    archive = tmp_path / "badseg.zip"
+    _write_zip(archive, {bad_name: b"# X\n"})
+    with pytest.raises(wp.UnsafePackageError):
+        wp.inspect_world_package(archive)

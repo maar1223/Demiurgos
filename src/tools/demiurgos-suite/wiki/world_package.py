@@ -60,6 +60,8 @@ _RESERVED_IMPORT_NAMES = frozenset(set(RESERVED_NAMES) | {"trash"})
 _LEGACY_SECTION_DIRS = frozenset(
     {"lore", "personajes", "referencias", "sagas", "wiki"}
 )
+# Outer documentation shipped beside a legacy world folder; never world content.
+_LEGACY_ROOT_DOCS = frozenset({"leeme.md", "creditos.md"})
 
 
 class WorldPackageError(Exception):
@@ -228,7 +230,7 @@ def _normalize_entry_name(name: str) -> tuple[str, bool]:
     """Validate a zip entry name and return (normalized POSIX path, is_dir)."""
     if not isinstance(name, str) or not name:
         raise UnsafePackageError("entrada zip vacía")
-    if "\x00" in name or "\\" in name or name.startswith("/"):
+    if "\x00" in name or "\\" in name or ":" in name or name.startswith("/"):
         raise UnsafePackageError(f"ruta zip no segura: {name!r}")
     if _DRIVE_PREFIX_RE.match(name) or Path(name).is_absolute():
         raise UnsafePackageError(f"ruta zip absoluta no permitida: {name!r}")
@@ -239,6 +241,10 @@ def _normalize_entry_name(name: str) -> tuple[str, bool]:
     parts = stripped.split("/")
     if any(part in ("", ".", "..") for part in parts):
         raise UnsafePackageError(f"ruta zip con traversal o segmento vacío: {name!r}")
+    if any(part.endswith((".", " ")) for part in parts):
+        raise UnsafePackageError(
+            f"ruta zip con segmento terminado en punto o espacio: {name!r}"
+        )
     return "/".join(parts), is_dir
 
 
@@ -554,6 +560,11 @@ def _classify_legacy(
         for entry in entries
         if not entry.is_dir
         and (prefix == "" or entry.name.startswith(prefix + "/"))
+        and not (
+            prefix == ""
+            and "/" not in entry.name
+            and entry.name.lower() in _LEGACY_ROOT_DOCS
+        )
     ]
     relpaths = [
         name[len(prefix) + 1:] if prefix else name
@@ -845,6 +856,8 @@ def _extract_archive(
         if info.source == "package":
             return entry.name == "world" or entry.name.startswith("world/")
         if prefix == "":
+            if "/" not in entry.name and entry.name.lower() in _LEGACY_ROOT_DOCS:
+                return False
             return True
         return entry.name == prefix or entry.name.startswith(prefix + "/")
 
