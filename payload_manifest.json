@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated_by": "scripts/derive_payload_manifest.py",
-  "source_commit": "4d45d5c",
+  "source_commit": "8165e48",
   "entrypoints": [
     "src/tools/demiurgos-suite/wiki/api_server.py",
     "src/tools/demiurgos-suite/wiki/idea_capture_ui.py",
@@ -116,6 +116,7 @@
     "src/tools/demiurgos-suite/wiki/ideas_bank.py",
     "src/tools/demiurgos-suite/wiki/ideas_bank_router.py",
     "src/tools/demiurgos-suite/wiki/import_analysis.py",
+    "src/tools/demiurgos-suite/wiki/import_classifier.py",
     "src/tools/demiurgos-suite/wiki/import_enrichment.py",
     "src/tools/demiurgos-suite/wiki/import_intake.py",
     "src/tools/demiurgos-suite/wiki/import_models.py",
@@ -171,6 +172,7 @@
     "src/tools/demiurgos-suite/wiki/warmup_gateway.py",
     "src/tools/demiurgos-suite/wiki/wordlists/eff_large_wordlist.txt",
     "src/tools/demiurgos-suite/wiki/world_authority.py",
+    "src/tools/demiurgos-suite/wiki/world_package.py",
     "src/tools/demiurgos-suite/wiki/world_recycle_bin.py",
     "src/tools/idea_capture/__init__.py",
     "src/tools/idea_capture/__main__.py",
@@ -344,7 +346,7 @@
     "idea_capture": [
       {
         "file": "src/tools/demiurgos-suite/wiki/api_server.py",
-        "line": 1728
+        "line": 1729
       },
       {
         "file": "src/tools/demiurgos-suite/wiki/idea_capture_ui.py",
