@@ -265,6 +265,100 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     });
   });
 
+  it("opens one card at a time, collapses a decided card and marks it green", async () => {
+    mockAnalyzeToReview([
+      candidate({
+        candidate_id: "c1",
+        display_title: "El Mercado de Arcilla",
+        status: "conflict",
+        frontmatter: {
+          title: "El Mercado de Arcilla",
+          type: "evento",
+          description: "",
+          relaciones: [],
+          state: "generated",
+        },
+        okf_issues: [
+          {
+            code: "missing-minimum",
+            message: "missing temporal",
+            field: "date, fecha, orden, temporal",
+          },
+        ],
+      }),
+      candidate({
+        candidate_id: "c2",
+        display_title: "Hermana Mira",
+        normalized_identity: "Hermana Mira",
+        status: "conflict",
+        frontmatter: {
+          title: "Hermana Mira",
+          type: "personaje",
+          description: "",
+          relaciones: [],
+          state: "generated",
+        },
+        okf_issues: [
+          {
+            code: "missing-minimum",
+            message: "missing desire",
+            field: "deseo, motivación",
+          },
+        ],
+      }),
+      candidate({
+        candidate_id: "c3",
+        display_title: "Vado Ceniza",
+        normalized_identity: "Vado Ceniza",
+      }),
+    ]);
+    renderImporter();
+    await selectFileAndAnalyze();
+
+    const cardOf = (id: string) =>
+      screen
+        .getByTestId(`candidate-summary-${id}`)
+        .closest("details") as HTMLDetailsElement;
+
+    // Only the first pending ficha is open; the rest stay collapsed.
+    expect(cardOf("c1").open).toBe(true);
+    expect(cardOf("c2").open).toBe(false);
+    expect(cardOf("c3").open).toBe(false);
+    expect(cardOf("c1")).toHaveAttribute("data-decision", "pending");
+    expect(screen.getByTestId("candidate-state-c1")).toHaveTextContent(
+      "falta decidir",
+    );
+
+    // Deciding c1 folds it with a green frame and opens the next pending one.
+    fireEvent.click(
+      within(screen.getByTestId("review-decision-c1")).getByRole("radio", {
+        name: /Incluir como borrador/,
+      }),
+    );
+    expect(cardOf("c1").open).toBe(false);
+    expect(cardOf("c1")).toHaveAttribute("data-decision", "include");
+    expect(cardOf("c1").className).toContain("border-status-success");
+    expect(screen.getByTestId("candidate-state-c1")).toHaveTextContent(
+      "incluida como borrador",
+    );
+    expect(cardOf("c2").open).toBe(true);
+
+    // Deciding c2 leaves every card folded and both states visible.
+    fireEvent.click(
+      within(screen.getByTestId("review-decision-c2")).getByRole("radio", {
+        name: /Dejar fuera/,
+      }),
+    );
+    expect(cardOf("c2").open).toBe(false);
+    expect(cardOf("c2")).toHaveAttribute("data-decision", "exclude");
+    expect(cardOf("c2").className).toContain("border-status-success");
+    expect(screen.getByTestId("candidate-state-c2")).toHaveTextContent(
+      "dejada fuera",
+    );
+    expect(cardOf("c1").open).toBe(false);
+    expect(cardOf("c3").open).toBe(false);
+  });
+
   it("flags ambiguous image placements for review and includes them as drafts by default", async () => {
     mockAnalyzeToReview([
       candidate({
@@ -353,7 +447,7 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
       within(decision).getByRole("radio", { name: /Dejar fuera/ }),
     );
     expect(screen.getByTestId("candidate-state-c1")).toHaveTextContent(
-      "queda fuera",
+      "dejada fuera",
     );
 
     goToImportStage();
@@ -965,10 +1059,10 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
 
     const ready = screen.getByTestId("candidate-summary-c1");
     expect(ready).toHaveTextContent("lista para importar");
-    expect(ready).not.toHaveTextContent("necesita tu revisión");
+    expect(ready).not.toHaveTextContent("falta decidir");
 
     const review = screen.getByTestId("candidate-summary-c2");
-    expect(review).toHaveTextContent("necesita tu revisión");
+    expect(review).toHaveTextContent("falta decidir");
     expect(review).toHaveTextContent(
       "A esta ficha de tipo Evento le falta una fecha.",
     );

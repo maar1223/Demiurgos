@@ -508,6 +508,7 @@ export default function WorldImporter() {
   const [reviewDecisions, setReviewDecisions] = useState<
     Map<string, "include" | "exclude">
   >(new Map());
+  const [openCandidateId, setOpenCandidateId] = useState<string | null>(null);
   const [outcomes, setOutcomes] = useState<ImportExecutionOutcome[]>([]);
   const [error, setError] = useState<string | null>(null);
   // A 401 means the local session is missing/expired (e.g., server restart):
@@ -1352,17 +1353,41 @@ export default function WorldImporter() {
   useEffect(() => {
     setReviewStageChoice(null);
     setReviewDecisions(new Map());
+    setOpenCandidateId(null);
   }, [jobId]);
+
+  // One card open at a time: keep the current one if it still exists, or
+  // surface the first flagged ficha that still waits for a decision.
+  useEffect(() => {
+    if (step !== "review" || !jobId) return;
+    setOpenCandidateId((current) => {
+      if (current && candidates.some((c) => c.candidate_id === current)) {
+        return current;
+      }
+      const pending = candidates.find(
+        (c) =>
+          c.status !== "rejected" &&
+          candidateNeedsReview(c) &&
+          !reviewDecisions.has(c.candidate_id),
+      );
+      return pending?.candidate_id ?? null;
+    });
+  }, [step, jobId, candidates, reviewDecisions]);
 
   const setReviewDecision = (
     candidateId: string,
     decision: "include" | "exclude",
   ) => {
-    setReviewDecisions((prev) => {
-      const next = new Map(prev);
-      next.set(candidateId, decision);
-      return next;
-    });
+    const next = new Map(reviewDecisions);
+    next.set(candidateId, decision);
+    setReviewDecisions(next);
+    // Deciding folds the card and moves to the next pending flagged ficha.
+    const nextPending = reviewCandidates.find(
+      (candidate) =>
+        candidate.candidate_id !== candidateId &&
+        !next.has(candidate.candidate_id),
+    );
+    setOpenCandidateId(nextPending?.candidate_id ?? null);
   };
 
   const handleSectionsChange = async (
@@ -2472,6 +2497,16 @@ export default function WorldImporter() {
                     onDecisionChange={(decision) =>
                       setReviewDecision(candidate.candidate_id, decision)
                     }
+                    open={openCandidateId === candidate.candidate_id}
+                    onOpenChange={(isOpen) =>
+                      setOpenCandidateId((prev) =>
+                        isOpen
+                          ? candidate.candidate_id
+                          : prev === candidate.candidate_id
+                            ? null
+                            : prev,
+                      )
+                    }
                   />
                 ))}
               </div>
@@ -2933,6 +2968,8 @@ function CandidateCard({
   sectionUpdating,
   decision,
   onDecisionChange,
+  open,
+  onOpenChange,
 }: {
   candidate: ImportCandidate;
   mundo: string;
@@ -2947,6 +2984,8 @@ function CandidateCard({
   sectionUpdating: boolean;
   decision: "include" | "exclude" | null;
   onDecisionChange: (decision: "include" | "exclude") => void;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 }) {
   const { t } = useAppLanguage();
   const hasIssues = blockingIssues(candidate).length > 0;
@@ -2954,9 +2993,7 @@ function CandidateCard({
   const reviewReason = needsReview
     ? candidateReviewReason(candidate, t)
     : "";
-  // Flagged fichas open by default so their decision is visible right away;
-  // ready fichas stay collapsed to keep the module quiet.
-  const [expanded, setExpanded] = useState(needsReview);
+
   const suggestions = candidate.enrichment_json ?? [];
   // PR3+ — vision suggestions ride in the same enrichment payload with
   // ``__type__: "vision"``. They render in their own card family (verdict +
@@ -2982,14 +3019,22 @@ function CandidateCard({
   const fichaTitle =
     candidate.display_title || candidate.normalized_identity;
 
+  const decisionState = needsReview ? (decision ?? "pending") : "ready";
   return (
     <details
-      open={expanded}
-      onToggle={(event) => setExpanded(event.currentTarget.open)}
+      open={open}
+      onToggle={(event) => {
+        if (event.currentTarget.open !== open) {
+          onOpenChange(event.currentTarget.open);
+        }
+      }}
+      data-decision={decisionState}
       className={cn(
         "group rounded-lg border bg-surface-raised",
-        needsReview && decision !== "exclude"
-          ? "border-action/40"
+        needsReview
+          ? decision !== null
+            ? "border-status-success bg-status-success/5"
+            : "border-action/40"
           : "border-edge",
       )}
     >
@@ -3023,11 +3068,10 @@ function CandidateCard({
           </Badge>
           {needsReview ? (
             decision === "exclude" ? (
-              <span
-                data-testid={`candidate-state-${candidate.candidate_id}`}
-                className="text-xs font-normal text-muted"
-              >
-                {t("importer.candidate.leftOut")}
+              <span data-testid={`candidate-state-${candidate.candidate_id}`}>
+                <Badge className="border-edge bg-surface text-muted">
+                  {t("importer.candidate.leftOut")}
+                </Badge>
               </span>
             ) : decision === "include" ? (
               <span data-testid={`candidate-state-${candidate.candidate_id}`}>
@@ -3038,7 +3082,7 @@ function CandidateCard({
             ) : (
               <span data-testid={`candidate-state-${candidate.candidate_id}`}>
                 <Badge variant="warning">
-                  {t("importer.candidate.needsReview")}
+                  {t("importer.candidate.pendingDecision")}
                 </Badge>
               </span>
             )
