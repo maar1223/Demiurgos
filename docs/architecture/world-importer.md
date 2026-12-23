@@ -468,6 +468,28 @@ conteo de aceptadas (N es 0 si todas eran desconocidas).
 El `candidate_digest` **no** se recomputa: el review es de solo lectura
 hasta el execute.
 
+#### `POST /api/{mundo}/imports/{id}/review/sections` (auto-section)
+
+Asigna la sección destino (`lore` / `personajes` / `referencias`) de una o
+más fichas en revisión. Acepta:
+
+```json
+{ "changes": [
+  { "candidate_id": "<id>", "section": "personajes" }
+] }
+```
+
+El servidor valida la sección (`400 import.invalid_section`), persiste la
+decisión del autor (`section_origin="author"`, `section_confidence="high"`),
+recalcula `target_resolution`, refresca issues de `duplicate-target`,
+`path-collision` y (al mover a `referencias`) de referencias, y sube la
+`revision` del job en la **misma transacción** (una aprobación previa queda
+invalidada; una revisión stale responde `409 import.job_busy`). Si la ficha
+ya tenía una copia ejecutada en otra sección, devuelve la advertencia
+`section-move-old-copy` y al ejecutar la mueve a la papelera de 30 días.
+La respuesta incluye la lista completa y refrescada de `candidates`, `job` y
+`digest`.
+
 #### `POST /api/{mundo}/imports/{id}/approve` (slice 2)
 
 Acepta un campo opcional `suggestion_ids: string[]` que vincula la

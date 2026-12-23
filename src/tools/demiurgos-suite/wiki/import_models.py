@@ -427,6 +427,9 @@ class Candidate(BaseModel):
     # issue so the ficha lands in "Requiere tu decisión".
     section_origin: str = ""
     section_confidence: str = ""
+    # Prior target path that may hold an executed copy in another section; the
+    # executor moves it to the trash when the author changes destination.
+    previous_target: str = ""
     # Tree-aware materialized path (import folder rule): the exact relative
     # target computed at analysis from the heading tree (folder only when the
     # heading has children or is H1; a childless heading at level > 1 lands

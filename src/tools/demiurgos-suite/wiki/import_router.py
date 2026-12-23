@@ -76,7 +76,9 @@ from import_classifier import (
     SECTIONS as AUTO_SECTIONS,
     SectionDecision,
     classify_ficha,
+    load_existing_entity_paths,
     load_existing_sections,
+    lookup_existing_entity_path,
     refine_with_type,
     section_ambiguous_issue,
 )
@@ -422,6 +424,14 @@ def create_import_router(
             raise problem("import.job_not_found")
         if job.owner_principal != getattr(principal, "id", str(principal)):
             raise problem("import.not_owner")
+        if job.state not in INTAKE_STATES and job.state not in {
+            ImportJobState.ANALYZING,
+            ImportJobState.REVIEW,
+        }:
+            raise problem(
+                "import.bad_state", state=job.state.value,
+                detail=f"Cannot analyze job in state {job.state.value}",
+            )
         if not _store.acquire_lease(job_id, str(principal), job.state):
             raise problem("import.job_busy", detail="Job busy or not intaking")
         try:
@@ -575,6 +585,33 @@ def create_import_router(
                     )
                 else:
                     raise MalformedProviderError("analysis provider unavailable")
+                # Reimport while the same content is already pending review in
+                # another job: never steal its candidate row (that emptied the
+                # previous job's review). Fail the new job with an actionable
+                # message; the previous review stays intact in history.
+                for candidate in candidates:
+                    existing = _store.find_candidate(
+                        candidate.world, candidate.source_hash,
+                        candidate.normalized_identity)
+                    if existing is None or existing.job_id == job_id:
+                        continue
+                    existing_job = _store.get_job(existing.job_id)
+                    if existing_job is not None and existing_job.state in {
+                        ImportJobState.REVIEW,
+                        ImportJobState.APPROVED,
+                        ImportJobState.EXECUTING,
+                    }:
+                        _mark_failed(
+                            job_id,
+                            "Ya hay una importación en revisión para este mismo contenido.",
+                            "failed:already_in_review",
+                        )
+                        return {
+                            "job": _store.get_job(job_id).model_dump_redacted(),
+                            "candidates": 0,
+                            "enrichment_status": "disabled",
+                            "enriched_from_cache": 0,
+                        }
             except MalformedProviderError as exc:
                 _mark_failed(job_id, str(exc), "failed:malformed_provider")
                 return {"job": _store.get_job(job_id).model_dump_redacted()}
@@ -777,6 +814,17 @@ def create_import_router(
             # before collision checks and persistence.
             from import_analysis import resolve_target as _resolve_target
             for candidate in candidates:
+                existing_row = _store.find_candidate(
+                    candidate.world, candidate.source_hash,
+                    candidate.normalized_identity)
+                if (existing_row is not None
+                        and existing_row.section_origin == "author"
+                        and existing_row.section):
+                    candidate.section = existing_row.section
+                    candidate.section_origin = "author"
+                    candidate.section_confidence = CONFIDENCE_HIGH
+                    if existing_row.target_resolution:
+                        candidate.target_resolution = existing_row.target_resolution
                 if (candidate.section_origin == ORIGIN_AUTO
                         and candidate.frontmatter is not None):
                     refined = refine_with_type(
@@ -861,8 +909,14 @@ def create_import_router(
                                 if issue.code in (
                                         "unresolved-reference",
                                         "ambiguous-reference"):
-                                    candidate.okf_issues.append(issue.to_dict())
-                                    collision_found = True
+                                    # Informative advisory: links to entities
+                                    # that do not exist yet (or arrive in a
+                                    # later import) are visible in review but
+                                    # do NOT push the whole group into
+                                    # "Requiere tu decisión".
+                                    payload = issue.to_dict()
+                                    payload["advisory"] = True
+                                    candidate.okf_issues.append(payload)
                         except Exception:  # noqa: BLE001 — fail-open
                             pass
 
@@ -1226,10 +1280,12 @@ def create_import_router(
                         body: SectionChangesRequest) -> dict:
         """Change destination sections for one or more candidates in review.
 
-        Validates the section, persists the author choice + recomputed
-        target, refreshes section-dependent duplicate/path-collision issues
-        for affected candidates, and bumps the job revision so any prior
-        approval is invalidated (it must be re-issued for the new targets).
+        Validates the section, persists the author choice + recomputed target
+        and issues in one transaction with the job revision bump (so any
+        prior approval is invalidated atomically), refreshes section-dependent
+        duplicate/path-collision issues for every affected candidate (including
+        candidates that stopped being duplicates), and returns the complete
+        refreshed candidate list.
         """
         principal = guard(request)
         from import_analysis import resolve_target
@@ -1255,28 +1311,9 @@ def create_import_router(
 
         candidates = _store.candidates_for(job_id)
         by_id = {c.candidate_id: c for c in candidates}
-        affected: list[Candidate] = []
-        for candidate_id, section in changes.items():
-            candidate = by_id.get(candidate_id)
-            if candidate is None:
-                continue
-            candidate.section = section
-            candidate.section_origin = import_classifier.ORIGIN_AUTHOR
-            candidate.section_confidence = CONFIDENCE_HIGH
-            candidate.target_resolution = resolve_target(
-                job.world, candidate,
-                mundos_dir=mundos_dir(),
-            ).model_dump()
-            candidate.okf_issues = [
-                issue for issue in candidate.okf_issues
-                if issue.get("code") not in {
-                    SECTION_AMBIGUOUS_CODE,
-                    "path-collision",
-                    "duplicate-target",
-                }
-            ]
-            affected.append(candidate)
-
+        affected = [
+            by_id[cid] for cid in changes if cid in by_id
+        ]
         if not affected:
             return {
                 "updated": 0,
@@ -1285,9 +1322,69 @@ def create_import_router(
                 "digest": _service.candidate_digest(job) if _service else "",
             }
 
-        # Refresh duplicate-target across the whole job (another candidate may
-        # already occupy the new destination) and path-collision for the moved
-        # candidates. Persist every changed review row.
+        def _blocking(issue: dict) -> bool:
+            return not (isinstance(issue, dict) and issue.get("advisory") is True)
+
+        for candidate in affected:
+            section = changes[candidate.candidate_id]
+            prior = candidate.target_resolution or {}
+            prior_path = (
+                str(prior.get("canonical_path", ""))
+                if prior.get("status") == "resolved" else ""
+            )
+            candidate.section = section
+            candidate.section_origin = import_classifier.ORIGIN_AUTHOR
+            candidate.section_confidence = CONFIDENCE_HIGH
+            candidate.target_resolution = resolve_target(
+                job.world, candidate, mundos_dir=mundos_dir(),
+            ).model_dump()
+            new_path = str(
+                (candidate.target_resolution or {}).get("canonical_path", ""))
+            drop_codes = {
+                SECTION_AMBIGUOUS_CODE,
+                "path-collision",
+                "duplicate-target",
+                "section-move-old-copy",
+            }
+            if section == "referencias":
+                # Referencias are excluded from the graph index/reference checks.
+                drop_codes |= {"unresolved-reference", "ambiguous-reference"}
+            candidate.okf_issues = [
+                issue for issue in candidate.okf_issues
+                if issue.get("code") not in drop_codes
+            ]
+            # Moving the destination of a ficha that was already executed
+            # leaves the previous copy on disk: warn in review (advisory) and
+            # retire it to the 30-day trash on execute. Only when the old file
+            # actually belongs to this ficha (identity/title match).
+            candidate.previous_target = ""
+            if prior_path and new_path and prior_path != new_path:
+                old_file = mundos_dir() / mundo / prior_path
+                if old_file.is_file() and not old_file.is_symlink():
+                    try:
+                        head = old_file.read_text(
+                            encoding="utf-8", errors="replace")[:2048].lower()
+                    except OSError:
+                        head = ""
+                    markers = [
+                        (candidate.canonical_id or "").lower(),
+                        (candidate.display_title or "").lower(),
+                        (candidate.normalized_identity or "").lower(),
+                    ]
+                    if any(m and m in head for m in markers):
+                        candidate.previous_target = prior_path
+                        candidate.okf_issues.append({
+                            "code": "section-move-old-copy",
+                            "message": (
+                                f"The previous copy at {prior_path} will be "
+                                "moved to the trash when importing."),
+                            "field": "target",
+                            "reference": prior_path,
+                            "advisory": True,
+                        })
+
+        # Recompute duplicate-target for the whole job (another candidate may
+        # already occupy the new destination; moving one away frees another).
         for candidate in candidates:
             candidate.okf_issues = [
                 issue for issue in candidate.okf_issues
@@ -1299,7 +1396,6 @@ def create_import_router(
             if resolution.get("status") == "resolved":
                 groups.setdefault(str(resolution.get("canonical_path", "")),
                                   []).append(candidate)
-        changed_ids = {c.candidate_id for c in affected}
         for canonical_path, group in groups.items():
             if len(group) <= 1:
                 continue
@@ -1312,9 +1408,8 @@ def create_import_router(
                     "field": "target",
                     "reference": canonical_path,
                 })
-                candidate.status = "conflict"
-                changed_ids.add(candidate.candidate_id)
 
+        # Path-collision refresh for the moved candidates only.
         for candidate in affected:
             resolution = candidate.target_resolution or {}
             if resolution.get("status") != "resolved":
@@ -1343,27 +1438,26 @@ def create_import_router(
                         "field": "target",
                         "reference": resolution.get("canonical_path", ""),
                     })
-                    candidate.status = "conflict"
             except Exception:  # noqa: BLE001 — fail-open advisory
                 pass
 
-        for candidate in affected:
-            _store.update_candidate_section(candidate.candidate_id, candidate)
-            _store.update_candidate_review(
-                candidate.candidate_id, candidate.status, candidate.okf_issues)
+        # Recompute status from the remaining issue set for every candidate.
         for candidate in candidates:
-            if candidate.candidate_id in changed_ids and candidate not in affected:
-                _store.update_candidate_review(
-                    candidate.candidate_id, candidate.status,
-                    candidate.okf_issues)
+            blocking = [i for i in candidate.okf_issues if _blocking(i)]
+            if blocking:
+                candidate.status = "conflict"
+            elif candidate.status == "conflict":
+                candidate.status = "eligible"
 
-        new_job = _store.update_job(
-            job_id, expected_revision=job.revision,
-            state=ImportJobState.REVIEW)
+        try:
+            new_job = _store.apply_review_sections(
+                job_id, job.revision, candidates)
+        except ValueError as exc:
+            raise problem("import.job_busy", detail=str(exc)) from exc
         _store.add_event(job_id, f"review_sections:{len(affected)}")
         return {
             "updated": len(affected),
-            "candidates": [c.model_dump() for c in affected],
+            "candidates": [c.model_dump() for c in candidates],
             "job": new_job.model_dump_redacted(),
             "digest": _service.candidate_digest(new_job) if _service else "",
         }
@@ -1590,7 +1684,10 @@ def _analyze_via_service(job: ImportJob, files: list[dict],
     from import_models import Provenance
 
     read_root = root_dir or spool.job_dir
-    existing_sections = load_existing_sections(mundos_dir, job.world)
+    existing_paths = load_existing_entity_paths(mundos_dir, job.world)
+    existing_sections = {
+        key: section for key, (section, _rel) in existing_paths.items()
+    }
 
     # Section-lookup normalization (BLOQUE 1 piece 1): the author picks the
     # classifier section per ORIGINAL source path (e.g. ``X.docx``), and the
@@ -1816,6 +1913,46 @@ def _analyze_via_service(job: ImportJob, files: list[dict],
                 candidate.section = decision.section
                 candidate.section_origin = decision.origin
                 candidate.section_confidence = decision.confidence
+
+            # A source path that already encodes the same canonical section
+            # preserves the author's folder layout (e.g.
+            # ``Lore/Lugares/Ciudad.md`` → ``lore/Lugares/Ciudad.md``) via the
+            # materialized path instead of forcing ``{section}/{heading}``.
+            path_parts = f.source_path.replace("\\", "/").split("/")
+            if len(path_parts) > 1:
+                head_lower = path_parts[0].lower()
+                path_section = {
+                    "lore": "lore",
+                    "personajes": "personajes",
+                    "referencias": "referencias",
+                }.get(head_lower)
+                if path_section:
+                    subparts = path_parts[1:]
+                    if path_section == "lore" and len(subparts) > 1:
+                        from import_analysis import LEGACY_SUBFOLDER_ALIASES
+                        alias = LEGACY_SUBFOLDER_ALIASES.get(
+                            subparts[0].lower())
+                        if alias:
+                            subparts = [alias] + subparts[1:]
+                    rel_layout = "/".join(subparts)
+                    for candidate in ficha_candidates:
+                        if candidate.section == path_section and rel_layout:
+                            candidate.materialized_path = rel_layout
+
+            # A ficha that already exists in the world keeps its exact
+            # materialized path inside the section (e.g. legacy flat
+            # ``lore/Enciclopedia.md``) so a re-import merges instead of
+            # creating a duplicate under a new folder layout.
+            for candidate in ficha_candidates:
+                found = lookup_existing_entity_path(
+                    existing_paths,
+                    title=candidate.display_title or "",
+                    canonical_id=candidate.canonical_id or "",
+                )
+                if found is not None:
+                    existing_section, rel_path = found
+                    if existing_section == candidate.section and rel_path:
+                        candidate.materialized_path = rel_path
 
         candidates.extend(ficha_candidates)
     # Server-owned OKF authority: diagnose every candidate against the sole

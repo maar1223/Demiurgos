@@ -86,3 +86,58 @@ def test_load_existing_sections_reads_titles(tmp_path):
     sections = load_existing_sections(tmp_path, "Vibrantes")
     assert sections["hermana mira"] == "personajes"
     assert sections["vado ceniza"] == "lore"
+
+
+def test_english_character_document_routes_to_characters():
+    decision = classify_ficha(
+        source_path="world.docx",
+        title="Aria",
+        body=(
+            "Aria is a brave warrior. She was born in a small village and "
+            "grew up with her family. Her father taught her to fight."
+        ),
+        canonical_id="Characters::Aria",
+        ancestor_titles=("Characters",),
+        inherited_section="personajes",
+    )
+    assert decision.section == "personajes"
+
+
+def test_english_characters_heading_is_recognized():
+    decision = classify_ficha(
+        source_path="world.docx",
+        title="Characters",
+        body="A list of the people of the world.",
+    )
+    assert decision.section == "personajes"
+
+
+def test_spanish_historical_prose_is_not_misclassified_as_character():
+    decision = classify_ficha(
+        title="La Fundacion de Vado",
+        body=(
+            "La aldea nacio en 1842. El festival recuerda a sus fundadores; "
+            "la ciudad tiene ciento ochenta anos."
+        ),
+    )
+    assert decision.section == "lore"
+
+
+def test_graph_false_is_not_a_reference_signal():
+    decision = classify_ficha(
+        title="Costumbres",
+        body="Texto de lore. graph: false\n\nLa aldea celebra el mercado.",
+    )
+    assert decision.section == "lore"
+
+
+def test_shared_path_uses_innermost_folder_and_stem():
+    assert section_from_path("Referencias/Personajes/ana.md") == "personajes"
+    assert section_from_path("uploads/Personajes.docx") == "personajes"
+
+
+def test_low_ambiguity_survives_type_refinement():
+    low = SectionDecision("lore", "low", ORIGIN_AUTO)
+    refined = refine_with_type(low, "personaje")
+    assert refined.section == "personajes"
+    assert refined.confidence == "low"

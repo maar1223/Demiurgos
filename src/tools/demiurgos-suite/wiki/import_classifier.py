@@ -58,6 +58,14 @@ _HEADING_CUES = {
         "protagonistas",
         "antagonistas",
         "secundarios",
+        "characters",
+        "character",
+        "people",
+        "cast",
+        "figures",
+        "protagonists",
+        "antagonists",
+        "npcs",
     },
     "referencias": {
         "referencias",
@@ -99,13 +107,15 @@ _REFERENCE_PATTERNS = (
     r"\bmaterial de apoyo\b",
     r"\bno es canon\b",
     r"\bno canon\b",
-    r"\bgraph:\s*false\b",
     r"\bbibliografia\b",
     r"\benlaces externos\b",
     r"\bdominio publico\b",
     r"\bcreditos de las imagenes\b",
     r"\bdocumento de apoyo\b",
     r"\bnota de referencias\b",
+    r"\bexternal references?\b", r"\bsupport material\b",
+    r"\bnot canon\b", r"\bbibliography\b", r"\bexternal links\b",
+    r"\bpublic domain\b",
 )
 
 _PERSON_ROLE_WORDS = (
@@ -118,6 +128,11 @@ _PERSON_ROLE_WORDS = (
     "asesino", "espia", "explorador", "navegante", "doctor", "doctora",
     "hechicero", "hechicera", "mago", "maga", "guerrera", "guerrero",
     "protagonista", "antagonista", "personaje",
+    "warrior", "healer", "leader", "king", "queen", "prince", "princess",
+    "captain", "guard", "guardian", "merchant", "smith", "priest",
+    "priestess", "mage", "wizard", "witch", "sorcerer", "thief",
+    "assassin", "spy", "explorer", "sailor", "doctor", "nurse", "teacher",
+    "scholar", "scribe", "cartographer", "character",
 )
 
 _PERSON_FIELD_WORDS = (
@@ -125,6 +140,9 @@ _PERSON_FIELD_WORDS = (
     "motivaciones", "habilidades", "trasfondo", "biografia", "relaciones",
     "como habla", "lo que sabe", "lo que cree", "lo que oculta", "tensiones",
     "arquetipo", "eneatipo", "perfil", "el vinculo", "su vinculo",
+    "appearance", "personality", "backstory", "biography", "motivations",
+    "abilities", "skills", "relationships", "psychology", "profile",
+    "traits", "born",
 )
 
 _PERSON_PATTERNS = (
@@ -132,6 +150,9 @@ _PERSON_PATTERNS = (
     r"\bsu voz\b", r"\bsu rostro\b", r"\blleva siempre\b", r"\bhabla despacio\b",
     r"\bnacio en\b", r"\bcrecio\b", r"\brecuerda\b", r"\btiene\b[^.]{0,30}\banos\b",
     r"\b(?:manos|voz|mirada|rostro|pelo|cabello|delantal)\b",
+    r"\b(?:was|is|she|he)\s+born\b", r"\bgrew up\b", r"\bhis father\b",
+    r"\bher mother\b", r"\bher family\b", r"\bhis family\b",
+    r"\byears old\b", r"\b(?:his|her)\s+(?:eyes|voice|face|hair)\b",
 )
 
 _LORE_WORDS = (
@@ -142,6 +163,10 @@ _LORE_WORDS = (
     "religion", "dios", "culto", "faccion", "gremio", "orden", "consejo",
     "especie", "criatura", "leyenda", "mito", "gobierno", "politica",
     "economia", "mercado", "trueque", "puente", "reloj", "terremoto",
+    "region", "city", "village", "town", "kingdom", "empire", "island",
+    "river", "mountain", "forest", "history", "event", "system", "magic",
+    "technology", "culture", "religion", "guild", "order", "council",
+    "species", "creature", "legend", "myth", "government", "politics",
 )
 
 
@@ -162,7 +187,10 @@ def _plain(text: str) -> str:
 
 
 def _count_hits(text: str, words: tuple[str, ...]) -> int:
-    return sum(1 for word in words if re.search(rf"\b{re.escape(word)}\b", text))
+    return sum(
+        1 for word in words
+        if re.search(rf"\b{re.escape(word)}(?:s|es)?\b", text)
+    )
 
 
 def section_from_path(source_path: str) -> str | None:
@@ -170,18 +198,15 @@ def section_from_path(source_path: str) -> str | None:
     if not source_path:
         return None
     parts = source_path.replace("\\", "/").split("/")
-    for part in parts[:-1]:
+    for part in reversed(parts[:-1]):
         mapped = _PATH_ALIASES.get(_plain(part).strip())
         if mapped:
             return mapped
     # A file stem such as ``personajes.docx`` is a weaker but still explicit
-    # hint when the file is loose (kept as a path-like signal).
-    if len(parts) == 1:
-        stem = Path(parts[0]).stem
-        mapped = _PATH_ALIASES.get(_plain(stem).strip())
-        if mapped:
-            return mapped
-    return None
+    # hint, regardless of upload depth (loose file or folder upload).
+    stem = Path(parts[-1]).stem if parts else ""
+    mapped = _PATH_ALIASES.get(_plain(stem).strip())
+    return mapped
 
 
 def section_from_type(frontmatter_type: str | None) -> str | None:
@@ -189,7 +214,10 @@ def section_from_type(frontmatter_type: str | None) -> str | None:
     if not frontmatter_type:
         return None
     key = _plain(str(frontmatter_type)).strip()
-    if key in {"personaje", "personajes", "character", "characters"}:
+    if key in {
+        "personaje", "personajes", "persona", "person", "character",
+        "characters",
+    }:
         return "personajes"
     if key in {"investigacion", "referencia", "referencia_visual", "reference"}:
         return "referencias"
@@ -204,9 +232,11 @@ def section_from_type(frontmatter_type: str | None) -> str | None:
     return None
 
 
-def load_existing_sections(mundos_dir: Path | None, world: str) -> dict[str, str]:
-    """Map lowercased title/id/stem → section for the world's existing fichas."""
-    result: dict[str, str] = {}
+def load_existing_entity_paths(
+    mundos_dir: Path | None, world: str
+) -> dict[str, tuple[str, str]]:
+    """Map lowercased title/id/stem → (section, section-relative path)."""
+    result: dict[str, tuple[str, str]] = {}
     if not mundos_dir or not world:
         return result
     root = Path(mundos_dir) / world
@@ -221,7 +251,8 @@ def load_existing_sections(mundos_dir: Path | None, world: str) -> dict[str, str
         for path in paths:
             keys: list[str] = [path.stem]
             try:
-                text = path.read_text(encoding="utf-8", errors="replace")[:4096]
+                with path.open("r", encoding="utf-8", errors="replace") as fh:
+                    text = fh.read(4096)
             except OSError:
                 text = ""
             if text.startswith("---"):
@@ -232,11 +263,38 @@ def load_existing_sections(mundos_dir: Path | None, world: str) -> dict[str, str
                         value = line.split(":", 1)[1].strip().strip('"\'')
                         if value:
                             keys.append(value)
+            rel = path.relative_to(section_dir).as_posix()
             for key in keys:
                 mapped = _plain(key).strip()
                 if mapped:
-                    result.setdefault(mapped, section)
+                    result.setdefault(mapped, (section, rel))
     return result
+
+
+def load_existing_sections(mundos_dir: Path | None, world: str) -> dict[str, str]:
+    """Map lowercased title/id/stem → section for the world's existing fichas."""
+    return {
+        key: section
+        for key, (section, _rel) in load_existing_entity_paths(
+            mundos_dir, world
+        ).items()
+    }
+
+
+def lookup_existing_entity_path(
+    existing_paths: dict[str, tuple[str, str]],
+    *,
+    title: str = "",
+    canonical_id: str = "",
+) -> tuple[str, str] | None:
+    keys = [title]
+    if canonical_id:
+        keys.append(canonical_id.split("::")[-1])
+    for key in keys:
+        mapped = _plain(key).strip()
+        if mapped and mapped in existing_paths:
+            return existing_paths[mapped]
+    return None
 
 
 def classify_ficha(
@@ -303,10 +361,13 @@ def classify_ficha(
         scores["personajes"] += min(role_hits, 4) * 2.0
     if field_hits:
         scores["personajes"] += min(field_hits, 4) * 2.0
-    if pattern_hits:
+    title_person_cue = bool(re.search(
+        r"\b(perfil|biografia|quien es|aspecto|caracter|profile)\b",
+        title_text,
+    ))
+    if pattern_hits and (role_hits or field_hits or title_person_cue):
         scores["personajes"] += min(pattern_hits, 5) * 1.5
-    # A title like "Perfil", "Biografía" is a person-section cue.
-    if re.search(r"\b(perfil|biografia|quien es|aspecto|caracter)\b", title_text):
+    if title_person_cue:
         scores["personajes"] += 1.5
 
     # Reference cues.
@@ -320,7 +381,12 @@ def classify_ficha(
     lore_hits = _count_hits(body_head, _LORE_WORDS)
     if lore_hits:
         scores["lore"] += min(lore_hits, 8) * 0.75
-    if re.search(r"\b(lugar|historia|evento|cronologia|sistema|cultura|religion|objeto|territorio|ciudad|reino|region)\b", title_text):
+    if re.search(
+        r"\b(lugar|historia|evento|cronologia|sistema|cultura|religion|"
+        r"objeto|territorio|ciudad|reino|region|fundacion|batalla|tratado|"
+        r"siglo|era|historia|city|kingdom|event|history)\b",
+        title_text,
+    ):
         scores["lore"] += 1.5
 
     ranked = sorted(scores.items(), key=lambda kv: kv[1], reverse=True)
@@ -345,6 +411,10 @@ def refine_with_type(decision: SectionDecision, frontmatter_type: str | None) ->
     mapped = section_from_type(frontmatter_type)
     if not mapped:
         return decision
+    if decision.confidence == CONFIDENCE_LOW:
+        # Ambiguous deterministic tie: the assistant type may pick the section,
+        # but the ambiguity stays visible (advisory issue) for author review.
+        return SectionDecision(mapped, CONFIDENCE_LOW, ORIGIN_AUTO, "type-refine")
     if mapped == decision.section:
         return SectionDecision(mapped, CONFIDENCE_HIGH, ORIGIN_AUTO, "type-confirm")
     return SectionDecision(mapped, CONFIDENCE_MEDIUM, ORIGIN_AUTO, "type-refine")
@@ -354,7 +424,7 @@ def section_ambiguous_issue() -> dict:
     return {
         "code": SECTION_AMBIGUOUS_CODE,
         "message": (
-            "La sección destino es ambigua; confírmala o cámbiala en la revisión."
+            "Destination section is ambiguous; confirm or change it in review."
         ),
         "field": "section",
         "reference": "",

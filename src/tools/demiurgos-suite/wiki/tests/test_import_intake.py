@@ -528,6 +528,10 @@ class TestReimportDetection:
         first = _create_job(client)
         self._analyze(client, first)
         assert store.get_job(first["job_id"]).reimport is False
+        # Close the first review: a pending review blocks a reimport now.
+        j1 = store.get_job(first["job_id"])
+        store.update_job(
+            first["job_id"], expected_revision=j1.revision, state="completed")
         # Same source content again: the candidate matches the first job's
         # persisted row → the new job is a reimport.
         second = _create_job(client)

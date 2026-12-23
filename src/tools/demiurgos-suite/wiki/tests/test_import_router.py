@@ -925,7 +925,7 @@ class TestClassifierSections:
         assert cands[0].section == "lore"
         assert cands[0].section_origin == "auto"
         assert cands[0].target_resolution["canonical_path"] == \
-            "lore/enciclopedia/enciclopedia.md"
+            "lore/Enciclopedia.md"
 
 
 # ---------------------------------------------------------------------------
@@ -1032,9 +1032,11 @@ class TestCollisionDetection:
             {"Enciclopedia.md":
              b"# Enciclopedia\n\nRelacionado con [[Nonexistent Entity]]."})
         cand = store.candidates_for(job_id)[0]
-        assert any(i["code"] == "unresolved-reference"
-                   for i in cand.okf_issues)
-        assert cand.status == "conflict"
+        ref_issue = next(i for i in cand.okf_issues
+                         if i["code"] == "unresolved-reference")
+        assert ref_issue.get("advisory") is True
+        # Advisory: never pushes the whole group into "Requiere tu decisión".
+        assert cand.status == "pending"
 
     def test_analyze_resolves_intra_batch_reference(self, tmp_path):
         """BUG 1 — a ficha referencing a SIBLING of the same import batch
@@ -1105,8 +1107,10 @@ class TestCollisionDetection:
             {"Enciclopedia.md":
              b"# Personaje Uno\n\nSe relaciona con [[Ambiguous]]."})
         cand = store.candidates_for(job_id)[0]
-        assert any(i["code"] == "ambiguous-reference" for i in cand.okf_issues)
-        assert cand.status == "conflict"
+        amb_issue = next(i for i in cand.okf_issues
+                         if i["code"] == "ambiguous-reference")
+        assert amb_issue.get("advisory") is True
+        assert cand.status == "pending"
 
     def test_analyze_stamps_path_collision_existing_target(self, tmp_path):
         """Target exists at mundos/world1/lore/dottua/dottua.md with
@@ -1692,3 +1696,224 @@ class TestAutoSectionClassifier:
                                "section": "sagas"}]},
         )
         assert resp.status_code == 400
+
+
+def _loose_analysis(tmp_path, files, *, enricher=None):
+    client, store, spool, mundos = _make_app(tmp_path, enricher=enricher)
+    resp = client.post(
+        "/api/world1/imports",
+        json={"source_kind": "loose", "files": list(files)},
+    )
+    assert resp.status_code == 201, resp.text
+    job_id = resp.json()["job"]["job_id"]
+    for relative, data in files.items():
+        streamed = client.post(
+            f"/api/world1/imports/{job_id}/stream",
+            json={
+                "relative": relative,
+                "offset": 0,
+                "data_b64": base64.b64encode(data).decode(),
+            },
+        )
+        assert streamed.status_code == 200, streamed.text
+    analyzed = _analyze(client, job_id, enrich=enricher is not None)
+    return client, store, spool, mundos, job_id, analyzed
+
+
+def test_section_change_recomputes_status_and_freed_duplicate(tmp_path):
+    files = {
+        "a.md": b"# Vado\n\nUna aldea junto al rio.",
+        "b.md": b"# Vado\n\nOtra aldea junto al rio.",
+    }
+    client, store, _spool, _mundos, job_id, analyzed = _loose_analysis(
+        tmp_path, files, enricher=_funnel_enricher("lore"))
+    assert analyzed["job"]["state"] == "review", analyzed
+    candidates = store.candidates_for(job_id)
+    assert len(candidates) == 2
+    assert all(c.status == "conflict" for c in candidates)
+    assert all(
+        any(i["code"] == "duplicate-target" for i in c.okf_issues)
+        for c in candidates
+    )
+    mover = candidates[0]
+
+    resp = client.post(
+        f"/api/world1/imports/{job_id}/review/sections",
+        json={"changes": [{"candidate_id": mover.candidate_id,
+                           "section": "personajes"}]},
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    # Complete refreshed candidate list, including the freed duplicate.
+    assert len(body["candidates"]) == 2
+    stored = {c.candidate_id: c for c in store.candidates_for(job_id)}
+    assert stored[mover.candidate_id].section == "personajes"
+    assert stored[mover.candidate_id].status != "conflict"
+    freed = next(c for c in candidates if c.candidate_id != mover.candidate_id)
+    assert stored[freed.candidate_id].status != "conflict"
+    assert not any(
+        i["code"] == "duplicate-target"
+        for i in stored[freed.candidate_id].okf_issues
+    )
+
+
+def test_review_sections_store_update_is_atomic_on_stale_revision(tmp_path):
+    client, store, _spool, _mundos, job_id, _analyzed = _loose_analysis(
+        tmp_path, {"doc.md": b"# Documento\n\nUna aldea junto al rio."})
+    job = store.get_job(job_id)
+    before = store.candidates_for(job_id)
+    changed = before[0].model_copy(update={
+        "section": "referencias",
+        "section_origin": "author",
+        "section_confidence": "high",
+    })
+    # A stale expected revision must refuse and persist nothing.
+    with pytest.raises(ValueError):
+        store.apply_review_sections(job_id, job.revision - 1, [changed])
+    after = store.candidates_for(job_id)[0]
+    assert after.section == before[0].section
+    assert store.get_job(job_id).revision == job.revision
+    updated = store.apply_review_sections(job_id, job.revision, [changed])
+    assert updated.revision == job.revision + 1
+
+
+def test_reimport_preserves_author_section_override(tmp_path):
+    client, store, _spool, _mundos, job_id, _analyzed = _loose_analysis(
+        tmp_path, {"doc.md": b"# Documento\n\nUna aldea junto al rio."})
+    candidate = store.candidates_for(job_id)[0]
+    resp = client.post(
+        f"/api/world1/imports/{job_id}/review/sections",
+        json={"changes": [{"candidate_id": candidate.candidate_id,
+                           "section": "referencias"}]},
+    )
+    assert resp.status_code == 200, resp.text
+    # Mark the old job completed so the new import is not blocked as an active
+    # review; the author override on the cached row must survive.
+    old_job = store.get_job(job_id)
+    store.update_job(job_id, expected_revision=old_job.revision,
+                     state=ImportJobState.COMPLETED)
+
+    resp2 = client.post(
+        "/api/world1/imports",
+        json={"source_kind": "loose", "files": ["doc.md"]},
+    )
+    job2 = resp2.json()["job"]["job_id"]
+    client.post(
+        f"/api/world1/imports/{job2}/stream",
+        json={"relative": "doc.md", "offset": 0,
+              "data_b64": base64.b64encode(
+                  b"# Documento\n\nUna aldea junto al rio.").decode()},
+    )
+    analyzed2 = _analyze(client, job2)
+    assert analyzed2["job"]["state"] == "review", analyzed2
+    reimported = store.candidates_for(job2)[0]
+    assert reimported.section == "referencias"
+    assert reimported.section_origin == "author"
+
+
+def test_reimport_while_review_pending_fails_without_stealing(tmp_path):
+    client, store, _spool, _mundos, job_id, _analyzed = _loose_analysis(
+        tmp_path, {"doc.md": b"# Documento\n\nUna aldea junto al rio."})
+    resp2 = client.post(
+        "/api/world1/imports",
+        json={"source_kind": "loose", "files": ["doc.md"]},
+    )
+    job2 = resp2.json()["job"]["job_id"]
+    client.post(
+        f"/api/world1/imports/{job2}/stream",
+        json={"relative": "doc.md", "offset": 0,
+              "data_b64": base64.b64encode(
+                  b"# Documento\n\nUna aldea junto al rio.").decode()},
+    )
+    analyzed2 = _analyze(client, job2)
+    assert analyzed2["job"]["state"] == "failed"
+    assert "revisión" in analyzed2["job"]["error"]
+    # The previous review job keeps its candidate.
+    assert len(store.candidates_for(job_id)) == 1
+
+
+def test_source_layout_preserved_when_path_encodes_section(tmp_path):
+    _client, store, _spool, _mundos, job_id, _analyzed = _loose_analysis(
+        tmp_path, {"Lore/Lugares/Ciudad.md": b"# Ciudad\n\nUna ciudad."})
+    candidate = store.candidates_for(job_id)[0]
+    assert candidate.section == "lore"
+    target = candidate.target_resolution["canonical_path"]
+    assert target.startswith("lore/") and target.endswith("Ciudad.md")
+    assert "/lugares/" in target or "/Lugares/" in target
+
+
+def test_existing_world_flat_path_is_reused_on_reimport(tmp_path):
+    client, store, spool, mundos = _make_app(tmp_path)
+    existing = mundos / "world1" / "lore" / "Enciclopedia.md"
+    existing.parent.mkdir(parents=True, exist_ok=True)
+    existing.write_text(
+        "---\ntitle: Enciclopedia\ntype: lugar\n---\n\n# Enciclopedia\n",
+        encoding="utf-8",
+    )
+    resp = client.post(
+        "/api/world1/imports",
+        json={"source_kind": "loose", "files": ["Enciclopedia.md"]},
+    )
+    job_id = resp.json()["job"]["job_id"]
+    client.post(
+        f"/api/world1/imports/{job_id}/stream",
+        json={"relative": "Enciclopedia.md", "offset": 0,
+              "data_b64": base64.b64encode(
+                  b"# Enciclopedia\n\nContenido nuevo.\n").decode()},
+    )
+    analyzed = _analyze(client, job_id)
+    assert analyzed["job"]["state"] == "review", analyzed
+    candidate = store.candidates_for(job_id)[0]
+    assert candidate.target_resolution["canonical_path"] == "lore/Enciclopedia.md"
+
+
+def test_section_move_retires_previous_executed_copy_to_trash(tmp_path):
+    client, store, _spool, mundos, job_id, _analyzed = _loose_analysis(
+        tmp_path, {"doc.md": b"# Vado\n\nUna aldea junto al rio."})
+    candidate = store.candidates_for(job_id)[0]
+    old_target = candidate.target_resolution["canonical_path"]
+    old_file = mundos / "world1" / old_target
+    old_file.parent.mkdir(parents=True, exist_ok=True)
+    old_file.write_text(
+        "---\nid: Vado\ntitle: Vado\n---\n\n# Vado\n\nTexto anterior.\n",
+        encoding="utf-8",
+    )
+    old_section = old_target.split("/")[0]
+    old_section_dir = mundos / "world1" / old_section
+    (old_section_dir / "_order.json").write_text(
+        json.dumps(["/".join(old_target.split("/")[1:])]),
+        encoding="utf-8",
+    )
+
+    moved = client.post(
+        f"/api/world1/imports/{job_id}/review/sections",
+        json={"changes": [{"candidate_id": candidate.candidate_id,
+                           "section": "personajes"}]},
+    )
+    assert moved.status_code == 200, moved.text
+    updated = next(
+        c for c in moved.json()["candidates"]
+        if c["candidate_id"] == candidate.candidate_id
+    )
+    assert updated["previous_target"] == old_target
+    assert any(i["code"] == "section-move-old-copy" and i.get("advisory")
+               for i in updated["okf_issues"])
+
+    review = client.get(f"/api/world1/imports/{job_id}/review").json()
+    approve = client.post(
+        f"/api/world1/imports/{job_id}/approve",
+        json={"digest": review["digest"], "group_ids": ["fichas"]},
+    )
+    assert approve.status_code == 200, approve.text
+    approval = approve.json()
+    execute = client.post(
+        f"/api/world1/imports/{job_id}/execute",
+        json={"digest": approval["digest"], "token": approval["token"]},
+    )
+    assert execute.status_code == 200, execute.text
+    assert not old_file.exists()
+    order = json.loads((old_section_dir / "_order.json").read_text(encoding="utf-8"))
+    assert order == []
+    papelera_entries = list(
+        (mundos / "world1" / ".papelera" / old_section).rglob("*.md"))
+    assert papelera_entries

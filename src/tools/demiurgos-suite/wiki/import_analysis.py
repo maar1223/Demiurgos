@@ -750,6 +750,11 @@ def resolve_target(world: str, candidate,
     # back to the piece-1 ``{section}/{identity}.md`` mapping (byte-identical).
     section_choice = getattr(candidate, "section", "") or ""
     if section_choice:
+        alias_used = ""
+        if section_choice == "lore" and len(parts) > 2:
+            first_sub = parts[1].lower()
+            if first_sub in LEGACY_SUBFOLDER_ALIASES:
+                alias_used = f"{parts[0]}/{parts[1]}"
         canonical_id = getattr(candidate, "canonical_id", "") or ""
         if canonical_id and is_canonical_id(canonical_id):
             materialized = getattr(candidate, "materialized_path", "") or ""
@@ -758,7 +763,7 @@ def resolve_target(world: str, candidate,
                 canonical = f"{section_choice}/{materialized}"
                 return TargetResolution(
                     canonical_path=canonical, normalized_source=canonical,
-                    status="resolved", alias_used="",
+                    status="resolved", alias_used=alias_used,
                 )
             raw_segments = canonical_id.split(CANONICAL_ID_SEPARATOR)
             slugs = [s for s in (slug_segment(seg) for seg in raw_segments) if s]
@@ -768,13 +773,13 @@ def resolve_target(world: str, candidate,
                 canonical = f"{section_choice}/{folders}/{stem}.md"
                 return TargetResolution(
                     canonical_path=canonical, normalized_source=canonical,
-                    status="resolved", alias_used="",
+                    status="resolved", alias_used=alias_used,
                 )
         # Fallback: empty/invalid canonical_id or all-segments-collapsed.
         canonical = f"{section_choice}/{identity}.md"
         return TargetResolution(
             canonical_path=canonical, normalized_source=canonical,
-            status="resolved", alias_used="",
+            status="resolved", alias_used=alias_used,
         )
 
     # Normalize the top-level section (case-insensitive Lore/Personajes).

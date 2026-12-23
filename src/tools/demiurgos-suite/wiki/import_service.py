@@ -698,6 +698,9 @@ class ImportService:
                     approved_vision_ids=approved_vision_ids,
                     default_status=ficha_status,
                 )
+                if outcome.written and candidate.previous_target:
+                    self._retire_previous_target(
+                        job.world, candidate.previous_target, outcome.target)
                 outcomes.append(outcome)
                 self.store.add_item(ItemOutcome(
                     item_id=uuid.uuid4().hex,
@@ -954,6 +957,66 @@ class ImportService:
             logger.warning(
                 "relations: could not record verified evidence for %s: %s",
                 candidate.candidate_id, exc)
+
+    def _retire_previous_target(self, world: str, previous: str,
+                                new_target: str) -> None:
+        """Move a prior executed copy to the trash after a section move.
+
+        Best-effort: snapshot to ``.papelera`` (30-day recovery), remove the
+        old file, prune now-empty folders up to the section root, and drop
+        its entry from the old section's ``_order.json``.
+        """
+        prev = (previous or "").replace("\\", "/").strip()
+        if not prev or prev == new_target:
+            return
+        parts = prev.split("/")
+        if len(parts) < 2 or parts[0] not in _VALID_SECTIONS:
+            return
+        mundo_dir = self._mundo_dir(world)
+        try:
+            old_full = (mundo_dir / prev).resolve()
+            old_full.relative_to(mundo_dir.resolve())
+        except (OSError, ValueError):
+            return
+        if not old_full.is_file() or old_full.is_symlink():
+            return
+        section = parts[0]
+        rel_in_section = "/".join(parts[1:])
+        try:
+            content = old_full.read_text(encoding="utf-8")
+        except OSError:
+            return
+        try:
+            snapshot_to_papelera(
+                mundo_dir, section, rel_in_section, content, world)
+        except Exception:  # noqa: BLE001 — never fail canon write on cleanup
+            return
+        try:
+            old_full.unlink()
+        except OSError:
+            return
+        section_dir = mundo_dir / section
+        parent = old_full.parent
+        while parent != section_dir and parent.is_dir():
+            try:
+                parent.rmdir()
+            except OSError:
+                break
+            parent = parent.parent
+        manifest = section_dir / "_order.json"
+        if manifest.is_file():
+            try:
+                data = json.loads(manifest.read_text(encoding="utf-8"))
+                if isinstance(data, list):
+                    filtered = [item for item in data if item != rel_in_section]
+                    if filtered != data:
+                        atomic_write(
+                            manifest,
+                            json.dumps(filtered, ensure_ascii=False, indent=2)
+                            + "\n",
+                        )
+            except (OSError, ValueError):
+                pass
 
     def _execute_candidate(self, job: ImportJob, candidate: Candidate,
                            vision_by_path: dict[str, dict] | None = None,

@@ -495,6 +495,9 @@ class TestEnrichmentCache:
         assert resp1.status_code == 200, resp1.text
         assert resp1.json().get("enriched_from_cache", 0) == 0
         assert call_count["n"] == 1, "enricher must run on first import"
+        # Close the first review (a pending review blocks a reimport now).
+        j1 = store.get_job(job1)
+        store.update_job(job1, expected_revision=j1.revision, state="completed")
 
         # Second import of the SAME file: enricher must NOT run again.
         job2 = _create_job(client, "lore/Aldea del Viento.md")
@@ -546,6 +549,8 @@ class TestEnrichmentCache:
         )
         assert resp1.status_code == 200, resp1.text
         assert call_count["n"] == 0, "no enrichment on first import"
+        j1 = store.get_job(job1)
+        store.update_job(job1, expected_revision=j1.revision, state="completed")
 
         # Second import WITH enrichment: enricher MUST run (no cache).
         job2 = _create_job(client, "lore/Aldea del Viento.md")

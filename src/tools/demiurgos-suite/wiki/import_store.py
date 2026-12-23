@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS candidates (
     section TEXT NOT NULL DEFAULT '',
     section_origin TEXT NOT NULL DEFAULT '',
     section_confidence TEXT NOT NULL DEFAULT '',
+    previous_target TEXT NOT NULL DEFAULT '',
     materialized_path TEXT NOT NULL DEFAULT '',
     UNIQUE (world, source_hash, normalized_identity));
 CREATE TABLE IF NOT EXISTS items (
@@ -114,6 +115,7 @@ _BOOTSTRAP_COLUMNS = (
     ("section", "TEXT NOT NULL DEFAULT ''"),
     ("section_origin", "TEXT NOT NULL DEFAULT ''"),
     ("section_confidence", "TEXT NOT NULL DEFAULT ''"),
+    ("previous_target", "TEXT NOT NULL DEFAULT ''"),
     # Tree-aware materialized path (import folder rule): the exact target
     # computed at analysis. Legacy rows default to ``""`` → resolve_target
     # falls back to the folder-per-heading per-segment derivation.
@@ -545,8 +547,9 @@ class ImportJobStore:
                 " status, okf_issues_json, size_bytes, images_json, merge_json,"
                 " replacement_json, target_resolution_json,"
                 " enrichment_json, enrichment_status, section,"
-                " section_origin, section_confidence, materialized_path)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " section_origin, section_confidence, previous_target,"
+                " materialized_path)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (candidate.candidate_id, candidate.job_id, candidate.job_id,
                  candidate.world,
                  candidate.normalized_identity, candidate.canonical_id,
@@ -569,6 +572,7 @@ class ImportJobStore:
                  candidate.section,
                  candidate.section_origin,
                  candidate.section_confidence,
+                 candidate.previous_target,
                  candidate.materialized_path),
             )
             self._conn.commit()
@@ -638,17 +642,62 @@ class ImportJobStore:
         with self._lock:
             self._conn.execute(
                 "UPDATE candidates SET section=?, target_resolution_json=?,"
-                " materialized_path=?, section_origin=?, section_confidence=?"
-                " WHERE candidate_id=?",
+                " materialized_path=?, section_origin=?, section_confidence=?,"
+                " previous_target=? WHERE candidate_id=?",
                 (candidate.section,
                  _json(candidate.target_resolution)
                  if candidate.target_resolution else None,
                  candidate.materialized_path,
                  candidate.section_origin,
                  candidate.section_confidence,
+                 candidate.previous_target,
                  candidate_id),
             )
             self._conn.commit()
+
+    def apply_review_sections(
+        self, job_id: str, expected_revision: int, candidates: list[Candidate]
+    ) -> ImportJob:
+        """Persist review section changes + job revision bump atomically.
+
+        One transaction: either every reviewed candidate row and the job
+        revision commit together, or nothing changes. A stale expected_revision
+        raises ValueError so the caller maps it to 409 (busy) instead of 500.
+        """
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT revision FROM jobs WHERE job_id=?", (job_id,)
+            ).fetchone()
+            if row is None:
+                raise KeyError(job_id)
+            if int(row["revision"]) != int(expected_revision):
+                raise ValueError(
+                    f"stale revision {expected_revision} != {row['revision']} ({job_id})")
+            for candidate in candidates:
+                self._conn.execute(
+                    "UPDATE candidates SET section=?, target_resolution_json=?,"
+                    " materialized_path=?, section_origin=?, section_confidence=?,"
+                    " previous_target=?, status=?, okf_issues_json=?"
+                    " WHERE candidate_id=?",
+                    (
+                        candidate.section,
+                        _json(candidate.target_resolution)
+                        if candidate.target_resolution else None,
+                        candidate.materialized_path,
+                        candidate.section_origin,
+                        candidate.section_confidence,
+                        candidate.previous_target,
+                        candidate.status,
+                        _json(candidate.okf_issues),
+                        candidate.candidate_id,
+                    ),
+                )
+            self._conn.execute(
+                "UPDATE jobs SET revision=revision+1, updated_at=? WHERE job_id=?",
+                (utcnow_iso(), job_id),
+            )
+            self._conn.commit()
+            return self.get_job(job_id)
 
     def update_candidate_review(self, candidate_id: str,
                                 status: str,
@@ -822,6 +871,10 @@ class ImportJobStore:
             section_confidence = row["section_confidence"]
         except (IndexError, KeyError):
             section_confidence = ""
+        try:
+            previous_target = row["previous_target"]
+        except (IndexError, KeyError):
+            previous_target = ""
         # Tree-aware materialized path (import folder rule): added via
         # idempotent bootstrap; legacy rows default to ``""`` (→ the
         # folder-per-heading resolve_target fallback).
@@ -860,6 +913,7 @@ class ImportJobStore:
             section=section,
             section_origin=section_origin,
             section_confidence=section_confidence,
+            previous_target=previous_target,
             materialized_path=materialized_path)
 
     # -- items / events ----------------------------------------------------

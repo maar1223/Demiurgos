@@ -575,7 +575,7 @@ class TestRouterLifecycle:
         assert execute.status_code == 200, execute.text
         assert store.get_job(job["job_id"]).state == ImportJobState.COMPLETED
 
-        ficha = (mundos / "world1" / "lore" / "ayagares" / "ayagares.md").read_text(
+        ficha = (mundos / "world1" / "lore" / "Enciclopedia.md").read_text(
             encoding="utf-8")
         assert "title: Ayagares" in ficha
         assert "type: lugar" in ficha

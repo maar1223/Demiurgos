@@ -1140,7 +1140,9 @@ export default function WorldImporter() {
       }
       const needsReview =
         c.status === "conflict" ||
-        c.okf_issues.length > 0 ||
+        c.okf_issues.some(
+          (issue) => !(issue && typeof issue === "object" && (issue as { advisory?: boolean }).advisory === true),
+        ) ||
         c.images.some((i) => i.placement_status === "ambiguous");
       (needsReview ? revisar : fichas).push(c);
     }
@@ -1222,13 +1224,24 @@ export default function WorldImporter() {
       setSelectedGroups(new Set());
     } catch (err) {
       setError(importErrorMessage(err, t));
+      // A failed/conflicting mutation may leave the server ahead of the UI:
+      // drop any local approval and re-read the authoritative review.
+      setApproval(null);
+      setSelectedGroups(new Set());
+      try {
+        const review = await getImportReview(mundo, jobId);
+        setCandidates(review.candidates);
+        setJob(review.job);
+      } catch {
+        // keep the current view; the error banner explains the failure
+      }
     } finally {
       setSectionUpdatingId(null);
     }
   };
 
   const handleApprove = async () => {
-    if (!mundo || !jobId || selectedGroupIds.length === 0) return;
+    if (!mundo || !jobId || selectedGroupIds.length === 0 || sectionUpdatingId !== null) return;
     setError(null);
     try {
       // Slice 2 — bind the approval to the suggestion IDs the reviewer
@@ -1328,6 +1341,7 @@ export default function WorldImporter() {
   };
 
   const handleExecute = async () => {
+    if (sectionUpdatingId !== null) return;
     if (!mundo || !jobId || !approval) return;
     setImporting(true);
     setError(null);
@@ -1484,15 +1498,18 @@ export default function WorldImporter() {
         || candidate.display_title
         || candidate.normalized_identity
       ).split("::")[0] || candidate.normalized_identity;
-      const list = map.get(root) ?? [];
-      list.push(candidate);
-      map.set(root, list);
+      const sourcePath = candidate.provenance?.source_path || "";
+      const key = `${sourcePath}::${root}`;
+      const group = map.get(key) ?? { root, sourcePath, items: [] };
+      group.items.push(candidate);
+      map.set(key, group);
       return map;
-    }, new Map<string, ImportCandidate[]>()),
-  ).map(([root, items]) => ({
-    root,
-    items,
-    sections: Array.from(new Set(items.map((item) => item.section || "lore"))),
+    }, new Map<string, { root: string; sourcePath: string; items: ImportCandidate[] }>()),
+  ).map(([, group]) => ({
+    ...group,
+    sections: Array.from(
+      new Set(group.items.map((item) => item.section || "lore")),
+    ),
   }));
   const historySourceLabel = (kind: ImportSourceKind): string =>
     kind === "folder"
@@ -2209,13 +2226,27 @@ export default function WorldImporter() {
               <div className="mt-4 flex flex-col gap-2">
                 {destinationGroups.map((group) => {
                   const common = group.sections.length === 1 ? group.sections[0] : "";
+                  const movable = group.items.filter(
+                    (item) => item.section_origin !== "author",
+                  );
+                  const sameRootCount = destinationGroups.filter(
+                    (other) => other.root === group.root,
+                  ).length;
+                  const groupLabel = sameRootCount > 1
+                    ? `${group.root} (${group.sourcePath})`
+                    : group.root;
                   return (
                     <div
-                      key={group.root}
+                      key={`${group.sourcePath}::${group.root}`}
                       className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-edge bg-surface px-3 py-2 text-small"
                     >
                       <span className="min-w-0">
                         <span className="font-medium text-primary">{group.root}</span>
+                        {group.sourcePath && (
+                          <span className="ml-2 text-xs text-muted">
+                            {group.sourcePath}
+                          </span>
+                        )}
                         <span className="ml-2 text-xs text-muted">
                           {t("importer.sections.groupCount", {
                             count: group.items.length,
@@ -2228,13 +2259,15 @@ export default function WorldImporter() {
                           value={common}
                           onChange={(e) =>
                             void handleSectionsChange(
-                              group.items.map((item) => item.candidate_id),
+                              movable.map((item) => item.candidate_id),
                               e.target.value,
                             )
                           }
-                          disabled={sectionUpdatingId !== null}
+                          disabled={
+                            sectionUpdatingId !== null || movable.length === 0
+                          }
                           aria-label={t("importer.sections.groupAria", {
-                            group: group.root,
+                            group: groupLabel,
                           })}
                           className="rounded border border-edge bg-surface px-1.5 py-0.5 text-xs text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50"
                         >
@@ -2321,12 +2354,27 @@ export default function WorldImporter() {
                     suggestionDecisions={suggestionDecisions}
                     onSuggestionDecision={handleSuggestionDecision}
                     decidingSuggestionId={decidingSuggestionId}
-                    onSectionChange={(section) =>
+                    onSectionChange={(section) => {
+                      const cid = candidate.canonical_id || "";
+                      const root = cid.split("::")[0];
+                      // Moving an H1/root ficha cascades to its descendants in
+                      // the same source document so the tree never splits
+                      // across sections; a nested ficha moves alone.
+                      const ids = cid.includes("::")
+                        ? [candidate.candidate_id]
+                        : candidates
+                            .filter(
+                              (item) =>
+                                item.provenance.source_path ===
+                                  candidate.provenance.source_path &&
+                                (item.canonical_id || "").split("::")[0] === root,
+                            )
+                            .map((item) => item.candidate_id);
                       void handleSectionsChange(
-                        [candidate.candidate_id],
+                        ids.length > 0 ? ids : [candidate.candidate_id],
                         section,
-                      )
-                    }
+                      );
+                    }}
                     sectionUpdating={sectionUpdatingId !== null}
                   />
                 ))}
@@ -2354,7 +2402,7 @@ export default function WorldImporter() {
                       <Button
                         variant="secondary"
                         onClick={handleApprove}
-                        disabled={!canApprove}
+                        disabled={!canApprove || sectionUpdatingId !== null}
                       >
                         {t("importer.approval.approveGroups")}
                       </Button>
@@ -2375,7 +2423,7 @@ export default function WorldImporter() {
                       <Button
                         variant="primary"
                         onClick={handleExecute}
-                        disabled={!canImport}
+                        disabled={!canImport || sectionUpdatingId !== null}
                         aria-describedby="import-write-warning"
                       >
                         <Icon name="save" size={16} />
@@ -2492,7 +2540,10 @@ function CandidateCard({
   const ambiguousImages = candidate.images.filter(
     (i) => i.placement_status === "ambiguous",
   );
-  const hasIssues = candidate.okf_issues.length > 0;
+  const hasIssues = candidate.okf_issues.some(
+    (issue) =>
+      !(issue && typeof issue === "object" && (issue as { advisory?: boolean }).advisory === true),
+  );
   const suggestions = candidate.enrichment_json ?? [];
   // PR3+ — vision suggestions ride in the same enrichment payload with
   // ``__type__: "vision"``. They render in their own card family (verdict +
