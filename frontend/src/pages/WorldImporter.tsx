@@ -188,6 +188,99 @@ function unresolvedMedia(candidate: ImportCandidate): MediaDiagnostic[] {
   return candidate.media_diagnostics.filter((d) => d.status === "unresolved");
 }
 
+const ISSUE_MINIMUM_GROUPS: { tokens: string[]; labelKey: MessageKey }[] = [
+  {
+    tokens: ["date", "fecha", "orden", "temporal"],
+    labelKey: "importer.issue.minimum.date",
+  },
+  {
+    tokens: [
+      "deseo",
+      "motivacion",
+      "motivación",
+      "motivation",
+      "desire",
+      "goal",
+      "objetivo",
+    ],
+    labelKey: "importer.issue.minimum.motivation",
+  },
+];
+
+function issueText(
+  issue: Record<string, unknown>,
+  ...keys: string[]
+): string {
+  for (const key of keys) {
+    const value = issue[key];
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return "";
+}
+
+/**
+ * Translate a server OKF issue into actionable user copy. Backend messages
+ * are English diagnostics with raw field lists; the UI never surfaces them
+ * verbatim. Unknown codes fall back to the server message so nothing is lost.
+ */
+function humanizeIssue(
+  issue: Record<string, unknown>,
+  t: TFunction,
+  typeHint?: string | null,
+): string {
+  const code = issueText(issue, "code");
+  const field = issueText(issue, "field");
+  const reference = issueText(issue, "reference");
+  const rawType = typeHint?.trim() || issueText(issue, "entity_type");
+  const type = rawType
+    ? rawType.charAt(0).toUpperCase() + rawType.slice(1)
+    : "?";
+
+  switch (code) {
+    case "missing-minimum": {
+      const fields = field
+        .toLowerCase()
+        .split(/[^a-záéíóúñü]+/)
+        .filter(Boolean);
+      const group = ISSUE_MINIMUM_GROUPS.find((candidate) =>
+        candidate.tokens.some((token) => fields.includes(token)),
+      );
+      if (group) {
+        return t("importer.issue.minimumWithType", {
+          type,
+          field: t(group.labelKey),
+        });
+      }
+      return t("importer.issue.minimumGeneric", {
+        type,
+        fields: field || t("importer.issue.unknownField"),
+      });
+    }
+    case "identity-collision":
+      return t("importer.issue.identityCollision", { reference });
+    case "path-collision":
+      return t("importer.issue.pathCollision", { reference });
+    case "duplicate-target":
+      return t("importer.issue.duplicateTarget", { reference });
+    case "section-ambiguous":
+      return t("importer.issue.sectionAmbiguous");
+    case "section-move-old-copy":
+      return t("importer.issue.sectionMoveOldCopy", { reference });
+    case "version":
+      return t("importer.issue.version");
+    case "unresolved-reference":
+      return t("importer.issue.unresolvedReference", { reference });
+    case "ambiguous-reference":
+      return t("importer.issue.ambiguousReference", { reference });
+    case "identity":
+      return t("importer.issue.identity");
+    default: {
+      const message = issueText(issue, "message");
+      return message || t("importer.issue.generic");
+    }
+  }
+}
+
 /**
  * Opción A — a history row is manually deletable only when it is terminal
  * (audit/debug kept by default but removable on demand) or an empty review.
@@ -2906,19 +2999,32 @@ function CandidateCard({
         )}
 
         {hasIssues && (
-          <div className="mt-3 rounded-md border border-action/40 bg-action/5 p-3">
+          <div
+            className="mt-3 rounded-md border border-action/40 bg-action/5 p-3"
+            data-testid={`issues-${candidate.candidate_id}`}
+          >
             <p className="text-xs font-medium text-action">
               {t("importer.candidate.okfPending")}
             </p>
             <ul className="mt-1 list-disc pl-4 text-xs text-muted">
-              {candidate.okf_issues.map((issue, index) => (
-                <li key={index}>
-                  {typeof issue.message === "string"
-                    ? issue.message
-                    : JSON.stringify(issue)}
-                </li>
-              ))}
+              {candidate.okf_issues.map((issue, index) => {
+                const advisory =
+                  issue &&
+                  typeof issue === "object" &&
+                  (issue as { advisory?: boolean }).advisory === true;
+                return (
+                  <li key={index}>
+                    {advisory
+                      ? `${t("importer.issue.advisoryLabel")}: `
+                      : ""}
+                    {humanizeIssue(issue, t, candidate.frontmatter?.type)}
+                  </li>
+                );
+              })}
             </ul>
+            <p className="mt-2 text-xs text-muted">
+              {t("importer.issue.excludeHint")}
+            </p>
           </div>
         )}
 

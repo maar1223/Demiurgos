@@ -205,7 +205,7 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     // Review step: approval is required and the write action does NOT
     // exist until an explicit approval binds the reviewed diagnosis.
     expect(
-      screen.getByRole("button", { name: /Aprobar grupos seleccionados/ }),
+      screen.getByRole("button", { name: /Revisar y aprobar/ }),
     ).toBeDisabled();
     expect(
       screen.queryByRole("button", { name: "Importar" }),
@@ -220,10 +220,10 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     };
     (approveImportGroups as Mock).mockResolvedValue(approval);
     fireEvent.click(
-      screen.getByRole("checkbox", { name: /Contenido de fichas/ }),
+      screen.getByRole("checkbox", { name: /Fichas \(1\)/ }),
     );
     fireEvent.click(
-      screen.getByRole("button", { name: /Aprobar grupos seleccionados/ }),
+      screen.getByRole("button", { name: /Revisar y aprobar/ }),
     );
 
     await screen.findByText(/Aprobaste 1 grupo/);
@@ -251,19 +251,19 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     // Ambiguous placements are never auto-approved: they belong to the
     // explicit review group, not the contextual-images group.
     expect(
-      screen.getByText(/Imágenes contextuales \(0\)/),
+      screen.getByText(/Imágenes \(0\)/),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Requiere tu decisión \(1\)/),
+      screen.getByText(/Fichas que necesitan tu revisión \(1\)/),
     ).toBeInTheDocument();
     expect(screen.getByText("requiere revisión")).toBeInTheDocument();
 
     // The review group is not selected by default.
     expect(
-      screen.getByRole("checkbox", { name: /Requiere tu decisión/ }),
+      screen.getByRole("checkbox", { name: /Fichas que necesitan tu revisión/ }),
     ).not.toBeChecked();
     expect(
-      screen.getByRole("button", { name: /Aprobar grupos seleccionados/ }),
+      screen.getByRole("button", { name: /Revisar y aprobar/ }),
     ).toBeDisabled();
   });
 
@@ -644,6 +644,73 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     expect(
       within(guide).getByText("Ninguna ficha necesita tu decisión."),
     ).toBeInTheDocument();
+  });
+
+  it("translates OKF missing-minimum issues into actionable copy", async () => {
+    mockAnalyzeToReview([
+      candidate({
+        candidate_id: "c1",
+        display_title: "El Mercado de Arcilla",
+        status: "conflict",
+        frontmatter: {
+          title: "El Mercado de Arcilla",
+          type: "evento",
+          description: "",
+          relaciones: [],
+          state: "generated",
+        },
+        okf_issues: [
+          {
+            code: "missing-minimum",
+            message:
+              "Entity of type 'evento' is missing a required minimum; expected one of: date, fecha, orden, temporal.",
+            field: "date, fecha, orden, temporal",
+            reference: null,
+          },
+        ],
+      }),
+      candidate({
+        candidate_id: "c2",
+        display_title: "Hermana Mira",
+        normalized_identity: "Hermana Mira",
+        status: "conflict",
+        frontmatter: {
+          title: "Hermana Mira",
+          type: "personaje",
+          description: "",
+          relaciones: [],
+          state: "generated",
+        },
+        okf_issues: [
+          {
+            code: "missing-minimum",
+            message:
+              "Entity of type 'personaje' is missing a required minimum; expected one of: deseo, motivación.",
+            field: "deseo, motivación",
+            reference: null,
+          },
+        ],
+      }),
+    ]);
+    renderImporter();
+    await selectFileAndAnalyze();
+
+    expect(screen.getByTestId("issues-c1")).toHaveTextContent(
+      "A esta ficha de tipo Evento le falta una fecha.",
+    );
+    expect(screen.getByTestId("issues-c2")).toHaveTextContent(
+      "A esta ficha de tipo Personaje le falta un deseo o motivación.",
+    );
+    // Raw backend English diagnostics never reach the reviewer.
+    expect(
+      screen.queryByText(/is missing a required minimum/),
+    ).not.toBeInTheDocument();
+    // Internal jargon from the previous review screen is gone.
+    expect(screen.queryByText(/Grupos de aprobación/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Contenido de fichas/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/diagnóstico completo revisado/),
+    ).not.toBeInTheDocument();
   });
 
   it("keeps multi-column grids on desktop (>=1200px)", async () => {
@@ -1235,10 +1302,10 @@ describe("WorldImporter — history + recovery (slice 2)", () => {
     });
 
     fireEvent.click(
-      screen.getByRole("checkbox", { name: /Contenido de fichas/ }),
+      screen.getByRole("checkbox", { name: /Fichas \(1\)/ }),
     );
     fireEvent.click(
-      screen.getByRole("button", { name: /Aprobar grupos seleccionados/ }),
+      screen.getByRole("button", { name: /Revisar y aprobar/ }),
     );
     await waitFor(() => {
       expect(approveImportGroups).toHaveBeenCalledWith(
@@ -1408,10 +1475,10 @@ describe("WorldImporter — history + recovery (slice 2)", () => {
     });
 
     fireEvent.click(
-      screen.getByRole("checkbox", { name: /Imágenes contextuales/ }),
+      screen.getByRole("checkbox", { name: /Imágenes/ }),
     );
     fireEvent.click(
-      screen.getByRole("button", { name: /Aprobar grupos seleccionados/ }),
+      screen.getByRole("button", { name: /Revisar y aprobar/ }),
     );
     await waitFor(() => {
       expect(approveImportGroups).toHaveBeenCalledWith(
@@ -1488,7 +1555,7 @@ describe("WorldImporter — history + recovery (slice 2)", () => {
     expect(banner).toHaveTextContent(/El asistente no respondió/);
     // Fail-open: analyze already succeeded — the page is still in review.
     expect(
-      screen.getByRole("button", { name: /Aprobar grupos seleccionados/ }),
+      screen.getByRole("button", { name: /Revisar y aprobar/ }),
     ).toBeInTheDocument();
   });
 
@@ -1753,7 +1820,7 @@ describe("WorldImporter — structured frontmatter review (Phase 4)", () => {
 
     // Header: the unresolved span is flagged for review.
     expect(screen.getByTestId("media-warning-c1")).toHaveTextContent(
-      "1 media sin resolver",
+      "1 imagen sin definir",
     );
 
     // Body: both diagnostics render; the unresolved one explains the isolation.
