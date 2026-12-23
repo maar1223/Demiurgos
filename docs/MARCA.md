@@ -11,13 +11,14 @@
 
 - **Logo GRIS** → se usa sobre fondos **claros**.
 - **Logo DORADO** → se usa sobre fondos **oscuros**.
-- **Naranja = ACCIÓN** (CTA, botones primarios, links de acción). El naranja
-  es **EL único color de acción** y es **el mismo en ambos modos**.
+- **Bronce = ACCIÓN** (CTA, botones primarios, links de acción). El bronce
+  (`#C7933F`, hover `#A26A1F`) es **EL único color de acción** y es **el mismo
+  en ambos modos**.
 - **Textos y detalles** son de la misma familia del logo de cada versión, pero
   en **dos niveles**:
   - *Modo claro*: el texto es lo más oscuro; los detalles van un paso por encima.
   - *Modo oscuro*: el texto es lo más claro; los detalles van un paso por debajo.
-- Nunca competir dos colores como CTA: solo el naranja actúa.
+- Nunca competir dos colores como CTA: solo el bronce actúa.
 
 ---
 
@@ -81,8 +82,8 @@ Resumen de 8 colores totales:
 | `--ink` | `#1c1a21` | Tinta / texto — lo más oscuro |
 | `--charcoal` | `#524f56` | Carbón del logo — detalles (iconos, badges, enlaces) |
 | `--porcelain` | `#fffffc` | Fondo base / claro |
-| `--action` | `#ff7f11` | CTA — COMPARTIDO con modo oscuro |
-| `--action-hover` | `#ff3f00` | Hover del CTA — COMPARTIDO con modo oscuro |
+| `--action` | `#C7933F` | CTA (bronce) — COMPARTIDO con modo oscuro |
+| `--action-hover` | `#A26A1F` | Hover del CTA (bronce oscuro) — COMPARTIDO con modo oscuro |
 
 ### Modo oscuro (`PALETA-INTERFAZ-OSCURA.md`)
 
@@ -91,8 +92,8 @@ Resumen de 8 colores totales:
 | `--parchment-warm` | `#e8e3d8` | Porcelana cálida / texto — lo más claro |
 | `--logo-gold` | `#d8be98` | Dorado del logo — detalles |
 | `--graphite` | `#12110f` | Fondo base / oscuro (grafito cálido, NO negro puro) |
-| `--action` | `#ff7f11` | CTA — COMPARTIDO con modo claro |
-| `--action-hover` | `#ff3f00` | Hover del CTA — COMPARTIDO con modo claro |
+| `--action` | `#C7933F` | CTA (bronce) — COMPARTIDO con modo claro |
+| `--action-hover` | `#A26A1F` | Hover del CTA (bronce oscuro) — COMPARTIDO con modo claro |
 
 ### Notas críticas para implementar
 
@@ -101,7 +102,7 @@ Resumen de 8 colores totales:
 - **Texto oscuro** = porcelana cálida `#e8e3d8`, nunca blanco puro `#ffffff`.
 - **Detalle claro** = carbón del logo `#524f56`; **no** usar la plata `#cdc8d6`
   como color de UI (es muy clara y desaparece sobre porcelana).
-- **CTA/hover**: `#ff7f11`/`#ff3f00` son los **mismos en ambos modos**.
+- **CTA/hover**: `#C7933F`/`#A26A1F` (bronce / bronce oscuro) son los **mismos en ambos modos**.
 
 ---
 

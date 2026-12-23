@@ -12,6 +12,8 @@ import type {
   ImportJobResponse,
   ImportJobState,
   ImportReviewResponse,
+  ImportSectionChange,
+  ImportSectionUpdateResponse,
   JobPage,
 } from "@/api/types";
 
@@ -201,6 +203,25 @@ export function getImportReview(
 }
 
 /**
+ * POST /api/{mundo}/imports/{id}/review/sections — set the destination
+ * section of one or more candidates before approval (invalidates any prior
+ * approval by bumping the job revision).
+ */
+export function updateImportSections(
+  mundo: string,
+  jobId: string,
+  changes: ImportSectionChange[],
+): Promise<ImportSectionUpdateResponse> {
+  return apiFetch<ImportSectionUpdateResponse>(
+    importsUrl(mundo, jobId, "/review/sections"),
+    {
+      method: "POST",
+      body: JSON.stringify({ changes }),
+    },
+  );
+}
+
+/**
  * POST /api/{mundo}/imports/{id}/approve — issue a digest-bound token.
  *
  * Pass ``suggestionIds`` to bind the approval to a specific set of approved
@@ -214,12 +235,20 @@ export function approveImportGroups(
   jobId: string,
   groupIds: string[],
   suggestionIds: string[] = [],
+  includedCandidateIds: string[] = [],
 ): Promise<ImportApprovalResponse> {
-  const body: { group_ids: string[]; suggestion_ids?: string[] } = {
+  const body: {
+    group_ids: string[];
+    suggestion_ids?: string[];
+    included_candidate_ids?: string[];
+  } = {
     group_ids: groupIds,
   };
   if (suggestionIds.length > 0) {
     body.suggestion_ids = suggestionIds;
+  }
+  if (includedCandidateIds.length > 0) {
+    body.included_candidate_ids = includedCandidateIds;
   }
   return apiFetch<ImportApprovalResponse>(importsUrl(mundo, jobId, "/approve"), {
     method: "POST",

@@ -437,10 +437,10 @@ def test_legacy_lore_places_writes_to_canonical_lugares(tmp_path):
     assert store.get_job(job["job_id"]).state == ImportJobState.COMPLETED
 
 
-def test_unknown_subfolder_under_lore_marks_review_no_write(tmp_path):
-    """A candidate with an unknown subfolder resolves to ``review`` and is
-    not written to canon. The diagnostic surfaces the original subfolder
-    name so the reviewer can override or relabel."""
+def test_unknown_subfolder_under_lore_is_auto_classified_and_written(tmp_path):
+    """With per-ficha auto-section, an author-owned subfolder under a
+    canonical section preserves its layout and resolves (no upfront review
+    friction): ``Lore/Random/X.md`` → ``lore/Random/X.md``."""
     client, store, spool, mundos = _full_app(tmp_path)
     resp = client.post("/api/world1/imports",
                        json={"source_kind": "loose",
@@ -462,8 +462,8 @@ def test_unknown_subfolder_under_lore_marks_review_no_write(tmp_path):
     assert len(candidates) == 1
     resolution = candidates[0].target_resolution
     assert resolution is not None
-    assert resolution["status"] == "review"
-    assert "Random" in resolution["diagnostic"]
+    assert resolution["status"] == "resolved"
+    assert resolution["canonical_path"] == "lore/Random/X.md"
     # Approve and execute: the review status prevents the write.
     review = client.get(f"/api/world1/imports/{job['job_id']}/review")
     digest = review.json()["digest"]
@@ -474,11 +474,11 @@ def test_unknown_subfolder_under_lore_marks_review_no_write(tmp_path):
     execute = client.post(
         f"/api/world1/imports/{job['job_id']}/execute",
         json={"digest": digest, "token": token})
-    # The unknown subfolder produces a review outcome; canon is untouched.
+    # The author's folder layout is preserved under the canonical section.
     assert execute.status_code == 200, execute.text
     outcomes = execute.json()["outcomes"]
-    assert any(o["action"] == "review" and "Random" in o["detail"] for o in outcomes)
-    assert not (mundos / "world1" / "lore" / "Random" / "X.md").exists()
+    assert any(o["written"] for o in outcomes)
+    assert (mundos / "world1" / "lore" / "Random" / "X.md").exists()
 
 
 # ---------------------------------------------------------------------------

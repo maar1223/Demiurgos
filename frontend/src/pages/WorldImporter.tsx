@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { useWorlds } from "@/hooks/useWorlds";
 import { WikiHomeLayout } from "@/components/templates/WikiHomeLayout";
 import { Button } from "@/components/atoms/Button";
@@ -10,7 +10,7 @@ import { ErrorBanner } from "@/components/organisms/ErrorBanner";
 import { EmptyState } from "@/components/organisms/EmptyState";
 import { ConfirmDialog } from "@/components/organisms/ConfirmDialog";
 import { MarkdownViewer } from "@/components/organisms/MarkdownViewer";
-import { getMediaUrl } from "@/api/wiki";
+import { getMediaUrl, startLocalDevSession } from "@/api/wiki";
 import { ApiError } from "@/api/types";
 import { VisionSuggestionCard } from "@/components/molecules/VisionSuggestionCard";
 import type {
@@ -18,7 +18,6 @@ import type {
   ClassificationSuggestion,
   EnrichmentStatus,
   FrontmatterState,
-  ImportApprovalResponse,
   ImportCandidate,
   ImportExecutionOutcome,
   ImportImagePlacement,
@@ -46,11 +45,12 @@ import {
   resumeImportJob,
   rollbackImportJob,
   streamImportFile,
+  updateImportSections,
   waitForJobTerminal,
 } from "@/api/importer";
 import { VALID_SECTIONS } from "@/lib/constants";
-import { getErrorMessage } from "@/lib/utils";
 import { cn } from "@/lib/utils";
+import { localizeApiError } from "@/i18n/errors";
 import { useAppLanguage } from "@/hooks/useAppLanguage";
 import type { MessageKey, TFunction } from "@/i18n/messages";
 
@@ -72,63 +72,6 @@ export const CLASSIFIER_SECTIONS = ["lore", "personajes", "referencias"] as cons
 export type ClassifierSection = (typeof CLASSIFIER_SECTIONS)[number];
 
 /** Bytes of file head scanned by the classifier heuristic. */
-export const SUGGESTION_SCAN_BYTES = 8 * 1024;
-
-const _PERSONAJES_KEYWORDS = [
-  "personaje",
-  "protagonista",
-  "antagonista",
-  "héroe",
-  "villano",
-  "criatura",
-  "raza",
-  "linaje",
-  "clan",
-  "familia",
-];
-
-const _REFERENCIAS_KEYWORDS = [
-  "glosario",
-  "índice",
-  "apéndice",
-  "términos",
-  "vocabulario",
-  "tabla de",
-  "cronología",
-  "bibliografía",
-  "anexo",
-];
-
-/** Extract ``#``/``##`` heading lines (H1/H2) from a document. */
-function extractHeadings(text: string): string[] {
-  return text
-    .split("\n")
-    .filter((line) => /^(#{1,2})\s+/.test(line))
-    .map((line) => line.replace(/^#{1,2}\s+/, "").trim());
-}
-
-/**
- * Deterministic, offline classifier suggestion for one source document.
- *
- * Scans the first ~8KB of text plus the H1/H2 heading lines (headings are
- * structure, so they count regardless of position). Spanish keyword tables
- * match case-insensitively; ``personajes`` signals win over ``referencias``,
- * and weak/no signal defaults to ``lore`` (neutral catch-all). Advisory only
- * (D2) — the author's explicit choice always wins; the server is the
- * authority for validation.
- */
-export function suggestDocumentSection(text: string): string {
-  const head = text.slice(0, SUGGESTION_SCAN_BYTES);
-  const haystack = [head, ...extractHeadings(text)].join("\n").toLowerCase();
-  if (_PERSONAJES_KEYWORDS.some((k) => haystack.includes(k))) {
-    return "personajes";
-  }
-  if (_REFERENCIAS_KEYWORDS.some((k) => haystack.includes(k))) {
-    return "referencias";
-  }
-  return "lore";
-}
-
 /** Catalogue key for a classifier section's display label (values stay lowercase). */
 const CLASSIFIER_SECTION_KEYS: Record<ClassifierSection, MessageKey> = {
   lore: "section.lore",
@@ -140,29 +83,13 @@ function sectionKey(section: string): MessageKey {
   return CLASSIFIER_SECTION_KEYS[section as ClassifierSection] ?? "section.lore";
 }
 
-/** Read the first ``limit`` bytes of a File as text (advisory input).
- *  Uses FileReader — supported by every browser and jsdom (Blob.text() is
- *  not available in jsdom and degrades the heuristic to an empty string).
- *  Fail-open: any read error yields ``""`` → the heuristic defaults to lore. */
-function readFileHead(file: File, limit: number): Promise<string> {
-  const blob = file.slice(0, limit);
-  return new Promise((resolve) => {
-    const reader = new FileReader();
-    reader.onload = () =>
-      resolve(typeof reader.result === "string" ? reader.result : "");
-    reader.onerror = () => resolve("");
-    reader.readAsText(blob);
-  });
-}
-
 type Step = "select" | "analyzing" | "review" | "result";
+type ReviewStage = "review" | "destinations" | "import";
 
 interface SelectedSource {
   file: File;
   relative: string;
   size: number;
-  /** Classifier (BLOQUE 1 piece 1): lore | personajes | referencias. */
-  section: string;
 }
 
 interface ApprovalGroup {
@@ -261,6 +188,134 @@ function unresolvedMedia(candidate: ImportCandidate): MediaDiagnostic[] {
   return candidate.media_diagnostics.filter((d) => d.status === "unresolved");
 }
 
+const ISSUE_MINIMUM_GROUPS: { tokens: string[]; labelKey: MessageKey }[] = [
+  {
+    tokens: ["date", "fecha", "orden", "temporal"],
+    labelKey: "importer.issue.minimum.date",
+  },
+  {
+    tokens: [
+      "deseo",
+      "motivacion",
+      "motivación",
+      "motivation",
+      "desire",
+      "goal",
+      "objetivo",
+    ],
+    labelKey: "importer.issue.minimum.motivation",
+  },
+];
+
+function issueText(
+  issue: Record<string, unknown>,
+  ...keys: string[]
+): string {
+  for (const key of keys) {
+    const value = issue[key];
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return "";
+}
+
+/**
+ * Translate a server OKF issue into actionable user copy. Backend messages
+ * are English diagnostics with raw field lists; the UI never surfaces them
+ * verbatim. Unknown codes fall back to the server message so nothing is lost.
+ */
+function humanizeIssue(
+  issue: Record<string, unknown>,
+  t: TFunction,
+  typeHint?: string | null,
+): string {
+  const code = issueText(issue, "code");
+  const field = issueText(issue, "field");
+  const reference = issueText(issue, "reference");
+  const rawType = typeHint?.trim() || issueText(issue, "entity_type");
+  const type = rawType
+    ? rawType.charAt(0).toUpperCase() + rawType.slice(1)
+    : "?";
+
+  switch (code) {
+    case "missing-minimum": {
+      const fields = field
+        .toLowerCase()
+        .split(/[^a-záéíóúñü]+/)
+        .filter(Boolean);
+      const group = ISSUE_MINIMUM_GROUPS.find((candidate) =>
+        candidate.tokens.some((token) => fields.includes(token)),
+      );
+      if (group) {
+        return t("importer.issue.minimumWithType", {
+          type,
+          field: t(group.labelKey),
+        });
+      }
+      return t("importer.issue.minimumGeneric", {
+        type,
+        fields: field || t("importer.issue.unknownField"),
+      });
+    }
+    case "identity-collision":
+      return t("importer.issue.identityCollision", { reference });
+    case "path-collision":
+      return t("importer.issue.pathCollision", { reference });
+    case "duplicate-target":
+      return t("importer.issue.duplicateTarget", { reference });
+    case "section-ambiguous":
+      return t("importer.issue.sectionAmbiguous");
+    case "section-move-old-copy":
+      return t("importer.issue.sectionMoveOldCopy", { reference });
+    case "version":
+      return t("importer.issue.version");
+    case "unresolved-reference":
+      return t("importer.issue.unresolvedReference", { reference });
+    case "ambiguous-reference":
+      return t("importer.issue.ambiguousReference", { reference });
+    case "identity":
+      return t("importer.issue.identity");
+    default: {
+      const message = issueText(issue, "message");
+      return message || t("importer.issue.generic");
+    }
+  }
+}
+
+function blockingIssues(
+  candidate: ImportCandidate,
+): Record<string, unknown>[] {
+  return candidate.okf_issues.filter(
+    (issue) =>
+      !(
+        issue &&
+        typeof issue === "object" &&
+        (issue as { advisory?: boolean }).advisory === true
+      ),
+  );
+}
+
+function candidateNeedsReview(candidate: ImportCandidate): boolean {
+  return (
+    candidate.status === "conflict" ||
+    blockingIssues(candidate).length > 0 ||
+    candidate.images.some((i) => i.placement_status === "ambiguous")
+  );
+}
+
+function candidateReviewReason(
+  candidate: ImportCandidate,
+  t: TFunction,
+): string {
+  const blocking = blockingIssues(candidate);
+  if (blocking.length > 0) {
+    return humanizeIssue(blocking[0], t, candidate.frontmatter?.type);
+  }
+  if (candidate.images.some((i) => i.placement_status === "ambiguous")) {
+    return t("importer.candidate.ambiguous");
+  }
+  return t("importer.issue.generic");
+}
+
 /**
  * Opción A — a history row is manually deletable only when it is terminal
  * (audit/debug kept by default but removable on demand) or an empty review.
@@ -295,7 +350,7 @@ function importErrorMessage(err: unknown, t: TFunction): string {
     if (err.status === 0) {
       return t("importer.error.connect");
     }
-    return getErrorMessage(err.status, err.detail) ?? t("importer.error.generic");
+    return localizeApiError(err, t);
   }
   return err instanceof Error ? err.message : t("importer.error.generic");
 }
@@ -444,26 +499,50 @@ export default function WorldImporter() {
   const [elapsedSec, setElapsedSec] = useState(0);
 
   const [candidates, setCandidates] = useState<ImportCandidate[]>([]);
-  // The review digest is never displayed; the approval response carries the
-  // digest bound to execution (approval.digest).
-  const [approval, setApproval] = useState<ImportApprovalResponse | null>(null);
-  const [selectedGroups, setSelectedGroups] = useState<Set<string>>(new Set());
+  // Auto-section destination update in flight (candidate id or "__group__").
+  const [sectionUpdatingId, setSectionUpdatingId] = useState<string | null>(null);
+  // The review digest is never displayed; confirm closes the reviewed
+  // diagnosis and approve + execute run as one explicitly confirmed action.
+  const [confirmImportOpen, setConfirmImportOpen] = useState(false);
+  const [confirmChangeSourcesOpen, setConfirmChangeSourcesOpen] =
+    useState(false);
+  const [reviewStageChoice, setReviewStageChoice] = useState<ReviewStage | null>(null);
+  const [reviewDecisions, setReviewDecisions] = useState<
+    Map<string, "include" | "exclude">
+  >(new Map());
+  const [openCandidateId, setOpenCandidateId] = useState<string | null>(null);
+  const [scrollTargetId, setScrollTargetId] = useState<string | null>(null);
   const [outcomes, setOutcomes] = useState<ImportExecutionOutcome[]>([]);
   const [error, setError] = useState<string | null>(null);
+  // A 401 means the local session is missing/expired (e.g., server restart):
+  // offer one-click local sign-in instead of a dead-end error.
+  const [sessionExpired, setSessionExpired] = useState(false);
+  function reportImportError(cause: unknown): void {
+    if (cause instanceof ApiError && cause.status === 401) {
+      setSessionExpired(true);
+      // Local-dev: silently re-establish the loopback session and return the
+      // author to the flow (sources preserved) instead of stranding them.
+      void startLocalDevSession()
+        .then(() => {
+          setSessionExpired(false);
+          setError(null);
+          if (!jobId) {
+            setAnalyzing(false);
+            setStep("select");
+          }
+        })
+        .catch(() => {
+          // Credentials mode or real auth failure: keep the visible prompt.
+        });
+    }
+    setError(importErrorMessage(cause, t));
+  }
   const [resumeNotice, setResumeNotice] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(true);
   // True when the recovered job is stuck in "intaking" — the file is already
   // on the server spool, so the user can skip re-selection and go straight to
   // analyze. Cleared on resetAll or when the user picks new files.
   const [resumeIntaking, setResumeIntaking] = useState(false);
-  // Classifier (BLOQUE 1 piece 1): author-chosen sections of the resumed job
-  // (relative_path → section). Overlaid on top of the heuristic suggestion
-  // when the author re-selects the same sources after a resume, so the
-  // dropdowns re-populate exactly as they were persisted server-side.
-  const [persistedSections, setPersistedSections] = useState<
-    Record<string, string>
-  >({});
-
   // Enrichment (Hermes summaries/type/relationships) ALWAYS runs — it
   // produces the indexable OKF metadata the graph needs. There is no UI
   // opt-out: a checkbox the user could uncheck by accident would silently
@@ -492,6 +571,9 @@ export default function WorldImporter() {
   const [historyCursor, setHistoryCursor] = useState<string | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyOutage, setHistoryOutage] = useState(false);
+  // A 401 means the history endpoint needs a local session, not that the
+  // server is down; surface the exact next step instead of a stale banner.
+  const [historyNeedsAuth, setHistoryNeedsAuth] = useState(false);
 
   // Opción A — manual reaping of terminal jobs. The target is held in state
   // until the ConfirmDialog is confirmed; a pending delete disables the dialog.
@@ -506,12 +588,12 @@ export default function WorldImporter() {
   // --- persisted job recovery (cancel/resume across reloads) ------------
 
   const persistJob = useCallback(
-    (id: string, kind: ImportSourceKind, sections?: Record<string, string>) => {
+    (id: string, kind: ImportSourceKind) => {
       if (!mundo) return;
       try {
         sessionStorage.setItem(
           storageKey(mundo),
-          JSON.stringify({ jobId: id, sourceKind: kind, sections }),
+          JSON.stringify({ jobId: id, sourceKind: kind }),
         );
       } catch {
         // storage unavailable — the flow continues without reload recovery
@@ -566,7 +648,7 @@ export default function WorldImporter() {
         setResumeIntaking(false);
         setStep("review");
       } catch (monitorErr) {
-        setError(importErrorMessage(monitorErr, t));
+        reportImportError(monitorErr);
         setPhaseMessage("");
         setStep("result");
       } finally {
@@ -637,16 +719,13 @@ export default function WorldImporter() {
       setSourceKind(existing.source_kind);
       setJob(existing);
       setResumeNotice(null);
-      // Classifier (BLOQUE 1 piece 1): re-populate the dropdowns from the
-      // job's persisted sections when the author re-selects the same files.
-      setPersistedSections(existing.sections ?? {});
       if (existing.state === "review" || existing.state === "approved") {
         try {
           const review = await getImportReview(mundo, existing.job_id);
           setCandidates(review.candidates);
           setStep("review");
         } catch (err) {
-          setError(importErrorMessage(err, t));
+          reportImportError(err);
           setStep("result");
         }
       } else if (existing.state === "intaking") {
@@ -702,10 +781,6 @@ export default function WorldImporter() {
       setRestoring(false);
       return;
     }
-    // Classifier (BLOQUE 1 piece 1): seed the dropdowns from the persisted
-    // sections even before the server round-trip (restoreJobState re-applies
-    // the authoritative job.sections once the fetch resolves).
-    setPersistedSections(stored.sections ?? {});
     let cancelled = false;
     (async () => {
       try {
@@ -748,10 +823,15 @@ export default function WorldImporter() {
         );
         setHistoryCursor(page.next_cursor);
         setHistoryOutage(false);
-      } catch {
+        setHistoryNeedsAuth(false);
+      } catch (err) {
         // Outage: keep the previous page in state so the user can still
         // browse what they last saw — but flag it as stale so we never
-        // pretend cached data is authoritative.
+        // pretend cached data is authoritative. A 401 is not an outage:
+        // it means this origin needs a local session before listing history.
+        const authError = err instanceof ApiError && err.status === 401;
+        setHistoryNeedsAuth(authError);
+        if (authError) setSessionExpired(true);
         setHistoryOutage(true);
       } finally {
         setHistoryLoading(false);
@@ -759,6 +839,28 @@ export default function WorldImporter() {
     },
     [mundo],
   );
+
+  const handleStartLocalSession = useCallback(async () => {
+    let started = false;
+    try {
+      await startLocalDevSession();
+      started = true;
+    } catch {
+      // Keep the prompt visible: the author can retry or sign in from Profile.
+    }
+    if (started) {
+      setSessionExpired(false);
+      setHistoryNeedsAuth(false);
+      setError(null);
+      // A failed initial create/analyze has no recoverable job: return to
+      // the selection step (sources are still selected) after signing in.
+      if (!jobId) {
+        setAnalyzing(false);
+        setStep("select");
+      }
+    }
+    await loadHistory(null);
+  }, [loadHistory, jobId]);
 
   useEffect(() => {
     if (!mundo || worldsLoading || !worldExists) return;
@@ -769,7 +871,7 @@ export default function WorldImporter() {
   const handleOpenFromHistory = useCallback(
     async (entry: ImportJob) => {
       if (!mundo) return;
-      persistJob(entry.job_id, entry.source_kind, entry.sections);
+      persistJob(entry.job_id, entry.source_kind);
       await restoreJobState(entry);
     },
     [mundo, persistJob, restoreJobState],
@@ -794,7 +896,7 @@ export default function WorldImporter() {
         }
         await loadHistory(null);
       } catch (err) {
-        setError(importErrorMessage(err, t));
+        reportImportError(err);
         setDeleteTarget(null);
       } finally {
         setDeleting(false);
@@ -828,8 +930,8 @@ export default function WorldImporter() {
     setJob(null);
     setJobId(null);
     setCandidates([]);
-    setApproval(null);
-    setSelectedGroups(new Set());
+    setConfirmImportOpen(false);
+    setReviewDecisions(new Map());
     setOutcomes([]);
     setError(null);
     setResumeNotice(null);
@@ -845,7 +947,6 @@ export default function WorldImporter() {
     setApprovedSuggestionIds([]);
     setDecidingSuggestionId(null);
     setResumeIntaking(false);
-    setPersistedSections({});
     clearPersistedJob();
   }, [clearPersistedJob]);
 
@@ -878,21 +979,12 @@ export default function WorldImporter() {
         excluded += 1;
         continue;
       }
-      // Classifier (BLOQUE 1 piece 1): start from the persisted section of a
-      // resumed job (relative paths match exactly) or the neutral default;
-      // the content heuristic upgrades the value right after.
-      const section =
-        persistedSections[relative] && CLASSIFIER_SECTIONS.includes(
-          persistedSections[relative] as ClassifierSection,
-        )
-          ? persistedSections[relative]
-          : "lore";
-      selected.push({ file, relative, size: file.size, section });
+      selected.push({ file, relative, size: file.size });
     }
     setExcludedCount(excluded);
     setSources(selected);
-    setApproval(null);
-    setSelectedGroups(new Set());
+    setConfirmImportOpen(false);
+    setReviewDecisions(new Map());
     // Mirror the server bounds for honest pre-flight; the server enforces.
     const aggregate = selected.reduce((sum, s) => sum + s.size, 0);
     const oversized = selected.find((s) => s.size > IMPORT_MAX_FILE_BYTES);
@@ -909,34 +1001,13 @@ export default function WorldImporter() {
     }
     // Reset the input value so re-selecting the same files fires change again.
     event.target.value = "";
-    // Classifier (BLOQUE 1 piece 1): advisory heuristic pre-fill — read the
-    // head of each file and upgrade the section when the author has not
-    // explicitly chosen one for that file yet. Persisted sections of a
-    // resumed job win over the heuristic (D2: the author's prior decision is
-    // final); an in-flight manual override also keeps its value.
-    for (const s of selected) {
-      const head = await readFileHead(s.file, SUGGESTION_SCAN_BYTES);
-      setSources((prev) =>
-        prev.map((p) =>
-          p.relative === s.relative && !persistedSections[p.relative] && p.section === "lore"
-            ? { ...p, section: suggestDocumentSection(head) }
-            : p,
-        ),
-      );
-    }
+    // Destination sections are classified per ficha on the server during the
+    // read-only analysis and can be changed in review; no upfront choice.
   };
 
   const openPicker = () => fileInputRef.current?.click();
 
   // --- classifier (BLOQUE 1 piece 1) --------------------------------------
-
-  /** Author override: the author's explicit choice is final (D2) — the
-   *  heuristic suggestion is discarded for that file. */
-  const handleSectionChange = (relative: string, section: string) => {
-    setSources((prev) =>
-      prev.map((s) => (s.relative === relative ? { ...s, section } : s)),
-    );
-  };
 
   // --- analyze (read-only) ------------------------------------------------
 
@@ -970,22 +1041,16 @@ export default function WorldImporter() {
           t("importer.phase.analyzingReadOnly"),
         );
       } else {
-        // Classifier (BLOQUE 1 piece 1): thread the author-chosen sections
-        // (relative_path → section) into the create-job request; the server
-        // validates them and persists them on the job for resume.
-        const sections: Record<string, string> = {};
-        for (const s of sources) {
-          if (s.section) sections[s.relative] = s.section;
-        }
+        // No upfront section map: the server classifies each ficha during
+        // the read-only analysis and the author adjusts destinations in review.
         const { job: created } = await createImportJob(mundo, {
           source_kind: sourceKind,
           files: sources.map((s) => s.relative),
-          sections,
         });
         activeJobId = created.job_id;
         setJobId(created.job_id);
         setJob(created);
-        persistJob(created.job_id, sourceKind, sections);
+        persistJob(created.job_id, sourceKind);
 
         // Stream every file as durable chunks (idempotent at same offsets).
         const count = sources.length;
@@ -1055,7 +1120,7 @@ export default function WorldImporter() {
           t("importer.error.connectionLostAnalyzing"),
         );
       } else {
-        setError(importErrorMessage(err, t));
+        reportImportError(err);
         setPhaseMessage("");
         setStep("result");
       }
@@ -1085,7 +1150,7 @@ export default function WorldImporter() {
           );
         }
       } catch (err) {
-        setError(importErrorMessage(err, t));
+        reportImportError(err);
       }
       return;
     }
@@ -1121,7 +1186,7 @@ export default function WorldImporter() {
           setResumeIntaking(false);
           setStep("review");
         } catch (err) {
-          setError(importErrorMessage(err, t));
+          reportImportError(err);
           setPhaseMessage("");
           setStep("result");
         } finally {
@@ -1147,7 +1212,7 @@ export default function WorldImporter() {
       setJob(cancelled);
       setStep("result");
     } catch (err) {
-      setError(importErrorMessage(err, t));
+      reportImportError(err);
     }
   };
 
@@ -1162,11 +1227,11 @@ export default function WorldImporter() {
         rejected.push(c);
         continue;
       }
-      const needsReview =
-        c.status === "conflict" ||
-        c.okf_issues.length > 0 ||
-        c.images.some((i) => i.placement_status === "ambiguous");
-      (needsReview ? revisar : fichas).push(c);
+      if (candidateNeedsReview(c)) {
+        revisar.push(c);
+      } else {
+        fichas.push(c);
+      }
     }
     const imagePlacements = candidates
       .flatMap((c) => c.images)
@@ -1204,45 +1269,172 @@ export default function WorldImporter() {
     return { groups: result, rejected };
   }, [candidates, t]);
 
-  const selectedGroupIds = [...selectedGroups];
-  const canApprove = selectedGroupIds.length > 0 && !approval;
-  const canImport = approval !== null && !importing;
+  const reviewCandidates = candidates.filter(
+    (candidate) =>
+      candidate.status !== "rejected" && candidateNeedsReview(candidate),
+  );
+  const isExcludedReview = (candidate: ImportCandidate): boolean =>
+    candidateNeedsReview(candidate) &&
+    reviewDecisions.get(candidate.candidate_id) === "exclude";
+  const undecidedReviewCount = reviewCandidates.filter(
+    (candidate) => !reviewDecisions.has(candidate.candidate_id),
+  ).length;
+  const includedCandidates = candidates.filter((candidate) => {
+    if (candidate.status === "rejected") return false;
+    if (!candidateNeedsReview(candidate)) return true;
+    return reviewDecisions.get(candidate.candidate_id) === "include";
+  });
+  const includedCandidateIds = includedCandidates.map((c) => c.candidate_id);
+  const includedReadyCount = includedCandidates.filter(
+    (candidate) => !candidateNeedsReview(candidate),
+  ).length;
+  const includedDraftCount = includedCandidates.filter((candidate) =>
+    candidateNeedsReview(candidate),
+  ).length;
+  const includedFichaCount = includedReadyCount + includedDraftCount;
+  const excludedReviewCount = reviewCandidates.filter((candidate) =>
+    isExcludedReview(candidate),
+  ).length;
+  const includedImageCount = includedCandidates
+    .flatMap((candidate) => candidate.images)
+    .filter(
+      (image) =>
+        image.placement_status !== "ambiguous" &&
+        image.placement_status !== "skip",
+    ).length;
+  const selectedGroupIds = [
+    ...(includedReadyCount > 0 ? ["fichas"] : []),
+    ...(includedImageCount > 0 ? ["imagenes"] : []),
+    ...(includedDraftCount > 0 ? ["revisar"] : []),
+  ];
+  const canImport =
+    includedCandidateIds.length > 0 &&
+    !importing &&
+    sectionUpdatingId === null;
+  const importButtonLabel =
+    includedFichaCount > 0
+      ? t(
+          includedFichaCount === 1
+            ? "importer.approval.importFichas.one"
+            : "importer.approval.importFichas.many",
+          { count: includedFichaCount },
+        )
+      : includedImageCount > 0
+        ? t(
+            includedImageCount === 1
+              ? "importer.approval.importImages.one"
+              : "importer.approval.importImages.many",
+            { count: includedImageCount },
+          )
+        : t("importer.approval.nothingToImport");
+  const confirmSummary =
+    [
+      ...(includedFichaCount > 0
+        ? [
+            t(
+              includedFichaCount === 1
+                ? "importer.approval.confirm.fichas.one"
+                : "importer.approval.confirm.fichas.many",
+              { count: includedFichaCount },
+            ),
+          ]
+        : []),
+      ...(includedImageCount > 0
+        ? [
+            t(
+              includedImageCount === 1
+                ? "importer.approval.confirm.images.one"
+                : "importer.approval.confirm.images.many",
+              { count: includedImageCount },
+            ),
+          ]
+        : []),
+    ].join(", ") || t("importer.approval.confirm.selected");
 
-  const toggleGroup = (id: string) => {
-    setSelectedGroups((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
+  // Stage choices and per-ficha exclusions reset when the job changes; they
+  // survive suggestion decisions and destination edits.
+  useEffect(() => {
+    setReviewStageChoice(null);
+    setReviewDecisions(new Map());
+    setOpenCandidateId(null);
+    setScrollTargetId(null);
+  }, [jobId]);
+
+  // One card open at a time: keep the current one if it still exists, or
+  // surface the first flagged ficha that still waits for a decision.
+  useEffect(() => {
+    if (step !== "review" || !jobId) return;
+    setOpenCandidateId((current) => {
+      if (current && candidates.some((c) => c.candidate_id === current)) {
+        return current;
+      }
+      const pending = candidates.find(
+        (c) =>
+          c.status !== "rejected" &&
+          candidateNeedsReview(c) &&
+          !reviewDecisions.has(c.candidate_id),
+      );
+      return pending?.candidate_id ?? null;
     });
-    setApproval(null);
+  }, [step, jobId, candidates, reviewDecisions]);
+
+  const setReviewDecision = (
+    candidateId: string,
+    decision: "include" | "exclude",
+  ) => {
+    const next = new Map(reviewDecisions);
+    next.set(candidateId, decision);
+    setReviewDecisions(next);
+    // Deciding folds the card and moves to the next pending flagged ficha.
+    const nextPending = reviewCandidates.find(
+      (candidate) =>
+        candidate.candidate_id !== candidateId &&
+        !next.has(candidate.candidate_id),
+    );
+    setOpenCandidateId(nextPending?.candidate_id ?? null);
+    setScrollTargetId(nextPending?.candidate_id ?? null);
   };
 
-  const handleApprove = async () => {
-    if (!mundo || !jobId || selectedGroupIds.length === 0) return;
+  const handleSectionsChange = async (
+    candidateIds: string[],
+    section: string,
+  ) => {
+    if (!mundo || !jobId || candidateIds.length === 0) return;
     setError(null);
+    setSectionUpdatingId(candidateIds.length === 1 ? candidateIds[0] : "__group__");
     try {
-      // Slice 2 — bind the approval to the suggestion IDs the reviewer
-      // actually approved (defaults to empty = no enrichment). The server
-      // re-validates each ID's review_state and digest before issuing the
-      // single-use token; stale IDs surface as a 409 here.
-      const granted = await approveImportGroups(
+      const result = await updateImportSections(
         mundo,
         jobId,
-        selectedGroupIds,
-        approvedSuggestionIds,
+        candidateIds.map((candidate_id) => ({ candidate_id, section })),
       );
-      setApproval(granted);
+      const byId = new Map(
+        result.candidates.map((candidate) => [candidate.candidate_id, candidate]),
+      );
+      setCandidates((prev) =>
+        prev.map((candidate) => {
+          const updated = byId.get(candidate.candidate_id);
+          return updated ? { ...candidate, ...updated } : candidate;
+        }),
+      );
+      if (result.job) setJob(result.job);
+      // Targets changed → close any open confirmation; the effect reseeds the
+      // default selection from the updated revision.
+      setConfirmImportOpen(false);
     } catch (err) {
-      setError(importErrorMessage(err, t));
-      // The diagnosis may have changed: re-read the review so the user
-      // decides on current facts.
+      reportImportError(err);
+      // A failed/conflicting mutation may leave the server ahead of the UI:
+      // close the confirmation and re-read the authoritative review.
+      setConfirmImportOpen(false);
       try {
         const review = await getImportReview(mundo, jobId);
         setCandidates(review.candidates);
-        } catch {
-        // keep the current view; the error banner explains what happened
+        setJob(review.job);
+      } catch {
+        // keep the current view; the error banner explains the failure
       }
+    } finally {
+      setSectionUpdatingId(null);
     }
   };
 
@@ -1308,7 +1500,7 @@ export default function WorldImporter() {
         // because we only added an "approved" entry optimistically.
         return prev.filter((id) => id !== suggestionId);
       });
-      setError(importErrorMessage(err, t));
+      reportImportError(err);
     } finally {
       setDecidingSuggestionId(null);
     }
@@ -1318,22 +1510,34 @@ export default function WorldImporter() {
     void candidateId;
   };
 
-  const handleExecute = async () => {
-    if (!mundo || !jobId || !approval) return;
+  const handleConfirmImport = async () => {
+    if (!mundo || !jobId || includedCandidateIds.length === 0) return;
+    if (sectionUpdatingId !== null || importing) return;
+    setConfirmImportOpen(false);
     setImporting(true);
     setError(null);
     setPhaseMessage(t("importer.phase.importing"));
     // The step stays "review" — the importing progress panel renders there.
     try {
-      // PR3+ — ``approvedSuggestionIds`` carries BOTH text and vision
-      // suggestion IDs (both families write into the same array via
-      // handleSuggestionDecision), so approved vision images are bound to the
-      // token and reach execute in the same request.
+      // Bind the approval to the suggestion IDs the reviewer actually
+      // approved (defaults to empty = no enrichment). The server
+      // re-validates each ID's review_state and digest before issuing the
+      // single-use token; stale IDs surface as a 409 here.
+      const granted = await approveImportGroups(
+        mundo,
+        jobId,
+        selectedGroupIds,
+        approvedSuggestionIds,
+        includedCandidateIds,
+      );
+      // PR3+: approvedSuggestionIds carries BOTH text and vision suggestion
+      // IDs, so approved vision images are bound to the token and reach
+      // execute in the same request.
       const result = await executeImport(
         mundo,
         jobId,
-        approval.digest,
-        approval.token,
+        granted.digest,
+        granted.token,
         approvedSuggestionIds,
       );
       setJob(result.job);
@@ -1355,13 +1559,12 @@ export default function WorldImporter() {
         setStep("result");
         return;
       }
-      setApproval(null);
-      setError(importErrorMessage(err, t));
+      reportImportError(err);
       setStep("review");
       try {
         const review = await getImportReview(mundo, jobId);
         setCandidates(review.candidates);
-        } catch {
+      } catch {
         // keep current review data
       }
     } finally {
@@ -1386,7 +1589,7 @@ export default function WorldImporter() {
         );
       }
     } catch (err) {
-      setError(importErrorMessage(err, t));
+      reportImportError(err);
     }
   };
 
@@ -1398,7 +1601,7 @@ export default function WorldImporter() {
       setJob(rolledBack);
       setStep("result");
     } catch (err) {
-      setError(importErrorMessage(err, t));
+      reportImportError(err);
     }
   };
 
@@ -1425,11 +1628,176 @@ export default function WorldImporter() {
           : t("importer.heading.result");
 
   const folderAttrs: FolderInputAttrs = { webkitdirectory: "", directory: "" };
+  const importSteps = [
+    { key: "sources", label: t("importer.steps.sources") },
+    { key: "review", label: t("importer.review.stage.review") },
+    { key: "destinations", label: t("importer.review.stage.destinations") },
+    { key: "import", label: t("importer.review.stage.import") },
+    { key: "result", label: t("importer.steps.result") },
+  ];
+  const totalSourceSize = sources.reduce((sum, s) => sum + s.size, 0);
+  const selectButtonLabel =
+    sourceKind === "folder"
+      ? t("importer.selectFolder")
+      : sourceKind === "zip"
+        ? t("importer.selectZip")
+        : t("importer.selectFiles");
+  const sourceOptions: {
+    kind: ImportSourceKind;
+    label: string;
+    hint: string;
+    icon: "folder" | "file" | "package";
+  }[] = [
+    {
+      kind: "folder",
+      label: t("importer.source.folder"),
+      hint: t("importer.source.folderHint"),
+      icon: "folder",
+    },
+    {
+      kind: "loose",
+      label: t("importer.source.loose"),
+      hint: t("importer.source.looseHint"),
+      icon: "file",
+    },
+    {
+      kind: "zip",
+      label: t("importer.source.zip"),
+      hint: t("importer.source.zipHint"),
+      icon: "package",
+    },
+  ];
+  const destinationCounts = {
+    lore: candidates.filter((c) => c.section === "lore").length,
+    personajes: candidates.filter((c) => c.section === "personajes").length,
+    referencias: candidates.filter((c) => c.section === "referencias").length,
+    unassigned: candidates.filter((c) => !c.section).length,
+  };
+  const destinationGroups = Array.from(
+    candidates.reduce((map, candidate) => {
+      const root = (
+        candidate.canonical_id
+        || candidate.display_title
+        || candidate.normalized_identity
+      ).split("::")[0] || candidate.normalized_identity;
+      const sourcePath = candidate.provenance?.source_path || "";
+      const key = `${sourcePath}::${root}`;
+      const group = map.get(key) ?? { root, sourcePath, items: [] };
+      group.items.push(candidate);
+      map.set(key, group);
+      return map;
+    }, new Map<string, { root: string; sourcePath: string; items: ImportCandidate[] }>()),
+  ).map(([, group]) => ({
+    ...group,
+    sections: Array.from(
+      new Set(group.items.map((item) => item.section || "")),
+    ),
+  }));
+  type DestinationBranch = {
+    key: string;
+    title: string;
+    count: number;
+    groups: typeof destinationGroups;
+  };
+  const destinationBranches: DestinationBranch[] = (() => {
+    const order = [
+      ...CLASSIFIER_SECTIONS,
+      "unassigned",
+      "mixed",
+    ] as const;
+    const buckets = new Map<string, typeof destinationGroups>();
+    for (const group of destinationGroups) {
+      const key =
+        group.sections.length > 1
+          ? "mixed"
+          : group.sections[0] || "unassigned";
+      const bucket = buckets.get(key) ?? [];
+      bucket.push(group);
+      buckets.set(key, bucket);
+    }
+    return order
+      .filter((key) => buckets.has(key))
+      .map((key) => {
+        const groupsInBranch = buckets.get(key) ?? [];
+        const title =
+          key === "unassigned"
+            ? t("importer.sections.unassigned")
+            : key === "mixed"
+              ? t("importer.sections.mixed")
+              : t(sectionKey(key));
+        return {
+          key,
+          title,
+          count: groupsInBranch.reduce(
+            (sum, group) => sum + group.items.length,
+            0,
+          ),
+          groups: groupsInBranch,
+        };
+      });
+  })();
+  const reviewStages: { key: ReviewStage; label: string }[] = [
+    { key: "review", label: t("importer.review.stage.review") },
+    { key: "destinations", label: t("importer.review.stage.destinations") },
+    { key: "import", label: t("importer.review.stage.import") },
+  ];
+  const activeStage: ReviewStage =
+    reviewStageChoice &&
+    reviewStages.some((stage) => stage.key === reviewStageChoice)
+      ? reviewStageChoice
+      : "review";
+  const activeStageIndex = reviewStages.findIndex(
+    (stage) => stage.key === activeStage,
+  );
+  const nextStage = reviewStages[activeStageIndex + 1];
+  const currentStepIndex =
+    step === "select"
+      ? 0
+      : step === "analyzing"
+        ? 1
+        : step === "review"
+          ? activeStage === "review"
+            ? 1
+            : activeStage === "destinations"
+              ? 2
+              : 3
+          : 4;
+
+  const historySourceLabel = (kind: ImportSourceKind): string =>
+    kind === "folder"
+      ? t("importer.source.folder")
+      : kind === "zip"
+        ? t("importer.source.zip")
+        : t("importer.source.loose");
 
   return (
     <WikiHomeLayout>
-      <div className="col-span-full">
+      <div className="col-span-full mx-auto flex w-full max-w-5xl flex-col">
+      <header>
         <div className="flex flex-wrap items-center justify-between gap-2">
+          {mundo ? (
+            <Link
+              to={`/wiki/${encodeURIComponent(mundo)}/import-export`}
+              className="inline-flex items-center gap-1 text-small text-muted transition-colors hover:text-action"
+            >
+              <Icon name="chevron-left" size={16} />
+              {t("importer.backToHub")}
+            </Link>
+          ) : (
+            <span />
+          )}
+          {step === "review" && candidates.length > 0 && (
+            <Button
+              variant="ghost"
+              size="sm"
+              data-testid="review-change-sources"
+              onClick={() => setConfirmChangeSourcesOpen(true)}
+            >
+              {t("importer.changeSources")}
+            </Button>
+          )}
+        </div>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
           <h1
             ref={headingRef}
             tabIndex={-1}
@@ -1443,28 +1811,107 @@ export default function WorldImporter() {
             </Badge>
           )}
         </div>
-
-        {/* Preservation-first messaging — shown from the start */}
-        <div className="mt-3 rounded-lg border border-action/40 bg-action/10 px-4 py-3 text-small text-primary">
-          <span className="font-medium">{t("importer.preservation.title")}</span>{" "}
-          {t("importer.preservation.body")}
-        </div>
-
-        {error && (
-          <div className="mt-4">
-            <ErrorBanner message={error} onRetry={() => setError(null)} />
-          </div>
+        {step === "select" && (
+          <p className="mt-2 text-body text-muted">
+            {t("importer.subtitle")}
+          </p>
         )}
-      </div>
+
+        {/* Single progress trail for the whole import flow. On narrow
+            screens the current step is spelled out instead of cramming five
+            labels into the viewport. */}
+        <ol
+          data-testid="import-steps"
+          className="mt-5 hidden items-center gap-2 text-small tablet:flex desktop:flex"
+          aria-label={t("importer.steps.aria")}
+        >
+          {importSteps.map((item, index) => {
+            const isCurrent = index === currentStepIndex;
+            const isDone = index < currentStepIndex;
+            const isLast = index === importSteps.length - 1;
+            return (
+              <li
+                key={item.key}
+                className={cn(
+                  "flex items-center gap-2",
+                  !isLast && "min-w-0 flex-1",
+                )}
+                aria-current={isCurrent ? "step" : undefined}
+              >
+                <span
+                  className={cn(
+                    "flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs font-medium",
+                    isCurrent
+                      ? "border-action bg-action text-action-text"
+                      : isDone
+                        ? "border-action/40 bg-action/10 text-action"
+                        : "border-edge bg-surface text-muted",
+                  )}
+                >
+                  {isDone ? <Icon name="check" size={12} /> : index + 1}
+                </span>
+                <span
+                  className={cn(
+                    "whitespace-nowrap",
+                    isCurrent ? "font-medium text-primary" : "text-muted",
+                  )}
+                >
+                  {item.label}
+                </span>
+                {!isLast && (
+                  <span
+                    aria-hidden
+                    className="ml-1 h-px min-w-4 flex-1 bg-edge"
+                  />
+                )}
+              </li>
+            );
+          })}
+        </ol>
+        <p
+          data-testid="import-steps-compact"
+          className="mt-4 text-small font-medium text-primary tablet:hidden desktop:hidden"
+        >
+          {t("importer.steps.position", {
+            index: currentStepIndex + 1,
+            total: importSteps.length,
+            label: importSteps[currentStepIndex]?.label ?? "",
+          })}
+        </p>
+      </header>
+
+      {sessionExpired && (
+        <div
+          className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-status-error/40 bg-status-error/10 px-4 py-3 text-small text-primary"
+          role="alert"
+          data-testid="session-expired-banner"
+        >
+          <span>{t("importer.error.sessionExpired")}</span>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => void handleStartLocalSession()}
+          >
+            <Icon name="corner-up-right" size={14} />
+            {t("importer.history.startSession")}
+          </Button>
+        </div>
+      )}
+
+      {error && (
+        <div className="mt-4">
+          <ErrorBanner message={error} onRetry={() => setError(null)} />
+        </div>
+      )}
 
       {worldsLoading && (
-        <div className="col-span-full flex items-center justify-center py-24">
+        <div className="flex items-center justify-center py-24">
           <Spinner size="lg" />
         </div>
       )}
 
       {!worldsLoading && mundo && !worldExists && (
-        <div className="col-span-full">
+        <div className="mt-6">
           <EmptyState
             icon="error"
             message={t("importer.worldMissing")}
@@ -1475,40 +1922,285 @@ export default function WorldImporter() {
       )}
 
       {!worldsLoading && restoring && worldExists && (
-        <div className="col-span-full flex items-center justify-center py-24">
+        <div className="flex items-center justify-center py-24">
           <Spinner size="lg" />
         </div>
       )}
 
       {!worldsLoading && !restoring && mundo && worldExists && step === "select" && (
-        <div className="col-span-full">
+        <div className="mt-5 flex flex-col gap-4">
           {resumeNotice && (
             <div
-              className="mb-4 rounded-lg border border-action/40 bg-action/10 px-4 py-3 text-small text-primary"
+              className="flex items-start gap-2 rounded-lg border border-action/40 bg-action/10 px-4 py-3 text-small text-primary"
               role="status"
             >
-              <Icon name="lightbulb" size={16} />
-              <span className="ml-2">{resumeNotice}</span>
+              <Icon name="lightbulb" size={16} className="mt-0.5 shrink-0" />
+              <span>{resumeNotice}</span>
             </div>
           )}
 
-          {/* History (slice 2, IM-2.5): principal-scoped, newest first. The
-              server is authoritative; during outage we keep the last good
+          {/* Preservation-first messaging — quiet reassurance instead of a
+              warning banner competing with the primary task. */}
+          <div className="rounded-lg border border-edge bg-surface-raised px-4 py-3 text-small text-muted">
+            <span className="font-medium text-primary">
+              {t("importer.preservation.title")}
+            </span>{" "}
+            {t("importer.preservation.body")}
+          </div>
+
+          <section
+            aria-labelledby="import-sources-title"
+            className="rounded-xl border border-edge bg-surface-raised p-5"
+          >
+            <div className="flex items-start gap-3">
+              <span
+                aria-hidden
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-action/10 text-action"
+              >
+                <Icon name="upload" size={18} />
+              </span>
+              <div className="min-w-0">
+                <h2
+                  id="import-sources-title"
+                  className="font-heading text-h4 text-primary"
+                >
+                  {t("importer.sources.title")}
+                </h2>
+                <p className="mt-1 text-small text-muted">
+                  {t("importer.sources.intro")}
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-5 border-t border-edge pt-4">
+              <p className="text-small font-medium text-muted">
+                {t("importer.sourceType")}
+              </p>
+              <div
+                role="group"
+                aria-label={t("importer.sourceType")}
+                data-testid="source-kind-options"
+                className="mt-2 grid grid-cols-1 gap-2 tablet:grid-cols-3 desktop:grid-cols-3"
+              >
+                {sourceOptions.map((option) => {
+                  const selected = sourceKind === option.kind;
+                  return (
+                    <button
+                      key={option.kind}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => handleSourceKind(option.kind)}
+                      className={cn(
+                        "flex items-start gap-3 rounded-lg border p-3 text-left text-small transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50",
+                        selected
+                          ? "border-action bg-action/10 text-primary"
+                          : "border-edge bg-surface text-muted hover:border-action/40",
+                      )}
+                    >
+                      <Icon
+                        name={option.icon}
+                        size={16}
+                        className={cn(
+                          "mt-0.5 shrink-0",
+                          selected ? "text-action" : "text-icon-muted",
+                        )}
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-medium">{option.label}</span>
+                        <span className="block text-xs text-muted">
+                          {option.hint}
+                        </span>
+                      </span>
+                      {selected && (
+                        <Icon
+                          name="check"
+                          size={14}
+                          className="mt-0.5 shrink-0 text-action"
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="mt-5">
+              <input
+                ref={fileInputRef}
+                type="file"
+                className="sr-only"
+                multiple={sourceKind !== "zip"}
+                accept={sourceKind === "zip" ? ".zip" : undefined}
+                {...(sourceKind === "folder" ? folderAttrs : {})}
+                onChange={handleFilesChange}
+                aria-label={t("importer.sourcesAria")}
+              />
+
+              {sources.length === 0 && !resumeIntaking ? (
+                <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-edge bg-surface px-4 py-8 text-center">
+                  <span
+                    aria-hidden
+                    className="flex h-10 w-10 items-center justify-center rounded-full bg-action/10 text-action"
+                  >
+                    <Icon name="upload" size={20} />
+                  </span>
+                  <p className="mt-3 text-small font-medium text-primary">
+                    {t("importer.select.emptyTitle")}
+                  </p>
+                  <p className="mt-1 text-xs text-muted">
+                    {t("importer.select.emptyHint")}
+                  </p>
+                  <Button
+                    variant="primary"
+                    className="mt-4"
+                    onClick={openPicker}
+                    disabled={analyzing}
+                  >
+                    <Icon name="upload" size={16} />
+                    {selectButtonLabel}
+                  </Button>
+                </div>
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-small font-medium text-primary">
+                      {sources.length > 0
+                        ? t("importer.select.selectionTitle", {
+                            count: sources.length,
+                            size: formatBytes(totalSourceSize),
+                          })
+                        : t("importer.select.pendingTitle")}
+                    </p>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={openPicker}
+                      disabled={analyzing}
+                    >
+                      <Icon name="upload" size={14} />
+                      {selectButtonLabel}
+                    </Button>
+                  </div>
+
+                  {sources.length > 0 && (
+                    <ul className="mt-3 max-h-64 divide-y divide-edge overflow-y-auto rounded-lg border border-edge bg-surface">
+                      {sources.map((s) => (
+                        <li
+                          key={s.relative}
+                          className="flex items-center justify-between gap-3 px-3 py-2.5 text-small text-primary"
+                        >
+                          <span className="flex min-w-0 items-center gap-2">
+                            <Icon
+                              name="file"
+                              size={14}
+                              className="shrink-0 text-icon-muted"
+                            />
+                            <span
+                              className="min-w-0 truncate"
+                              title={s.relative}
+                            >
+                              {s.relative}
+                            </span>
+                          </span>
+                          <span className="flex shrink-0 items-center gap-3">
+                            <span className="text-xs text-muted">
+                              {formatBytes(s.size)}
+                            </span>
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {sources.length > 0 && (
+                    <p className="mt-2 text-xs text-muted">
+                      {t("importer.select.autoSectionHint")}
+                    </p>
+                  )}
+                </>
+              )}
+
+              {excludedCount > 0 && (
+                <p className="mt-3 text-small text-muted">
+                  {t(
+                    excludedCount === 1
+                      ? "importer.excluded.one"
+                      : "importer.excluded.many",
+                    { count: excludedCount },
+                  )}
+                </p>
+              )}
+
+              {precheckError && (
+                <p className="mt-3 text-small text-status-error" role="alert">
+                  {precheckError}
+                </p>
+              )}
+            </div>
+
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-edge pt-4">
+              <div className="min-w-0 text-small text-muted">
+                {sources.length === 0 && !resumeIntaking ? (
+                  <p>{t("importer.select.needSources")}</p>
+                ) : (
+                  <>
+                    {sources.length > 0 && (
+                      <p>
+                        {t("importer.filesSummary", {
+                          count: sources.length,
+                          noun: t(
+                            sources.length === 1
+                              ? "importer.fileOne"
+                              : "importer.fileMany",
+                          ),
+                          size: formatBytes(totalSourceSize),
+                        })}
+                      </p>
+                    )}
+                    <p className="mt-0.5 text-xs text-muted">
+                      {t("importer.select.readOnlyHint")}
+                    </p>
+                  </>
+                )}
+              </div>
+              <Button
+                variant="primary"
+                onClick={handleAnalyze}
+                disabled={
+                  (!resumeIntaking && sources.length === 0) ||
+                  Boolean(precheckError) ||
+                  analyzing
+                }
+                data-testid={resumeIntaking ? "resume-analyze-btn" : undefined}
+              >
+                <Icon
+                  name={resumeIntaking ? "corner-up-right" : "search"}
+                  size={16}
+                />
+                {resumeIntaking
+                  ? t("importer.continueAnalysis")
+                  : t("importer.analyzeReadOnly")}
+              </Button>
+            </div>
+          </section>
+
+          {/* History (slice 2, IM-2.5): secondary to the main task, below it.
+              The server is authoritative; during outage we keep the last good
               page and surface a stale indicator rather than promoting cached
               data as fresh. */}
           <section
             aria-labelledby="import-history-title"
-            className="mt-4 rounded-lg border border-edge bg-surface-raised p-4"
+            className="rounded-lg border border-edge bg-surface-raised p-4"
             data-testid="import-history"
           >
             <header className="flex flex-wrap items-center justify-between gap-2">
               <h2
                 id="import-history-title"
-                className="font-heading text-body text-primary"
+                className="flex items-center gap-2 font-heading text-body text-primary"
               >
+                <Icon name="history" size={16} className="text-icon-muted" />
                 {t("importer.history.title")}
               </h2>
-              {historyOutage && (
+              {historyOutage && !historyNeedsAuth && (
                 <span
                   className="flex items-center gap-2 text-small text-muted"
                   role="status"
@@ -1528,6 +2220,24 @@ export default function WorldImporter() {
                 </span>
               )}
             </header>
+
+            {historyNeedsAuth && (
+              <div
+                className="mt-3 flex flex-wrap items-center gap-3 text-small text-muted"
+                data-testid="history-auth-required"
+              >
+                <span>{t("importer.history.authRequired")}</span>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void handleStartLocalSession()}
+                  disabled={historyLoading}
+                >
+                  <Icon name="corner-up-right" size={14} />
+                  {t("importer.history.startSession")}
+                </Button>
+              </div>
+            )}
 
             {historyLoading && history.length === 0 && (
               <div className="mt-3 flex items-center gap-2 text-small text-muted">
@@ -1566,8 +2276,13 @@ export default function WorldImporter() {
                         </Badge>
                       </p>
                       <p className="mt-0.5 text-xs text-muted">
-                        {entry.source_kind} · {entry.file_count}{" "}
-                        {t(entry.file_count === 1 ? "importer.history.candidateOne" : "importer.history.candidateMany")}
+                        {historySourceLabel(entry.source_kind)} ·{" "}
+                        {entry.file_count}{" "}
+                        {t(
+                          entry.file_count === 1
+                            ? "importer.history.candidateOne"
+                            : "importer.history.candidateMany",
+                        )}
                       </p>
                     </div>
                     <Button
@@ -1585,7 +2300,9 @@ export default function WorldImporter() {
                         size="sm"
                         onClick={() => setDeleteTarget(entry)}
                         data-testid={`history-delete-${entry.job_id}`}
-                        aria-label={t("importer.history.deleteAria", { date: formatHistoryDate(entry.created_at, language) })}
+                        aria-label={t("importer.history.deleteAria", {
+                          date: formatHistoryDate(entry.created_at, language),
+                        })}
                       >
                         <Icon name="trash" size={14} />
                         {t("importer.history.delete")}
@@ -1605,141 +2322,18 @@ export default function WorldImporter() {
                   disabled={historyLoading}
                   data-testid="history-load-more"
                 >
-                  {historyLoading ? t("importer.history.loadingShort") : t("importer.history.loadMore")}
+                  {historyLoading
+                    ? t("importer.history.loadingShort")
+                    : t("importer.history.loadMore")}
                 </Button>
               </div>
             )}
           </section>
-
-          <fieldset className="mt-4 rounded-lg border border-edge bg-surface-raised p-4">
-            <legend className="px-2 text-small font-medium text-muted">
-              {t("importer.sourceType")}
-            </legend>
-            <div className="flex flex-wrap gap-2">
-              {(
-                [
-                  { kind: "folder", label: t("importer.source.folder"), hint: t("importer.source.folderHint") },
-                  { kind: "loose", label: t("importer.source.loose"), hint: t("importer.source.looseHint") },
-                  { kind: "zip", label: t("importer.source.zip"), hint: t("importer.source.zipHint") },
-                ] as { kind: ImportSourceKind; label: string; hint: string }[]
-              ).map((option) => (
-                <button
-                  key={option.kind}
-                  type="button"
-                  aria-pressed={sourceKind === option.kind}
-                  onClick={() => handleSourceKind(option.kind)}
-                  className={cn(
-                    "flex flex-col gap-0.5 rounded-lg border px-4 py-2 text-left text-small transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50",
-                    sourceKind === option.kind
-                      ? "border-action bg-action/10 text-primary"
-                      : "border-edge bg-surface text-muted hover:border-action/40",
-                  )}
-                >
-                  <span className="font-medium">{option.label}</span>
-                  <span className="text-xs">{option.hint}</span>
-                </button>
-              ))}
-            </div>
-          </fieldset>
-
-          <div className="mt-4">
-            <Button
-              variant="secondary"
-              onClick={openPicker}
-              disabled={analyzing}
-            >
-              <Icon name="upload" size={16} />
-              {sourceKind === "folder"
-                ? t("importer.selectFolder")
-                : sourceKind === "zip"
-                  ? t("importer.selectZip")
-                  : t("importer.selectFiles")}
-            </Button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              className="sr-only"
-              multiple={sourceKind !== "zip"}
-              accept={sourceKind === "zip" ? ".zip" : undefined}
-              {...(sourceKind === "folder" ? folderAttrs : {})}
-              onChange={handleFilesChange}
-              aria-label={t("importer.sourcesAria")}
-            />
-          </div>
-
-          {excludedCount > 0 && (
-            <p className="mt-3 text-small text-muted">
-              {t(excludedCount === 1 ? "importer.excluded.one" : "importer.excluded.many", { count: excludedCount })}
-            </p>
-          )}
-
-          {precheckError && (
-            <p className="mt-3 text-small text-status-error" role="alert">
-              {precheckError}
-            </p>
-          )}
-
-          {sources.length > 0 && (
-            <ul className="mt-4 max-h-64 divide-y divide-edge overflow-y-auto rounded-lg border border-edge bg-surface">
-              {sources.map((s) => (
-                <li
-                  key={s.relative}
-                  className="flex items-center justify-between gap-3 px-3 py-2 text-small text-primary"
-                >
-                  <span className="min-w-0 truncate" title={s.relative}>
-                    {s.relative}
-                  </span>
-                  <span className="flex shrink-0 items-center gap-3">
-                    {/* Classifier (BLOQUE 1 piece 1): per-file section
-                        choice. Pre-filled by the heuristic (or the persisted
-                        job sections on resume); the author may override —
-                        the choice is final (D2). */}
-                    <select
-                      value={s.section}
-                      onChange={(e) => handleSectionChange(s.relative, e.target.value)}
-                      aria-label={t("importer.sectionOf", { relative: s.relative })}
-                      className="rounded border border-edge bg-surface px-1.5 py-0.5 text-xs text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50"
-                    >
-                      {CLASSIFIER_SECTIONS.map((opt) => (
-                        <option key={opt} value={opt}>
-                          {t(sectionKey(opt))}
-                        </option>
-                      ))}
-                    </select>
-                    <span className="text-xs text-muted">
-                      {formatBytes(s.size)}
-                    </span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          <div className="mt-5 flex flex-wrap items-center gap-3">
-            <Button
-              variant="secondary"
-              onClick={handleAnalyze}
-              disabled={(!resumeIntaking && sources.length === 0) || Boolean(precheckError) || analyzing}
-              data-testid={resumeIntaking ? "resume-analyze-btn" : undefined}
-            >
-              <Icon name={resumeIntaking ? "corner-up-right" : "search"} size={16} />
-              {resumeIntaking ? t("importer.continueAnalysis") : t("importer.analyzeReadOnly")}
-            </Button>
-            {sources.length > 0 && (
-              <span className="text-small text-muted">
-                {t("importer.filesSummary", {
-                  count: sources.length,
-                  noun: t(sources.length === 1 ? "importer.fileOne" : "importer.fileMany"),
-                  size: formatBytes(sources.reduce((sum, s) => sum + s.size, 0)),
-                })}
-              </span>
-            )}
-          </div>
         </div>
       )}
 
       {!worldsLoading && !restoring && mundo && worldExists && step === "analyzing" && (
-        <div className="col-span-full">
+        <div className="col-span-full mt-5">
           <div className="rounded-lg border border-edge bg-surface-raised p-6">
             <div className="flex items-center gap-3">
               <Spinner size="md" />
@@ -1805,73 +2399,16 @@ export default function WorldImporter() {
       )}
 
       {!worldsLoading && !restoring && mundo && worldExists && step === "review" && (
-        <div className="col-span-full">
+        <div className="col-span-full mt-5">
           <p className="text-body text-muted">
             {t("importer.review.intro")}
           </p>
-
-          {/* Importador-auto-frontmatter (Phase 4) — on-screen H1-H5 authoring
-              guide. Explains how headings map to roots/folders/fichas and how
-              empty scaffolding is preserved, so the author sees the mapping
-              and empty-section behavior before approving. */}
-          <details
-            className="mt-4 rounded-lg border border-edge bg-surface-raised"
-            data-testid="authoring-guide"
-          >
-            <summary className="flex cursor-pointer items-center justify-between gap-2 px-4 py-3 text-small font-medium text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50 [&::-webkit-details-marker]:hidden">
-              <span>{t("importer.guide.summary")}</span>
-              <Icon
-                name="chevron-down"
-                size={14}
-                className="transition-transform group-open:rotate-180"
-              />
-            </summary>
-            <div className="border-t border-edge px-4 py-3 text-xs text-muted">
-              <p className="text-primary">
-                {t("importer.guide.intro")}
-              </p>
-              <ul className="mt-2 list-disc space-y-1 pl-4">
-                <li>
-                  <span className="text-primary">H1</span> {t("importer.guide.h1Body")}
-                </li>
-                <li>
-                  <span className="text-primary">H2–H5</span> {t("importer.guide.h2Body")}
-                </li>
-                <li>
-                  <span className="text-primary">{t("importer.guide.plainLabel")}</span>{" "}
-                  {t("importer.guide.plainBody")}
-                </li>
-                <li>
-                  <span className="text-primary">{t("importer.guide.noHeadingsLabel")}</span>{" "}
-                  {t("importer.guide.noHeadingsBody")}
-                </li>
-              </ul>
-            </div>
-          </details>
 
           {/* Slice 2 — enrichment status banner. Mirrors the server-attributed
               state so reviewers never see a different answer than the audit
               log. "disabled" hides the banner entirely to keep the legacy
               copy clean. */}
           <EnrichmentStatusBanner status={enrichmentStatus} />
-
-          {/* Impact summary */}
-          <div className="mt-4 grid grid-cols-1 gap-3 tablet:grid-cols-3">
-            <SummaryTile
-              label={t("importer.summary.candidates")}
-              value={String(candidates.length)}
-            />
-            <SummaryTile
-              label={t("importer.summary.images")}
-              value={String(
-                candidates.flatMap((c) => c.images).filter((i) => i.placement_status !== "skip").length,
-              )}
-            />
-            <SummaryTile
-              label={t("importer.summary.needDecision")}
-              value={String(groups.groups.find((g) => g.id === "revisar")?.count ?? 0)}
-            />
-          </div>
 
           {candidates.length === 0 && (
             <div className="mt-6">
@@ -1898,61 +2435,21 @@ export default function WorldImporter() {
             </div>
           )}
 
-          {/* Grouped approval */}
           {candidates.length > 0 && (
             <>
-              <fieldset className="mt-6 rounded-lg border border-edge bg-surface-raised p-4">
-                <legend className="px-2 text-small font-medium text-muted">
-                  {t("importer.groups.legend")}
-                </legend>
-                <div className="flex flex-col gap-3">
-                  {groups.groups.map((group) => (
-                    <label
-                      key={group.id}
-                      className={cn(
-                        "flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors focus-within:ring-2 focus-within:ring-action/50",
-                        group.requiresReview
-                          ? "border-action/40 bg-action/5"
-                          : "border-edge bg-surface",
-                      )}
-                    >
-                      <input
-                        type="checkbox"
-                        className="mt-0.5 h-4 w-4 accent-action"
-                        checked={selectedGroups.has(group.id)}
-                        onChange={() => toggleGroup(group.id)}
-                        aria-describedby={`group-${group.id}-desc`}
-                      />
-                      <span>
-                        <span className="block text-small font-medium text-primary">
-                          {group.label} ({group.count})
-                          {group.requiresReview && (
-                            <Badge variant="warning" className="ml-2">
-                              {t("importer.group.reviewBadge")}
-                            </Badge>
-                          )}
-                        </span>
-                        <span
-                          id={`group-${group.id}-desc`}
-                          className="block text-xs text-muted"
-                        >
-                          {group.description}
-                        </span>
-                      </span>
-                    </label>
-                  ))}
-                  {groups.rejected.length > 0 && (
-                    <p className="text-small text-muted">
-                      {t(groups.rejected.length === 1 ? "importer.group.rejected.one" : "importer.group.rejected.many", { count: groups.rejected.length })}
-                    </p>
-                  )}
-                </div>
-              </fieldset>
-
-              {/* Candidate detail review (expandable) */}
+              {/* Forward-only review wizard: one module rendered at a
+                  time; the header progress trail tracks the active stage. */}
+              {activeStage === "review" && (
+                <>
+              {/* Stage 1 — ficha review (expandable). */}
               <h2 className="mt-6 font-heading text-h4 text-primary">
                 {t("importer.candidates.title")}
               </h2>
+              {reviewCandidates.length > 0 && (
+                <p className="mt-1 text-small text-muted">
+                  {t("importer.review.decision.intro")}
+                </p>
+              )}
               <div className="mt-2 flex flex-col gap-3">
                 {candidates.map((candidate) => (
                   <CandidateCard
@@ -1962,14 +2459,295 @@ export default function WorldImporter() {
                     suggestionDecisions={suggestionDecisions}
                     onSuggestionDecision={handleSuggestionDecision}
                     decidingSuggestionId={decidingSuggestionId}
+                    onSectionChange={(section) => {
+                      const cid = candidate.canonical_id || "";
+                      const root = cid.split("::")[0];
+                      // Moving an H1/root ficha cascades to its descendants in
+                      // the same source document so the tree never splits
+                      // across sections; a nested ficha moves alone.
+                      const ids = cid.includes("::")
+                        ? [candidate.candidate_id]
+                        : candidates
+                            .filter(
+                              (item) =>
+                                item.provenance.source_path ===
+                                  candidate.provenance.source_path &&
+                                (item.canonical_id || "").split("::")[0] === root,
+                            )
+                            .map((item) => item.candidate_id);
+                      void handleSectionsChange(
+                        ids.length > 0 ? ids : [candidate.candidate_id],
+                        section,
+                      );
+                    }}
+                    sectionUpdating={sectionUpdatingId !== null}
+                    decision={
+                      reviewDecisions.get(candidate.candidate_id) ?? null
+                    }
+                    onDecisionChange={(decision) =>
+                      setReviewDecision(candidate.candidate_id, decision)
+                    }
+                    open={openCandidateId === candidate.candidate_id}
+                    scrollOnOpen={scrollTargetId === candidate.candidate_id}
+                    onOpenChange={(isOpen) => {
+                      setOpenCandidateId((prev) =>
+                        isOpen
+                          ? candidate.candidate_id
+                          : prev === candidate.candidate_id
+                            ? null
+                            : prev,
+                      );
+                      setScrollTargetId(isOpen ? candidate.candidate_id : null);
+                    }}
                   />
                 ))}
               </div>
+                </>
+              )}
 
-              {/* Approval + execution gate */}
-              <div className="mt-6 rounded-lg border border-edge bg-surface-raised p-4">
-                {!approval ? (
-                  <>
+              {activeStage === "destinations" && (
+                <>
+              {/* Stage 2 — destinations, grouped by branch. */}
+              <section
+                className="mt-4 rounded-lg border border-edge bg-surface-raised p-4"
+                data-testid="import-destinations"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="font-heading text-h4 text-primary">
+                      {t("importer.sections.title")}
+                    </h2>
+                    <p className="mt-1 text-small text-muted">
+                      {t("importer.sections.intro")}
+                    </p>
+                  </div>
+                  {sectionUpdatingId && <Spinner size="sm" />}
+                </div>
+                <p
+                  data-testid="destination-summary"
+                  className="mt-3 text-xs text-muted"
+                >
+                  {[
+                    t(
+                      candidates.length === 1
+                        ? "importer.sections.groupCount.one"
+                        : "importer.sections.groupCount",
+                      { count: candidates.length },
+                    ),
+                    ...(["lore", "personajes", "referencias"] as const).map(
+                      (section) =>
+                        `${t(sectionKey(section))} ${destinationCounts[section]}`,
+                    ),
+                    ...(destinationCounts.unassigned > 0
+                      ? [
+                          `${t("importer.sections.unassigned")} ${destinationCounts.unassigned}`,
+                        ]
+                      : []),
+                  ].join(" · ")}
+                </p>
+                <div className="mt-4 flex flex-col gap-3">
+                  {destinationBranches.map((branch) => (
+                    <div
+                      key={branch.key}
+                      data-testid={`destination-branch-${branch.key}`}
+                      className="rounded-lg border border-edge bg-surface p-3"
+                    >
+                      <h3 className="flex items-baseline gap-2 font-heading text-small font-medium text-primary">
+                        {branch.title}
+                        <span className="text-xs font-normal text-muted">
+                          ({branch.count})
+                        </span>
+                      </h3>
+                      <div className="mt-2 flex flex-col gap-2">
+                        {branch.groups.map((group) => {
+                          const isMixed = group.sections.length > 1;
+                          const common = isMixed ? "" : group.sections[0];
+                          const movable = group.items.filter(
+                            (item) => item.section_origin !== "author",
+                          );
+                          const sameRootCount = destinationGroups.filter(
+                            (other) => other.root === group.root,
+                          ).length;
+                          const groupLabel = sameRootCount > 1
+                            ? `${group.root} (${group.sourcePath})`
+                            : group.root;
+                          const mappingPaths = Array.from(
+                            new Set(
+                              group.items
+                                .map(
+                                  (item) =>
+                                    item.target_resolution?.canonical_path,
+                                )
+                                .filter(
+                                  (path): path is string =>
+                                    typeof path === "string" &&
+                                    path.length > 0,
+                                ),
+                            ),
+                          );
+                          const mappingPath =
+                            mappingPaths.length > 0
+                              ? `${mappingPaths[0]}${mappingPaths.length > 1 ? ` (+${mappingPaths.length - 1})` : ""}`
+                              : null;
+                          return (
+                            <div
+                              key={`${group.sourcePath}::${group.root}`}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-edge bg-surface-raised px-3 py-2 text-small"
+                            >
+                              <div className="min-w-0">
+                                <div>
+                                  <span className="font-medium text-primary">
+                                    {group.root}
+                                  </span>
+                                  {group.sourcePath && (
+                                    <span className="ml-2 text-xs text-muted">
+                                      {group.sourcePath}
+                                    </span>
+                                  )}
+                                  <span className="ml-2 text-xs text-muted">
+                                    {t(
+                                      group.items.length === 1
+                                        ? "importer.sections.groupCount.one"
+                                        : "importer.sections.groupCount",
+                                      { count: group.items.length },
+                                    )}
+                                  </span>
+                                </div>
+                                {mappingPath && (
+                                  <p
+                                    data-testid={`destination-mapping-${group.items[0]?.candidate_id ?? ""}`}
+                                    className="mt-1 flex items-center gap-1 text-xs text-muted"
+                                    title={mappingPaths.join("\n")}
+                                  >
+                                    <Icon
+                                      name="check"
+                                      size={12}
+                                      className="shrink-0 text-status-success"
+                                    />
+                                    <span className="break-all font-mono">
+                                      {mappingPath}
+                                    </span>
+                                  </p>
+                                )}
+                              </div>
+                              <label className="flex items-center gap-2 text-xs text-muted">
+                                {t("importer.sections.groupLabel")}
+                                <select
+                                  value={common}
+                                  onChange={(e) =>
+                                    void handleSectionsChange(
+                                      movable.map((item) => item.candidate_id),
+                                      e.target.value,
+                                    )
+                                  }
+                                  disabled={
+                                    sectionUpdatingId !== null ||
+                                    movable.length === 0
+                                  }
+                                  aria-label={t("importer.sections.groupAria", {
+                                    group: groupLabel,
+                                  })}
+                                  className="rounded border border-edge bg-surface px-1.5 py-0.5 text-xs text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50"
+                                >
+                                  {common === "" && (
+                                    <option value="" disabled>
+                                      {isMixed
+                                        ? t("importer.sections.mixed")
+                                        : t("importer.sections.unassigned")}
+                                    </option>
+                                  )}
+                                  {CLASSIFIER_SECTIONS.map((section) => (
+                                    <option key={section} value={section}>
+                                      {t(sectionKey(section))}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+                </>
+              )}
+
+              {activeStage === "import" && (
+                <>
+                  <h2 className="mt-4 font-heading text-h4 text-primary">
+                    {t("importer.selection.title")}
+                  </h2>
+                  <div
+                    className="mt-2 rounded-lg border border-edge bg-surface-raised p-4"
+                    data-testid="import-summary"
+                  >
+                    <ul className="flex flex-col gap-1 text-small text-primary">
+                      {includedReadyCount > 0 && (
+                        <li>
+                          {t(
+                            includedReadyCount === 1
+                              ? "importer.approval.summary.ready.one"
+                              : "importer.approval.summary.ready.many",
+                            { count: includedReadyCount },
+                          )}
+                        </li>
+                      )}
+                      {includedDraftCount > 0 && (
+                        <li>
+                          {t(
+                            includedDraftCount === 1
+                              ? "importer.approval.summary.draft.one"
+                              : "importer.approval.summary.draft.many",
+                            { count: includedDraftCount },
+                          )}
+                        </li>
+                      )}
+                      {includedImageCount > 0 && (
+                        <li>
+                          {t(
+                            includedImageCount === 1
+                              ? "importer.approval.summary.images.one"
+                              : "importer.approval.summary.images.many",
+                            { count: includedImageCount },
+                          )}
+                        </li>
+                      )}
+                      {excludedReviewCount > 0 && (
+                        <li className="text-muted">
+                          {t(
+                            excludedReviewCount === 1
+                              ? "importer.approval.summary.excluded.one"
+                              : "importer.approval.summary.excluded.many",
+                            { count: excludedReviewCount },
+                          )}
+                        </li>
+                      )}
+                      {undecidedReviewCount > 0 && (
+                        <li className="text-muted">
+                          {t(
+                            undecidedReviewCount === 1
+                              ? "importer.approval.summary.undecided.one"
+                              : "importer.approval.summary.undecided.many",
+                            { count: undecidedReviewCount },
+                          )}
+                        </li>
+                      )}
+                    </ul>
+                    {includedFichaCount === 0 && includedImageCount === 0 && (
+                      <p className="mt-2 text-small text-action">
+                        {t("importer.approval.summary.empty")}
+                      </p>
+                    )}
+                    {groups.rejected.length > 0 && (
+                      <p className="mt-2 text-small text-muted">
+                        {t(groups.rejected.length === 1 ? "importer.group.rejected.one" : "importer.group.rejected.many", { count: groups.rejected.length })}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="mt-4 rounded-lg border border-edge bg-surface-raised p-4">
                     <p className="text-small text-muted">
                       {t("importer.approval.bound")}
                     </p>
@@ -1986,41 +2764,14 @@ export default function WorldImporter() {
                     )}
                     <div className="mt-3">
                       <Button
-                        variant="secondary"
-                        onClick={handleApprove}
-                        disabled={!canApprove}
-                      >
-                        {t("importer.approval.approveGroups")}
-                      </Button>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <p className="text-small text-primary" role="status">
-                      <Icon name="check" size={16} />
-                      <span className="ml-2">
-                        {t(selectedGroupIds.length === 1 ? "importer.approval.approved.one" : "importer.approval.approved.many", { count: selectedGroupIds.length })}
-                      </span>
-                    </p>
-                    <p className="mt-2 text-small text-muted">
-                      {t("importer.approval.writeWarning")}
-                    </p>
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      <Button
                         variant="primary"
-                        onClick={handleExecute}
+                        data-testid="import-cta"
+                        onClick={() => setConfirmImportOpen(true)}
                         disabled={!canImport}
                         aria-describedby="import-write-warning"
                       >
                         <Icon name="save" size={16} />
-                        {t("importer.approval.import")}
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        onClick={() => setApproval(null)}
-                        disabled={importing}
-                      >
-                        {t("importer.approval.changeSelection")}
+                        {importButtonLabel}
                       </Button>
                     </div>
                     <p
@@ -2029,18 +2780,97 @@ export default function WorldImporter() {
                     >
                       {t("importer.approval.permanent")}
                     </p>
-                  </>
-                )}
-              </div>
+                  </div>
+                </>
+              )}
 
-              <div className="mt-4">
-                <Button variant="ghost" onClick={handleChangeSources}>
-                  <Icon name="chevron-left" size={16} />
-                  {t("importer.changeSources")}
-                </Button>
-              </div>
+              {/* Advanced reference — collapsed by default. */}
+              <details
+                className="mt-6 rounded-lg border border-edge bg-surface-raised"
+                data-testid="authoring-guide"
+              >
+                <summary className="flex cursor-pointer items-center justify-between gap-2 px-4 py-3 text-small font-medium text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50 [&::-webkit-details-marker]:hidden">
+                  <span>{t("importer.guide.summary")}</span>
+                  <Icon
+                    name="chevron-down"
+                    size={14}
+                    className="transition-transform group-open:rotate-180"
+                  />
+                </summary>
+                <div className="border-t border-edge px-4 py-3 text-xs text-muted">
+                  <p className="text-primary">
+                    {t("importer.guide.intro")}
+                  </p>
+                  <ul className="mt-2 list-disc space-y-1 pl-4">
+                    <li>
+                      <span className="text-primary">H1</span> {t("importer.guide.h1Body")}
+                    </li>
+                    <li>
+                      <span className="text-primary">H2–H5</span> {t("importer.guide.h2Body")}
+                    </li>
+                    <li>
+                      <span className="text-primary">{t("importer.guide.plainLabel")}</span>{" "}
+                      {t("importer.guide.plainBody")}
+                    </li>
+                    <li>
+                      <span className="text-primary">{t("importer.guide.noHeadingsLabel")}</span>{" "}
+                      {t("importer.guide.noHeadingsBody")}
+                    </li>
+                  </ul>
+                </div>
+              </details>
+
+              {/* Step navigation only; leaving the flow (Cambiar fuentes)
+                  lives in the header next to the hub link. */}
+              <nav
+                data-testid="review-footer"
+                aria-label={t("importer.review.stage.navAria")}
+                className="mt-4 flex flex-wrap items-center justify-between gap-3"
+              >
+                <div>
+                  {activeStageIndex > 0 && (
+                    <Button
+                      variant="secondary"
+                      data-testid="review-back"
+                      onClick={() => {
+                        const previous = reviewStages[activeStageIndex - 1];
+                        if (previous) setReviewStageChoice(previous.key);
+                      }}
+                    >
+                      <Icon name="chevron-left" size={16} />
+                      {t("importer.review.back")}
+                    </Button>
+                  )}
+                </div>
+                {nextStage && (
+                  <div className="flex flex-col items-end gap-1">
+                    <Button
+                      variant="primary"
+                      data-testid="review-continue"
+                      disabled={
+                        activeStage === "review" && undecidedReviewCount > 0
+                      }
+                      onClick={() => setReviewStageChoice(nextStage.key)}
+                    >
+                      {nextStage.key === "destinations"
+                        ? t("importer.review.next.destinations")
+                        : t("importer.review.next.import")}
+                      <Icon name="chevron-right" size={16} />
+                    </Button>
+                    {activeStage === "review" && undecidedReviewCount > 0 && (
+                      <p
+                        data-testid="review-pending-hint"
+                        className="text-right text-xs text-action"
+                      >
+                        {t("importer.review.decision.pending")}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </nav>
             </>
           )}
+
 
           {importing && (
             <div className="mt-4 rounded-lg border border-edge bg-surface-raised p-4" role="status" aria-live="polite">
@@ -2061,13 +2891,53 @@ export default function WorldImporter() {
           outcomes={outcomes}
           mundo={mundo}
           onResume={handleResume}
-          onRetryAnalyze={handleRetryAnalyze}
+          onRetryAnalyze={
+            sessionExpired
+              ? () => void handleStartLocalSession()
+              : handleRetryAnalyze
+          }
           onRollback={handleRollback}
           onNewImport={resetAll}
           onNavigateEditor={(target) =>
             navigate(editorPathForTarget(mundo, target))
           }
         />
+      )}
+
+      {confirmChangeSourcesOpen && (
+        <ConfirmDialog
+          title={t("importer.changeSources.confirmTitle")}
+          message={t("importer.changeSources.confirmMessage")}
+          confirmLabel={t("importer.changeSources")}
+          confirmVariant="danger"
+          onConfirm={() => {
+            setConfirmChangeSourcesOpen(false);
+            void handleChangeSources();
+          }}
+          onClose={() => setConfirmChangeSourcesOpen(false)}
+        />
+      )}
+
+      {confirmImportOpen && (
+        <ConfirmDialog
+          title={t("importer.approval.confirm.title")}
+          message={t("importer.approval.confirm.message", {
+            summary: confirmSummary,
+          })}
+          confirmLabel={importButtonLabel}
+          isBusy={importing}
+          onConfirm={() => void handleConfirmImport()}
+          onClose={() => setConfirmImportOpen(false)}
+        >
+          <p className="text-xs text-muted">
+            {t("importer.approval.writeWarning")}
+          </p>
+          {includedDraftCount > 0 && (
+            <p className="mt-1 text-xs text-muted">
+              {t(includedDraftCount === 1 ? "importer.approval.confirm.draft.one" : "importer.approval.confirm.draft.many", { count: includedDraftCount })}
+            </p>
+          )}
+        </ConfirmDialog>
       )}
 
       {deleteTarget && (
@@ -2081,6 +2951,7 @@ export default function WorldImporter() {
           onClose={() => setDeleteTarget(null)}
         />
       )}
+      </div>
     </WikiHomeLayout>
   );
 }
@@ -2089,23 +2960,19 @@ export default function WorldImporter() {
 // Small presentational pieces
 // ---------------------------------------------------------------------------
 
-function SummaryTile({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-lg border border-edge bg-surface-raised p-4">
-      <p className="text-xs uppercase tracking-wide text-muted">
-        {label}
-      </p>
-      <p className="mt-1 font-heading text-h4 text-primary">{value}</p>
-    </div>
-  );
-}
-
 function CandidateCard({
   candidate,
   mundo,
   suggestionDecisions,
   onSuggestionDecision,
   decidingSuggestionId,
+  onSectionChange,
+  sectionUpdating,
+  decision,
+  onDecisionChange,
+  open,
+  scrollOnOpen,
+  onOpenChange,
 }: {
   candidate: ImportCandidate;
   mundo: string;
@@ -2116,12 +2983,21 @@ function CandidateCard({
     decision: "approve" | "reject",
   ) => void;
   decidingSuggestionId: string | null;
+  onSectionChange: (section: string) => void;
+  sectionUpdating: boolean;
+  decision: "include" | "exclude" | null;
+  onDecisionChange: (decision: "include" | "exclude") => void;
+  open: boolean;
+  scrollOnOpen: boolean;
+  onOpenChange: (open: boolean) => void;
 }) {
   const { t } = useAppLanguage();
-  const ambiguousImages = candidate.images.filter(
-    (i) => i.placement_status === "ambiguous",
-  );
-  const hasIssues = candidate.okf_issues.length > 0;
+  const hasIssues = blockingIssues(candidate).length > 0;
+  const needsReview = candidateNeedsReview(candidate);
+  const reviewReason = needsReview
+    ? candidateReviewReason(candidate, t)
+    : "";
+
   const suggestions = candidate.enrichment_json ?? [];
   // PR3+ — vision suggestions ride in the same enrichment payload with
   // ``__type__: "vision"``. They render in their own card family (verdict +
@@ -2147,35 +3023,142 @@ function CandidateCard({
   const fichaTitle =
     candidate.display_title || candidate.normalized_identity;
 
-  return (
-    <details className="group rounded-lg border border-edge bg-surface-raised">
-      <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 px-4 py-3 text-small font-medium text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50 [&::-webkit-details-marker]:hidden">
-        <span className="min-w-0 truncate">
-          {fichaTitle}
-          <span className="ml-2 text-xs font-normal text-muted">
-            {candidate.provenance.source_path}
+  const decisionState = needsReview ? (decision ?? "pending") : "ready";
+  const destinationControl = (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+      <label className="flex items-center gap-2 font-semibold uppercase tracking-wide">
+        {t("importer.candidate.sectionLabel")}
+        <select
+          value={candidate.section || ""}
+          onChange={(e) => onSectionChange(e.target.value)}
+          disabled={sectionUpdating}
+          aria-label={t("importer.candidate.sectionAria", {
+            title: fichaTitle,
+          })}
+          className="rounded border border-edge bg-surface-raised px-2 py-0.5 text-xs font-normal normal-case tracking-normal text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50"
+        >
+          {!candidate.section && (
+            <option value="" disabled>
+              {t("importer.sections.unassigned")}
+            </option>
+          )}
+          {CLASSIFIER_SECTIONS.map((section) => (
+            <option key={section} value={section}>
+              {t(sectionKey(section))}
+            </option>
+          ))}
+        </select>
+      </label>
+      {candidate.target_resolution &&
+        typeof candidate.target_resolution.canonical_path === "string" &&
+        candidate.target_resolution.canonical_path && (
+          <span
+            className="break-all font-mono"
+            data-testid={`destination-path-${candidate.candidate_id}`}
+          >
+            {candidate.target_resolution.canonical_path}
           </span>
-        </span>
-        <span className="flex items-center gap-2">
-          {fmBadge && (
+        )}
+    </div>
+  );
+  const detailsRef = useRef<HTMLDetailsElement | null>(null);
+  const wasOpen = useRef(open);
+  // When a ficha opens (user accordion or auto-advance), bring its title into
+  // view so the reviewer always knows which ficha they are looking at.
+  useEffect(() => {
+    if (open && !wasOpen.current && scrollOnOpen) {
+      detailsRef.current?.scrollIntoView?.({
+        behavior: "smooth",
+        block: "start",
+      });
+    }
+    wasOpen.current = open;
+  }, [open, scrollOnOpen]);
+  return (
+    <details
+      ref={detailsRef}
+      open={open}
+      onToggle={(event) => {
+        if (event.currentTarget.open !== open) {
+          onOpenChange(event.currentTarget.open);
+        }
+      }}
+      data-decision={decisionState}
+      className={cn(
+        "group scroll-mt-20 rounded-lg border bg-surface-raised",
+        needsReview
+          ? decision === "exclude"
+            ? "border-status-error bg-status-error/5"
+            : decision === "include"
+              ? "border-status-success bg-status-success/5"
+              : "border-action/40"
+          : "border-edge",
+      )}
+    >
+      <summary
+        data-testid={`candidate-summary-${candidate.candidate_id}`}
+        className="flex cursor-pointer flex-wrap items-center justify-between gap-2 px-4 py-3 text-small font-medium text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50 [&::-webkit-details-marker]:hidden"
+      >
+        <span className="min-w-0">
+          <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <span
-              data-testid={`frontmatter-state-${candidate.candidate_id}`}
+              role="heading"
+              aria-level={3}
+              className="truncate font-heading text-h3 font-semibold text-primary"
             >
-              <Badge variant={fmBadge.variant}>{t(fmBadge.labelKey)}</Badge>
+              {fichaTitle}
+            </span>
+            <span className="text-xs font-normal text-muted">
+              {candidate.provenance.source_path}
+            </span>
+          </span>
+          {needsReview && (
+            <span
+              className={cn(
+                "block text-xs font-normal group-open:hidden",
+                decision === "exclude"
+                  ? "text-status-error"
+                  : decision === "include"
+                    ? "text-status-success"
+                    : "text-action",
+              )}
+            >
+              {reviewReason}
             </span>
           )}
-          {hasIssues && <Badge variant="warning">{t("importer.candidate.validation")}</Badge>}
-          {ambiguousImages.length > 0 && (
-            <Badge variant="warning">{t("importer.candidate.ambiguous")}</Badge>
-          )}
-          {unresolvedMediaSpans.length > 0 && (
-            <span data-testid={`media-warning-${candidate.candidate_id}`}>
-              <Badge variant="warning">
-                {t("importer.candidate.unresolvedMedia", { count: unresolvedMediaSpans.length })}
-              </Badge>
+        </span>
+        <span className="flex flex-wrap items-center gap-2">
+          <Badge className="border-edge bg-surface text-primary">
+            {candidate.section
+              ? t(sectionKey(candidate.section))
+              : t("importer.sections.unassigned")}
+          </Badge>
+          {needsReview ? (
+            decision === "exclude" ? (
+              <span data-testid={`candidate-state-${candidate.candidate_id}`}>
+                <Badge className="border-status-error/40 bg-status-error/10 text-status-error">
+                  {t("importer.candidate.leftOut")}
+                </Badge>
+              </span>
+            ) : decision === "include" ? (
+              <span data-testid={`candidate-state-${candidate.candidate_id}`}>
+                <Badge variant="info">
+                  {t("importer.candidate.asDraft")}
+                </Badge>
+              </span>
+            ) : (
+              <span data-testid={`candidate-state-${candidate.candidate_id}`}>
+                <Badge variant="warning">
+                  {t("importer.candidate.pendingDecision")}
+                </Badge>
+              </span>
+            )
+          ) : (
+            <span className="text-xs font-normal text-status-success">
+              {t("importer.candidate.ready")}
             </span>
           )}
-          {candidate.images.length > 0 && candidate.images.length - ambiguousImages.length > 0 && (
+          {candidate.images.length > 0 && (
             <Badge variant="info">{t("importer.candidate.imagesCount", { count: candidate.images.length })}</Badge>
           )}
           {suggestions.length > 0 && (
@@ -2185,127 +3168,219 @@ function CandidateCard({
         </span>
       </summary>
       <div className="border-t border-edge px-4 py-3">
-        <dl className="grid grid-cols-1 gap-x-6 gap-y-1 text-small tablet:grid-cols-2">
-          <div>
-            <dt className="text-xs text-muted">{t("importer.candidate.origin")}</dt>
-            <dd className="text-primary">{candidate.provenance.source_path}</dd>
-          </div>
-          {candidate.canonical_id && (
-            <div data-testid={`canonical-id-${candidate.candidate_id}`}>
-              <dt className="text-xs text-muted">{t("importer.candidate.canonicalId")}</dt>
-              <dd className="break-words font-mono text-primary">
-                {candidate.canonical_id}
-              </dd>
-            </div>
-          )}
-          {candidate.provenance.heading_path && (
-            <div>
-              <dt className="text-xs text-muted">{t("importer.candidate.originSection")}</dt>
-              <dd className="text-primary">
-                {candidate.provenance.heading_path}
-              </dd>
-            </div>
-          )}
-          {candidate.provenance.nearby_text_anchor && (
-            <div>
-              <dt className="text-xs text-muted">{t("importer.candidate.nearbyContext")}</dt>
-              <dd className="truncate text-muted" title={candidate.provenance.nearby_text_anchor}>
-                {candidate.provenance.nearby_text_anchor}
-              </dd>
-            </div>
-          )}
-          <div>
-            <dt className="text-xs text-muted">{t("importer.candidate.size")}</dt>
-            <dd className="text-primary">{formatBytes(candidate.size_bytes)}</dd>
-          </div>
-        </dl>
-
-        {candidate.content_preview && (
-          <div className="mt-3">
-            <p className="text-xs text-muted">{t("importer.candidate.preview")}</p>
-            <pre className="mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap rounded-md border border-edge bg-surface p-3 text-xs text-muted">
-              {candidate.content_preview}
-            </pre>
-          </div>
-        )}
-
-        {/* Importador-auto-frontmatter (Phase 4) — reviewed frontmatter, dense
-            summary, and isolated media diagnostics. The frontmatter is the
-            analysis output the author approves; the summary is the Step 2
-            dense text; unresolved ``![][key]`` spans surface as non-blocking
-            warnings (excluded from the gallery, never failing the ficha). */}
-        {candidate.summary && (
-          <div className="mt-3" data-testid={`summary-${candidate.candidate_id}`}>
-            <p className="text-xs text-muted">{t("importer.candidate.summary")}</p>
-            <p className="mt-1 text-xs text-primary">{candidate.summary}</p>
-          </div>
-        )}
-
-        {candidate.frontmatter && (
-          <div
-            className="mt-3 rounded-md border border-edge bg-surface p-3"
-            data-testid={`frontmatter-${candidate.candidate_id}`}
+        {needsReview && (
+          <section
+            data-testid={`review-decision-${candidate.candidate_id}`}
+            aria-labelledby={`decision-title-${candidate.candidate_id}`}
+            className={cn(
+              "rounded-lg border-2 p-3",
+              decision === "exclude"
+                ? "border-status-error/60 bg-status-error/5"
+                : decision === "include"
+                  ? "border-status-success/60 bg-status-success/5"
+                  : "border-action/50 bg-action/5",
+            )}
           >
-            <p className="text-xs text-muted">{t("importer.candidate.frontmatter")}</p>
-            <dl className="mt-2 grid grid-cols-1 gap-x-6 gap-y-1 text-small tablet:grid-cols-2">
-              <div>
-                <dt className="text-xs text-muted">{t("importer.candidate.title")}</dt>
-                <dd className="text-primary">{candidate.frontmatter.title}</dd>
-              </div>
-              <div>
-                <dt className="text-xs text-muted">{t("importer.candidate.type")}</dt>
-                <dd className="text-primary">
-                  {candidate.frontmatter.type || "—"}
-                </dd>
-              </div>
-              {candidate.frontmatter.description && (
-                <div className="tablet:col-span-2">
-                  <dt className="text-xs text-muted">{t("importer.candidate.description")}</dt>
+            <p
+              className={cn(
+                "text-xs font-semibold uppercase tracking-wide",
+                decision === "exclude"
+                  ? "text-status-error"
+                  : decision === "include"
+                    ? "text-status-success"
+                    : "text-action",
+              )}
+            >
+              {t("importer.review.decision.eyebrow")}
+            </p>
+            {hasIssues ? (
+              <ul
+                id={`decision-title-${candidate.candidate_id}`}
+                data-testid={`issues-${candidate.candidate_id}`}
+                className="mt-1 flex flex-col gap-0.5 text-small font-medium text-primary first-letter:uppercase"
+              >
+                {candidate.okf_issues.map((issue, index) => {
+                  const advisory =
+                    issue &&
+                    typeof issue === "object" &&
+                    (issue as { advisory?: boolean }).advisory === true;
+                  return (
+                    <li key={index}>
+                      {advisory
+                        ? `${t("importer.issue.advisoryLabel")}: `
+                        : ""}
+                      {humanizeIssue(issue, t, candidate.frontmatter?.type)}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : reviewReason ? (
+              <p
+                id={`decision-title-${candidate.candidate_id}`}
+                className="mt-1 text-small font-medium text-primary first-letter:uppercase"
+              >
+                {reviewReason}
+              </p>
+            ) : null}
+            <div
+              role="radiogroup"
+              aria-label={t("importer.review.decision.aria", {
+                title: fichaTitle,
+              })}
+              className="mt-2 grid grid-cols-1 gap-2 tablet:grid-cols-2 desktop:grid-cols-2"
+            >
+              <label
+                className={cn(
+                  "flex cursor-pointer items-start gap-2 rounded-md border p-2 transition-colors focus-within:ring-2 focus-within:ring-action/50",
+                  decision === "include"
+                    ? "border-status-success bg-status-success/10"
+                    : "border-edge bg-surface hover:border-action/40",
+                )}
+              >
+                <input
+                  type="radio"
+                  name={`decision-${candidate.candidate_id}`}
+                  className={cn(
+                    "mt-0.5 h-4 w-4",
+                    decision === "include"
+                      ? "accent-status-success"
+                      : decision === "exclude"
+                        ? "accent-status-error"
+                        : "accent-action",
+                  )}
+                  checked={decision === "include"}
+                  onChange={() => onDecisionChange("include")}
+                />
+                <span className="min-w-0">
+                  <span className="block text-small font-medium text-primary">
+                    {t("importer.review.decision.include")}
+                  </span>
+                  <span className="block text-xs text-muted">
+                    {t("importer.review.decision.includeHint")}
+                  </span>
+                </span>
+              </label>
+              <label
+                className={cn(
+                  "flex cursor-pointer items-start gap-2 rounded-md border p-2 transition-colors focus-within:ring-2 focus-within:ring-action/50",
+                  decision === "exclude"
+                    ? "border-status-error bg-status-error/10"
+                    : "border-edge bg-surface hover:border-action/40",
+                )}
+              >
+                <input
+                  type="radio"
+                  name={`decision-${candidate.candidate_id}`}
+                  className={cn(
+                    "mt-0.5 h-4 w-4",
+                    decision === "exclude"
+                      ? "accent-status-error"
+                      : decision === "include"
+                        ? "accent-status-success"
+                        : "accent-action",
+                  )}
+                  checked={decision === "exclude"}
+                  onChange={() => onDecisionChange("exclude")}
+                />
+                <span className="min-w-0">
+                  <span className="block text-small font-medium text-primary">
+                    {t("importer.review.decision.exclude")}
+                  </span>
+                  <span className="block text-xs text-muted">
+                    {t("importer.review.decision.excludeHint")}
+                  </span>
+                </span>
+              </label>
+            </div>
+            {decision === null && (
+              <p className="mt-2 text-xs font-medium text-action">
+                {t("importer.review.decision.undecided")}
+              </p>
+            )}
+            <div className="mt-2.5 border-t border-edge pt-2">
+              {destinationControl}
+            </div>
+          </section>
+        )}
+
+        {!needsReview && <div className="mb-2">{destinationControl}</div>}
+
+        {/* Información de solo lectura — sin controles, sin cajas de decisión. */}
+        <section
+          className="mt-3 border-t border-edge pt-2"
+          aria-label={t("importer.candidate.infoTitle")}
+        >
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted">
+            {t("importer.candidate.infoTitle")}
+          </p>
+          {candidate.summary && (
+            <p
+              className="mt-1 text-small text-primary"
+              data-testid={`summary-${candidate.candidate_id}`}
+            >
+              <span className="mr-1 text-xs text-muted">
+                {t("importer.candidate.summary")}:
+              </span>
+              {candidate.summary}
+            </p>
+          )}
+          {candidate.frontmatter && (
+            <div
+              className="mt-1"
+              data-testid={`frontmatter-${candidate.candidate_id}`}
+            >
+              <span className="sr-only">
+                {t("importer.candidate.frontmatter")}
+              </span>
+              <dl
+                data-testid={`candidate-frontmatter-${candidate.candidate_id}`}
+                className="grid grid-cols-1 gap-x-6 gap-y-1 text-small tablet:grid-cols-2 desktop:grid-cols-2"
+              >
+                <div className="flex gap-2">
+                  <dt className="shrink-0 text-xs text-muted">
+                    {t("importer.candidate.title")}
+                  </dt>
+                  <dd className="text-primary">{candidate.frontmatter.title}</dd>
+                </div>
+                <div className="flex gap-2">
+                  <dt className="shrink-0 text-xs text-muted">
+                    {t("importer.candidate.type")}
+                  </dt>
                   <dd className="text-primary">
-                    {candidate.frontmatter.description}
+                    {candidate.frontmatter.type || "—"}
                   </dd>
                 </div>
-              )}
-              {candidate.frontmatter.relaciones.length > 0 && (
-                <div className="tablet:col-span-2">
-                  <dt className="text-xs text-muted">{t("importer.candidate.relations")}</dt>
-                  <dd className="flex flex-wrap gap-1">
-                    {candidate.frontmatter.relaciones.map((rel) => (
-                      <span
-                        key={rel}
-                        className="rounded-full border border-edge bg-surface-raised px-2 py-0.5 font-mono text-xs text-primary"
-                      >
-                        {rel}
-                      </span>
-                    ))}
-                  </dd>
-                </div>
-              )}
-            </dl>
-          </div>
-        )}
-
-        {candidate.relation_quality && candidate.relation_quality.length > 0 && (
-          <div
-            className="mt-3 rounded-md border border-edge bg-surface px-3 py-2"
-            data-testid={`relation-quality-${candidate.candidate_id}`}
-          >
-            <p className="text-xs text-muted">
-              {t("importer.candidate.relationQuality")}
-            </p>
-            <p className="mt-1 text-xs text-action">
-              {candidate.relation_quality
-                .map((tag) =>
-                  t(
-                    RELATION_QUALITY_LABEL_KEYS[
-                      tag as keyof typeof RELATION_QUALITY_LABEL_KEYS
-                    ] ?? "importer.candidate.relationQuality",
-                  ),
-                )
-                .join(" · ")}
-            </p>
-          </div>
-        )}
+                {candidate.frontmatter.description && (
+                  <div className="flex gap-2 tablet:col-span-2 desktop:col-span-2">
+                    <dt className="shrink-0 text-xs text-muted">
+                      {t("importer.candidate.description")}
+                    </dt>
+                    <dd className="text-primary">
+                      {candidate.frontmatter.description}
+                    </dd>
+                  </div>
+                )}
+                {candidate.frontmatter.relaciones.length > 0 && (
+                  <div className="flex gap-2 tablet:col-span-2 desktop:col-span-2">
+                    <dt className="shrink-0 text-xs text-muted">
+                      {t("importer.candidate.relations")}
+                    </dt>
+                    <dd className="flex flex-wrap gap-1">
+                      {candidate.frontmatter.relaciones.map((rel) => (
+                        <span
+                          key={rel}
+                          className="rounded-full border border-edge bg-surface-raised px-2 py-0.5 font-mono text-xs text-primary"
+                        >
+                          {rel}
+                        </span>
+                      ))}
+                    </dd>
+                  </div>
+                )}
+              </dl>
+            </div>
+          )}
+        </section>
 
         {candidate.media_diagnostics.length > 0 && (
           <div className="mt-3" data-testid={`media-diagnostics-${candidate.candidate_id}`}>
@@ -2323,6 +3398,16 @@ function CandidateCard({
                 </span>
               )}
             </p>
+            {unresolvedMediaSpans.length > 0 && (
+              <p
+                data-testid={`media-warning-${candidate.candidate_id}`}
+                className="mt-1 text-xs text-action"
+              >
+                {t("importer.candidate.unresolvedMedia", {
+                  count: unresolvedMediaSpans.length,
+                })}
+              </p>
+            )}
             <ul className="mt-2 flex flex-col gap-2">
               {candidate.media_diagnostics.map((diag) => (
                 <li
@@ -2342,23 +3427,6 @@ function CandidateCard({
                       {diag.target_path}
                     </span>
                   )}
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-        {hasIssues && (
-          <div className="mt-3 rounded-md border border-action/40 bg-action/5 p-3">
-            <p className="text-xs font-medium text-action">
-              {t("importer.candidate.okfPending")}
-            </p>
-            <ul className="mt-1 list-disc pl-4 text-xs text-muted">
-              {candidate.okf_issues.map((issue, index) => (
-                <li key={index}>
-                  {typeof issue.message === "string"
-                    ? issue.message
-                    : JSON.stringify(issue)}
                 </li>
               ))}
             </ul>
@@ -2434,6 +3502,94 @@ function CandidateCard({
             </ul>
           </div>
         )}
+        <details
+          data-testid={`technical-details-${candidate.candidate_id}`}
+          className="mt-3 rounded-md border border-edge bg-surface p-2"
+        >
+          <summary className="cursor-pointer px-1 py-1 text-xs font-medium text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50 [&::-webkit-details-marker]:hidden">
+            {t("importer.candidate.technicalDetails")}
+          </summary>
+          <div className="mt-2 px-1 pb-1">
+        {fmBadge && (
+          <p
+            data-testid={`frontmatter-state-${candidate.candidate_id}`}
+            className="mb-2 px-1 text-xs text-muted"
+          >
+            {t("importer.candidate.metadataOrigin")}:{" "}
+            <span className="text-primary">{t(fmBadge.labelKey)}</span>
+          </p>
+        )}
+        <dl
+          data-testid={`candidate-meta-${candidate.candidate_id}`}
+          className="grid grid-cols-1 gap-x-6 gap-y-1 text-small tablet:grid-cols-2 desktop:grid-cols-2"
+        >
+          <div>
+            <dt className="text-xs text-muted">{t("importer.candidate.origin")}</dt>
+            <dd className="text-primary">{candidate.provenance.source_path}</dd>
+          </div>
+          {candidate.canonical_id && (
+            <div data-testid={`canonical-id-${candidate.candidate_id}`}>
+              <dt className="text-xs text-muted">{t("importer.candidate.canonicalId")}</dt>
+              <dd className="break-words font-mono text-primary">
+                {candidate.canonical_id}
+              </dd>
+            </div>
+          )}
+          {candidate.provenance.heading_path && (
+            <div>
+              <dt className="text-xs text-muted">{t("importer.candidate.originSection")}</dt>
+              <dd className="text-primary">
+                {candidate.provenance.heading_path}
+              </dd>
+            </div>
+          )}
+          {candidate.provenance.nearby_text_anchor && (
+            <div>
+              <dt className="text-xs text-muted">{t("importer.candidate.nearbyContext")}</dt>
+              <dd className="truncate text-muted" title={candidate.provenance.nearby_text_anchor}>
+                {candidate.provenance.nearby_text_anchor}
+              </dd>
+            </div>
+          )}
+          <div>
+            <dt className="text-xs text-muted">{t("importer.candidate.size")}</dt>
+            <dd className="text-primary">{formatBytes(candidate.size_bytes)}</dd>
+          </div>
+        </dl>
+
+        {candidate.content_preview && (
+          <div className="mt-3">
+            <p className="text-xs text-muted">{t("importer.candidate.preview")}</p>
+            <pre className="mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap rounded-md border border-edge bg-surface p-3 text-xs text-muted">
+              {candidate.content_preview}
+            </pre>
+          </div>
+        )}
+
+        {candidate.relation_quality && candidate.relation_quality.length > 0 && (
+          <div
+            className="mt-3"
+            data-testid={`relation-quality-${candidate.candidate_id}`}
+          >
+            <p className="text-xs text-muted">
+              {t("importer.candidate.relationQuality")}
+            </p>
+            <p className="mt-1 text-xs text-muted">
+              {candidate.relation_quality
+                .map((tag) =>
+                  t(
+                    RELATION_QUALITY_LABEL_KEYS[
+                      tag as keyof typeof RELATION_QUALITY_LABEL_KEYS
+                    ] ?? "importer.candidate.relationQuality",
+                  ),
+                )
+                .join(" · ")}
+            </p>
+          </div>
+        )}
+
+          </div>
+        </details>
       </div>
     </details>
   );
@@ -2661,7 +3817,7 @@ function ImagePlacementRow({
   return (
     <li
       className={cn(
-        "flex flex-col gap-2 rounded-md border p-3 tablet:flex-row tablet:items-start",
+        "flex flex-col gap-2 rounded-md border p-3 tablet:flex-row tablet:items-start desktop:flex-row desktop:items-start",
         ambiguous ? "border-action/50 bg-action/5" : "border-edge bg-surface",
       )}
     >
@@ -2761,7 +3917,7 @@ function ResultPanel({
   const { t } = useAppLanguage();
   if (!job) {
     return (
-      <div className="col-span-full">
+      <div className="col-span-full mt-5">
         <div className="rounded-lg border border-edge bg-surface-raised p-6">
           <p className="text-body text-muted">
             {t("importer.result.noState")}
@@ -2799,7 +3955,7 @@ function ResultPanel({
   const papeleraEntries = outcomes.filter((o) => o.papelera_entry);
 
   return (
-    <div className="col-span-full">
+    <div className="col-span-full mt-5">
       <div
         className={cn(
           "rounded-lg border p-6",

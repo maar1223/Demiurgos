@@ -421,6 +421,15 @@ class Candidate(BaseModel):
     # job's ``sections`` map. Empty for legacy jobs or files without a map
     # entry — ``resolve_target`` then falls through to the source-path branch.
     section: str = ""
+    # Auto-section classifier provenance: ``auto`` (detected), ``file``
+    # (explicit API override), ``author`` (chosen in review). Confidence is
+    # ``high``/``medium``/``low``; low adds the advisory ``section-ambiguous``
+    # issue so the ficha lands in "Requiere tu decisión".
+    section_origin: str = ""
+    section_confidence: str = ""
+    # Prior target path that may hold an executed copy in another section; the
+    # executor moves it to the trash when the author changes destination.
+    previous_target: str = ""
     # Tree-aware materialized path (import folder rule): the exact relative
     # target computed at analysis from the heading tree (folder only when the
     # heading has children or is H1; a childless heading at level > 1 lands
@@ -454,6 +463,10 @@ class Approval(BaseModel):
     digest: str
     token: str
     group_ids: list[str] = Field(default_factory=list)
+    #: Explicit candidate scope bound to the approval. Empty preserves the
+    #: legacy "all candidates" behavior; a non-empty list limits execution
+    #: to exactly these candidates (per-ficha include/exclude in review).
+    included_candidate_ids: list[str] = Field(default_factory=list)
     issued_at: str = ""
     expires_at: str = ""
     consumed: bool = False

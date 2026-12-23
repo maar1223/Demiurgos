@@ -531,14 +531,32 @@ class ImportService:
 
     def issue_approval(self, job: ImportJob, principal: str,
                        group_ids: list[str],
-                       suggestion_ids: list[str] | None = None) -> Approval:
+                       suggestion_ids: list[str] | None = None,
+                       included_candidate_ids: list[str] | None = None) -> Approval:
         """Issue a server-owned, digest-bound, expiring approval token.
 
         ``suggestion_ids`` (slice 2) is bound to the approval so a stale,
         expired, or replayed token cannot resurrect a prior decision. An
         absent/empty list preserves the legacy no-enrichment path; the
         deterministic digest stays over ``identity:source_hash`` only.
+
+        ``included_candidate_ids`` binds the per-ficha selection made in
+        review (forward-only wizard: "incluir como borrador" vs "dejar
+        fuera"). An absent/empty list preserves the legacy behavior in which
+        execute considers every candidate. Unknown IDs are rejected so a
+        stale selection can never silently widen or narrow the import.
         """
+        included = [
+            str(cid) for cid in (included_candidate_ids or []) if str(cid)
+        ]
+        if included:
+            known = {
+                c.candidate_id for c in self.store.candidates_for(job.job_id)
+            }
+            unknown = sorted(set(included) - known)
+            if unknown:
+                raise ValueError(
+                    "unknown included candidate ids: " + ", ".join(unknown))
         digest = self.candidate_digest(job)
         token = secrets.token_hex(16)
         issued = self._now().isoformat()
@@ -547,6 +565,7 @@ class ImportService:
             approval_id=uuid.uuid4().hex,
             job_id=job.job_id, principal=principal, revision=job.revision,
             digest=digest, token=token, group_ids=list(group_ids),
+            included_candidate_ids=included,
             suggestion_ids=list(suggestion_ids or []),
             issued_at=issued, expires_at=expires,
         )
@@ -595,7 +614,8 @@ class ImportService:
         applied. The patched ``content_preview`` is the single source of
         truth fed to the canonical write.
         """
-        self.validate_approval(job, principal, digest, token)
+        approval = self.validate_approval(job, principal, digest, token)
+        included_ids = set(approval.included_candidate_ids or [])
         approved_ids = list(suggestion_ids or [])
         self.store.mark_approval_consumed(job.job_id, token)
         self.store.update_job(job.job_id, expected_revision=job.revision,
@@ -668,6 +688,8 @@ class ImportService:
         outcomes: list[ExecutionOutcome] = []
         try:
             for candidate in self.store.candidates_for(job.job_id):
+                if included_ids and candidate.candidate_id not in included_ids:
+                    continue
                 # Apply approved suggestions to a copy of the candidate so
                 # the gated write sees the patched preview; the stored
                 # candidate row remains advisory-only (digest unchanged).
@@ -698,6 +720,9 @@ class ImportService:
                     approved_vision_ids=approved_vision_ids,
                     default_status=ficha_status,
                 )
+                if outcome.written and candidate.previous_target:
+                    self._retire_previous_target(
+                        job.world, candidate.previous_target, outcome.target)
                 outcomes.append(outcome)
                 self.store.add_item(ItemOutcome(
                     item_id=uuid.uuid4().hex,
@@ -713,6 +738,8 @@ class ImportService:
             # occurred before the outage remain tracked by the failed job; no
             # untracked canon write escapes the gated flow.
             for candidate in self.store.candidates_for(job.job_id):
+                if included_ids and candidate.candidate_id not in included_ids:
+                    continue
                 if not any(o.candidate_id == candidate.candidate_id
                            for o in outcomes):
                     self.store.add_item(ItemOutcome(
@@ -954,6 +981,66 @@ class ImportService:
             logger.warning(
                 "relations: could not record verified evidence for %s: %s",
                 candidate.candidate_id, exc)
+
+    def _retire_previous_target(self, world: str, previous: str,
+                                new_target: str) -> None:
+        """Move a prior executed copy to the trash after a section move.
+
+        Best-effort: snapshot to ``.papelera`` (30-day recovery), remove the
+        old file, prune now-empty folders up to the section root, and drop
+        its entry from the old section's ``_order.json``.
+        """
+        prev = (previous or "").replace("\\", "/").strip()
+        if not prev or prev == new_target:
+            return
+        parts = prev.split("/")
+        if len(parts) < 2 or parts[0] not in _VALID_SECTIONS:
+            return
+        mundo_dir = self._mundo_dir(world)
+        try:
+            old_full = (mundo_dir / prev).resolve()
+            old_full.relative_to(mundo_dir.resolve())
+        except (OSError, ValueError):
+            return
+        if not old_full.is_file() or old_full.is_symlink():
+            return
+        section = parts[0]
+        rel_in_section = "/".join(parts[1:])
+        try:
+            content = old_full.read_text(encoding="utf-8")
+        except OSError:
+            return
+        try:
+            snapshot_to_papelera(
+                mundo_dir, section, rel_in_section, content, world)
+        except Exception:  # noqa: BLE001 — never fail canon write on cleanup
+            return
+        try:
+            old_full.unlink()
+        except OSError:
+            return
+        section_dir = mundo_dir / section
+        parent = old_full.parent
+        while parent != section_dir and parent.is_dir():
+            try:
+                parent.rmdir()
+            except OSError:
+                break
+            parent = parent.parent
+        manifest = section_dir / "_order.json"
+        if manifest.is_file():
+            try:
+                data = json.loads(manifest.read_text(encoding="utf-8"))
+                if isinstance(data, list):
+                    filtered = [item for item in data if item != rel_in_section]
+                    if filtered != data:
+                        atomic_write(
+                            manifest,
+                            json.dumps(filtered, ensure_ascii=False, indent=2)
+                            + "\n",
+                        )
+            except (OSError, ValueError):
+                pass
 
     def _execute_candidate(self, job: ImportJob, candidate: Candidate,
                            vision_by_path: dict[str, dict] | None = None,

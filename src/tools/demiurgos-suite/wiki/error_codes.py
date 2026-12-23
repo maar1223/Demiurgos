@@ -59,6 +59,10 @@ REGISTRY: dict[str, ErrorSpec] = {
         "import.bad_state", 409, "Job not in an intake state"),
     "import.invalid_decision": ErrorSpec(
         "import.invalid_decision", 400, "Invalid decision"),
+    "import.invalid_candidate": ErrorSpec(
+        "import.invalid_candidate", 400, "Invalid candidate_id"),
+    "import.too_many_changes": ErrorSpec(
+        "import.too_many_changes", 413, "Too many section changes"),
     "import.not_configured": ErrorSpec(
         "import.not_configured", 501, "Service not configured"),
     "import.approval_denied": ErrorSpec(

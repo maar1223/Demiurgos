@@ -33,6 +33,7 @@ vi.mock("@/api/importer", () => ({
   rollbackImportJob: vi.fn(),
   deleteImportJob: vi.fn(),
   postReviewDecisions: vi.fn(),
+  updateImportSections: vi.fn(),
   IMPORT_CHUNK_BYTES: 512 * 1024,
   IMPORT_MAX_FILE_BYTES: 500 * 1024 * 1024,
   IMPORT_MAX_JOB_BYTES: 5 * 1024 * 1024 * 1024,
@@ -61,6 +62,7 @@ import {
   listImportJobs,
   postReviewDecisions,
   streamImportFile,
+  updateImportSections,
 } from "@/api/importer";
 
 const world = { name: "mundo", path: "/mundo", lore_count: 1, character_count: 0, reference_count: 0 };
@@ -120,6 +122,10 @@ function candidate(overrides: Partial<ImportCandidate> = {}): ImportCandidate {
     // clean; per-test overrides attach enrichment payloads where relevant.
     enrichment_json: null,
     enrichment_status: "disabled",
+    section: "lore",
+    section_origin: "auto",
+    section_confidence: "high",
+    target_resolution: null,
     ...overrides,
   };
 }
@@ -168,6 +174,12 @@ async function selectFileAndAnalyze(fileName = "planos.md") {
   await screen.findByRole("heading", { name: tEs("importer.heading.review") });
 }
 
+/** Advance the review wizard from Revisar → Destinos → Importar. */
+function goToImportStage() {
+  fireEvent.click(screen.getByTestId("review-continue"));
+  fireEvent.click(screen.getByTestId("review-continue"));
+}
+
 describe("WorldImporter — accessible, preservation-first workflow (slice 3)", () => {
   beforeEach(() => {
     (useWorlds as Mock).mockReturnValue({
@@ -186,26 +198,30 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     window.sessionStorage.clear();
   });
 
-  it("keeps the write action disabled until an explicit approval", async () => {
+  it("includes ready fichas by default and confirms with the included candidate ids", async () => {
     mockAnalyzeToReview([candidate()]);
     renderImporter();
 
-    // Select step: read-only action is labeled as such.
     const analyze = screen.getByRole("button", { name: /Analizar \(solo lectura\)/ });
     expect(analyze).toBeDisabled();
 
     await selectFileAndAnalyze();
 
-    // Review step: approval is required and the write action does NOT
-    // exist until an explicit approval binds the reviewed diagnosis.
-    expect(
-      screen.getByRole("button", { name: /Aprobar grupos seleccionados/ }),
-    ).toBeDisabled();
-    expect(
-      screen.queryByRole("button", { name: "Importar" }),
-    ).not.toBeInTheDocument();
+    // Review module: the ready ficha is included automatically.
+    expect(screen.getByTestId("candidate-summary-c1")).toHaveTextContent(
+      "lista para importar",
+    );
+    fireEvent.click(screen.getByTestId("review-continue"));
+    fireEvent.click(screen.getByTestId("review-continue"));
 
-    // Explicitly approve a group → the write action appears enabled.
+    expect(screen.getByTestId("import-summary")).toHaveTextContent(
+      "1 ficha lista para importar.",
+    );
+    const cta = screen.getByTestId("import-cta");
+    expect(cta).toHaveTextContent("Importar 1 ficha");
+    expect(cta).toBeEnabled();
+    expect(executeImport).not.toHaveBeenCalled();
+
     const approval: ImportApprovalResponse = {
       approval_id: "a1",
       token: "tok-1",
@@ -213,18 +229,227 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
       expires_at: "2026-01-01T00:30:00",
     };
     (approveImportGroups as Mock).mockResolvedValue(approval);
-    fireEvent.click(
-      screen.getByRole("checkbox", { name: /Contenido de fichas/ }),
-    );
-    fireEvent.click(
-      screen.getByRole("button", { name: /Aprobar grupos seleccionados/ }),
-    );
+    (executeImport as Mock).mockResolvedValue({
+      job: job({ state: "completed" }),
+      outcomes: [],
+    });
 
-    await screen.findByText(/Aprobaste 1 grupo/);
-    expect(screen.getByRole("button", { name: "Importar" })).toBeEnabled();
+    fireEvent.click(cta);
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText(/Se importará: 1 ficha/),
+    ).toBeInTheDocument();
+    expect(approveImportGroups).not.toHaveBeenCalled();
+    expect(executeImport).not.toHaveBeenCalled();
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Importar 1 ficha" }),
+    );
+    await waitFor(() => {
+      expect(approveImportGroups).toHaveBeenCalledWith(
+        "mundo",
+        expect.any(String),
+        ["fichas"],
+        [],
+        ["c1"],
+      );
+    });
+    await waitFor(() => {
+      expect(executeImport).toHaveBeenCalledWith(
+        "mundo",
+        expect.any(String),
+        "digest1",
+        "tok-1",
+        [],
+      );
+    });
   });
 
-  it("flags ambiguous image placements for review and excludes them from auto groups", async () => {
+  it("opens one card at a time, collapses a decided card and marks it green", async () => {
+    mockAnalyzeToReview([
+      candidate({
+        candidate_id: "c1",
+        display_title: "El Mercado de Arcilla",
+        status: "conflict",
+        frontmatter: {
+          title: "El Mercado de Arcilla",
+          type: "evento",
+          description: "",
+          relaciones: [],
+          state: "generated",
+        },
+        okf_issues: [
+          {
+            code: "missing-minimum",
+            message: "missing temporal",
+            field: "date, fecha, orden, temporal",
+          },
+        ],
+      }),
+      candidate({
+        candidate_id: "c2",
+        display_title: "Hermana Mira",
+        normalized_identity: "Hermana Mira",
+        status: "conflict",
+        frontmatter: {
+          title: "Hermana Mira",
+          type: "personaje",
+          description: "",
+          relaciones: [],
+          state: "generated",
+        },
+        okf_issues: [
+          {
+            code: "missing-minimum",
+            message: "missing desire",
+            field: "deseo, motivación",
+          },
+        ],
+      }),
+      candidate({
+        candidate_id: "c3",
+        display_title: "Vado Ceniza",
+        normalized_identity: "Vado Ceniza",
+      }),
+    ]);
+    renderImporter();
+    await selectFileAndAnalyze();
+
+    const cardOf = (id: string) =>
+      screen
+        .getByTestId(`candidate-summary-${id}`)
+        .closest("details") as HTMLDetailsElement;
+
+    // Only the first pending ficha is open; the rest stay collapsed. The
+    // auto-open runs in an effect after the review renders, so wait for it.
+    await waitFor(() => {
+      expect(cardOf("c1").open).toBe(true);
+      expect(cardOf("c2").open).toBe(false);
+      expect(cardOf("c3").open).toBe(false);
+    });
+    expect(cardOf("c1")).toHaveAttribute("data-decision", "pending");
+    expect(screen.getByTestId("candidate-state-c1")).toHaveTextContent(
+      "falta decidir",
+    );
+
+    // Deciding c1 folds it with a green frame and opens the next pending one.
+    fireEvent.click(
+      within(screen.getByTestId("review-decision-c1")).getByRole("radio", {
+        name: /Incluir como borrador/,
+      }),
+    );
+    expect(cardOf("c1").open).toBe(false);
+    expect(cardOf("c1")).toHaveAttribute("data-decision", "include");
+    expect(cardOf("c1").className).toContain("border-status-success");
+    expect(screen.getByTestId("candidate-state-c1")).toHaveTextContent(
+      "incluida como borrador",
+    );
+    expect(cardOf("c2").open).toBe(true);
+
+    // Deciding c2 leaves every card folded and both states visible.
+    fireEvent.click(
+      within(screen.getByTestId("review-decision-c2")).getByRole("radio", {
+        name: /Dejar fuera/,
+      }),
+    );
+    expect(cardOf("c2").open).toBe(false);
+    expect(cardOf("c2")).toHaveAttribute("data-decision", "exclude");
+    expect(cardOf("c2").className).toContain("border-status-error");
+    expect(cardOf("c2").className).not.toContain("border-status-success");
+    expect(screen.getByTestId("candidate-state-c2")).toHaveTextContent(
+      "dejada fuera",
+    );
+    expect(
+      within(screen.getByTestId("review-decision-c2"))
+        .getByRole("radio", { name: /Dejar fuera/ })
+        .closest("label")?.className,
+    ).toContain("border-status-error");
+    expect(screen.getByTestId("review-decision-c2").className).toContain(
+      "border-status-error/60",
+    );
+    expect(screen.getByTestId("review-decision-c1").className).toContain(
+      "border-status-success/60",
+    );
+    expect(cardOf("c1").open).toBe(false);
+    expect(cardOf("c3").open).toBe(false);
+  });
+
+  it("scrolls the newly opened ficha into view from its title", async () => {
+    const proto = HTMLElement.prototype as unknown as {
+      scrollIntoView?: unknown;
+    };
+    const original = proto.scrollIntoView;
+    const scrollSpy = vi.fn();
+    proto.scrollIntoView = scrollSpy;
+    try {
+      mockAnalyzeToReview([
+        candidate({
+          candidate_id: "c1",
+          display_title: "El Mercado de Arcilla",
+          status: "conflict",
+          frontmatter: {
+            title: "El Mercado de Arcilla",
+            type: "evento",
+            description: "",
+            relaciones: [],
+            state: "generated",
+          },
+          okf_issues: [
+            {
+              code: "missing-minimum",
+              message: "missing temporal",
+              field: "date, fecha, orden, temporal",
+            },
+          ],
+        }),
+        candidate({
+          candidate_id: "c2",
+          display_title: "Hermana Mira",
+          normalized_identity: "Hermana Mira",
+          status: "conflict",
+          frontmatter: {
+            title: "Hermana Mira",
+            type: "personaje",
+            description: "",
+            relaciones: [],
+            state: "generated",
+          },
+          okf_issues: [
+            {
+              code: "missing-minimum",
+              message: "missing desire",
+              field: "deseo, motivación",
+            },
+          ],
+        }),
+      ]);
+      renderImporter();
+      await selectFileAndAnalyze();
+
+      // The initial pending card does not jump the page on load.
+      expect(scrollSpy).not.toHaveBeenCalled();
+
+      fireEvent.click(
+        within(screen.getByTestId("review-decision-c1")).getByRole("radio", {
+          name: /Incluir como borrador/,
+        }),
+      );
+
+      expect(scrollSpy).toHaveBeenCalledWith({
+        behavior: "smooth",
+        block: "start",
+      });
+      const nextCard = screen
+        .getByTestId("candidate-summary-c2")
+        .closest("details");
+      const contexts = scrollSpy.mock.contexts as unknown[];
+      expect(contexts[contexts.length - 1]).toBe(nextCard);
+    } finally {
+      proto.scrollIntoView = original;
+    }
+  });
+
+  it("flags ambiguous image placements for review and includes them as drafts by default", async () => {
     mockAnalyzeToReview([
       candidate({
         images: [
@@ -242,23 +467,114 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     renderImporter();
     await selectFileAndAnalyze();
 
-    // Ambiguous placements are never auto-approved: they belong to the
-    // explicit review group, not the contextual-images group.
-    expect(
-      screen.getByText(/Imágenes contextuales \(0\)/),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/Requiere tu decisión \(1\)/),
-    ).toBeInTheDocument();
+    // The candidate detail flags the ambiguous placement for review.
     expect(screen.getByText("requiere revisión")).toBeInTheDocument();
-
-    // The review group is not selected by default.
+    // Flagged ficha opens undecided: Continue is blocked until a choice.
+    const decision = screen.getByTestId("review-decision-c1");
     expect(
-      screen.getByRole("checkbox", { name: /Requiere tu decisión/ }),
+      within(decision).getByRole("radio", { name: /Incluir como borrador/ }),
     ).not.toBeChecked();
     expect(
-      screen.getByRole("button", { name: /Aprobar grupos seleccionados/ }),
-    ).toBeDisabled();
+      within(decision).getByRole("radio", { name: /Dejar fuera/ }),
+    ).not.toBeChecked();
+    expect(screen.getByTestId("review-decision-c1")).toHaveTextContent(
+      "Falta decidir esta ficha.",
+    );
+    expect(screen.getByTestId("review-continue")).toBeDisabled();
+
+    fireEvent.click(
+      within(decision).getByRole("radio", { name: /Incluir como borrador/ }),
+    );
+    expect(
+      within(decision).getByRole("radio", { name: /Incluir como borrador/ }),
+    ).toBeChecked();
+    expect(screen.getByTestId("candidate-state-c1")).toHaveTextContent(
+      "borrador",
+    );
+
+    goToImportStage();
+    expect(screen.getByTestId("import-summary")).toHaveTextContent(
+      "1 ficha se importará como borrador",
+    );
+    expect(screen.getByTestId("import-cta")).toHaveTextContent(
+      "Importar 1 ficha",
+    );
+  });
+
+  it("excludes a flagged ficha from approval and import when left out", async () => {
+    mockAnalyzeToReview([
+      candidate({
+        candidate_id: "c1",
+        display_title: "El Mercado de Arcilla",
+        status: "conflict",
+        frontmatter: {
+          title: "El Mercado de Arcilla",
+          type: "evento",
+          description: "",
+          relaciones: [],
+          state: "generated",
+        },
+        okf_issues: [
+          {
+            code: "missing-minimum",
+            message:
+              "Entity of type 'evento' is missing a required minimum; expected one of: date, fecha, orden, temporal.",
+            field: "date, fecha, orden, temporal",
+          },
+        ],
+      }),
+      candidate({
+        candidate_id: "c2",
+        display_title: "Vado Ceniza",
+        normalized_identity: "Vado Ceniza",
+      }),
+    ]);
+    renderImporter();
+    await selectFileAndAnalyze();
+
+    const decision = screen.getByTestId("review-decision-c1");
+    fireEvent.click(
+      within(decision).getByRole("radio", { name: /Dejar fuera/ }),
+    );
+    expect(screen.getByTestId("candidate-state-c1")).toHaveTextContent(
+      "dejada fuera",
+    );
+
+    goToImportStage();
+    const summary = screen.getByTestId("import-summary");
+    expect(summary).toHaveTextContent("1 ficha lista para importar.");
+    expect(summary).toHaveTextContent(
+      "1 ficha quedó fuera de esta importación.",
+    );
+    expect(screen.getByTestId("import-cta")).toHaveTextContent(
+      "Importar 1 ficha",
+    );
+
+    const approval: ImportApprovalResponse = {
+      approval_id: "a1",
+      token: "tok-1",
+      digest: "digest1",
+      expires_at: "2026-01-01T00:30:00",
+    };
+    (approveImportGroups as Mock).mockResolvedValue(approval);
+    (executeImport as Mock).mockResolvedValue({
+      job: job({ state: "completed" }),
+      outcomes: [],
+    });
+    fireEvent.click(screen.getByTestId("import-cta"));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Importar 1 ficha" }),
+    );
+    await waitFor(() => {
+      expect(approveImportGroups).toHaveBeenCalledWith(
+        "mundo",
+        expect.any(String),
+        ["fichas"],
+        [],
+        ["c2"],
+      );
+    });
   });
 
   it("surfaces DOCX position metadata and actionable warnings in image review (PR2)", async () => {
@@ -454,99 +770,537 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     ).toBeInTheDocument();
   });
 
-  it("renders a section dropdown per selected file with the classifier options (BLOQUE 1 piece 1)", async () => {
+  it("does not ask for a section upfront and explains automatic classification", async () => {
+    mockAnalyzeToReview([candidate()]);
     renderImporter();
     await screen.findByRole("heading", { name: "Importar contenido" });
     const input = screen.getByLabelText("Selección de fuentes");
     fireEvent.change(input, {
       target: {
-        files: [
-          new File(["abc"], "planos.md"),
-          new File(["def"], "personas.md"),
+        files: [new File(["abc"], "planos.md"), new File(["def"], "personas.md")],
+      },
+    });
+
+    expect(
+      await screen.findByText(tEs("importer.select.autoSectionHint")),
+    ).toBeInTheDocument();
+    // No per-file section dropdown in the selection step.
+    expect(screen.queryAllByRole("combobox")).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole("button", { name: /Analizar/ }));
+    await screen.findByRole("heading", { name: tEs("importer.heading.review") });
+    const createCall = (createImportJob as Mock).mock.calls[0];
+    expect(createCall[1]).not.toHaveProperty("sections");
+  });
+
+  it("shows auto-classified destinations and changes a branch section in review", async () => {
+    const lore = candidate({
+      candidate_id: "c1",
+      normalized_identity: "Vado Ceniza",
+      canonical_id: "Vado Ceniza",
+      display_title: "Vado Ceniza",
+      section: "lore",
+      target_resolution: {
+        canonical_path: "lore/vado-ceniza/vado-ceniza.md",
+        status: "resolved",
+      },
+    });
+    const character = candidate({
+      candidate_id: "c2",
+      normalized_identity: "Hermana Mira",
+      canonical_id: "Hermana Mira",
+      display_title: "Hermana Mira",
+      section: "personajes",
+      section_confidence: "high",
+      target_resolution: {
+        canonical_path: "personajes/hermana-mira/hermana-mira.md",
+        status: "resolved",
+      },
+    });
+    const moved = {
+      ...character,
+      section: "referencias",
+      section_origin: "author",
+      target_resolution: {
+        canonical_path: "referencias/hermana-mira/hermana-mira.md",
+        status: "resolved",
+      },
+    };
+    mockAnalyzeToReview([lore, character]);
+    (updateImportSections as Mock).mockResolvedValue({
+      updated: 1,
+      candidates: [moved],
+      job: job({ revision: 2 }),
+      digest: "digest1",
+    });
+    renderImporter();
+    await screen.findByRole("heading", { name: "Importar contenido" });
+    fireEvent.change(screen.getByLabelText("Selección de fuentes"), {
+      target: { files: [new File(["abc"], "enciclopedia.md")] },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Analizar/ }));
+    await screen.findByRole("heading", { name: tEs("importer.heading.review") });
+    fireEvent.click(screen.getByTestId("review-continue"));
+
+    expect(screen.getByTestId("import-destinations")).toBeInTheDocument();
+    expect(screen.getByTestId("destination-summary")).toHaveTextContent("2 fichas");
+    expect(screen.getByTestId("destination-summary")).toHaveTextContent("Lore 1");
+    expect(screen.getByTestId("destination-summary")).toHaveTextContent(
+      "Personajes 1",
+    );
+    expect(screen.getByTestId("destination-branch-lore")).toHaveTextContent(
+      "Vado Ceniza",
+    );
+    expect(screen.getByTestId("destination-branch-personajes")).toHaveTextContent(
+      "Hermana Mira",
+    );
+    expect(screen.getByTestId("destination-branch-personajes")).toHaveTextContent(
+      "1 ficha",
+    );
+    expect(screen.getByTestId("destination-branch-personajes")).not.toHaveTextContent(
+      "1 fichas",
+    );
+    expect(screen.getByTestId("destination-mapping-c1")).toHaveTextContent(
+      "lore/vado-ceniza/vado-ceniza.md",
+    );
+
+    const groupSelect = screen.getByLabelText("Sección para Hermana Mira");
+    expect(groupSelect).toHaveValue("personajes");
+    fireEvent.change(groupSelect, { target: { value: "referencias" } });
+    await waitFor(() =>
+      expect(updateImportSections).toHaveBeenCalledWith("mundo", "job1", [
+        { candidate_id: "c2", section: "referencias" },
+      ]),
+    );
+    fireEvent.click(screen.getByTestId("review-back"));
+    expect(
+      screen.getByTestId("destination-path-c2"),
+    ).toHaveTextContent("referencias/hermana-mira/hermana-mira.md");
+  });
+
+  it("separates destinations by branch and surfaces unassigned fiches", async () => {
+    mockAnalyzeToReview([
+      candidate({
+        candidate_id: "c1",
+        display_title: "Vado Ceniza",
+        normalized_identity: "Vado Ceniza",
+        section: "lore",
+      }),
+      candidate({
+        candidate_id: "c2",
+        display_title: "Sin destino",
+        normalized_identity: "Sin destino",
+        section: "",
+      }),
+    ]);
+    renderImporter();
+    await selectFileAndAnalyze();
+    fireEvent.click(screen.getByTestId("review-continue"));
+
+    expect(screen.getByTestId("destination-branch-lore")).toHaveTextContent(
+      "Vado Ceniza",
+    );
+    expect(screen.getByTestId("destination-branch-unassigned")).toHaveTextContent(
+      "Sin destino",
+    );
+    expect(screen.getByTestId("destination-summary")).toHaveTextContent(
+      "Sin sección 1",
+    );
+  });
+
+  it("lets the author change one ficha destination from the candidate detail", async () => {
+    const lore = candidate({
+      candidate_id: "c1",
+      normalized_identity: "Vado Ceniza",
+      canonical_id: "Vado Ceniza",
+      display_title: "Vado Ceniza",
+      section: "lore",
+    });
+    mockAnalyzeToReview([lore]);
+    (updateImportSections as Mock).mockResolvedValue({
+      updated: 1,
+      candidates: [
+        {
+          ...lore,
+          section: "personajes",
+          section_origin: "author",
+          target_resolution: {
+            canonical_path: "personajes/vado-ceniza/vado-ceniza.md",
+            status: "resolved",
+          },
+        },
+      ],
+      job: job({ revision: 2 }),
+      digest: "digest1",
+    });
+    renderImporter();
+    await screen.findByRole("heading", { name: "Importar contenido" });
+    fireEvent.change(screen.getByLabelText("Selección de fuentes"), {
+      target: { files: [new File(["abc"], "enciclopedia.md")] },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Analizar/ }));
+    await screen.findByRole("heading", { name: tEs("importer.heading.review") });
+
+    const select = screen.getByLabelText("Sección destino de Vado Ceniza");
+    fireEvent.change(select, { target: { value: "personajes" } });
+    await waitFor(() =>
+      expect(updateImportSections).toHaveBeenCalledWith("mundo", "job1", [
+        { candidate_id: "c1", section: "personajes" },
+      ]),
+    );
+  });
+
+  it("shows one review module at a time and advances forward with Continuar", async () => {
+    mockAnalyzeToReview([
+      candidate({
+        candidate_id: "c1",
+        display_title: "El Mercado de Arcilla",
+        status: "conflict",
+        okf_issues: [
+          {
+            code: "missing-minimum",
+            message:
+              "Entity of type 'evento' is missing a required minimum; expected one of: date, fecha, orden, temporal.",
+            field: "date, fecha, orden, temporal",
+          },
         ],
-      },
-    });
-
-    const selects = await screen.findAllByRole("combobox");
-    expect(selects).toHaveLength(2);
-    const options = Array.from(selects[0].querySelectorAll("option")).map(
-      (o) => o.value,
-    );
-    expect(options).toEqual(["lore", "personajes", "referencias"]);
-    // ``sagas`` must NOT be offered (its retirement is a separate change).
-    expect(options).not.toContain("sagas");
-  });
-
-  it("pre-fills the dropdown from the content heuristic (BLOQUE 1 piece 1)", async () => {
+      }),
+      candidate({
+        candidate_id: "c2",
+        display_title: "Vado Ceniza",
+        normalized_identity: "Vado Ceniza",
+      }),
+    ]);
     renderImporter();
-    await screen.findByRole("heading", { name: "Importar contenido" });
-    const input = screen.getByLabelText("Selección de fuentes");
-    fireEvent.change(input, {
-      target: {
-        files: [new File(["El glosario de términos"], "referencias.md")],
-      },
-    });
+    await selectFileAndAnalyze();
 
-    const dropdown = await screen.findByLabelText("Sección de referencias.md");
-    await waitFor(() => expect(dropdown).toHaveValue("referencias"));
-  });
+    // Stage 1: only the review module is rendered; the single header
+    // progress trail tracks the active stage.
+    const currentStep = () =>
+      screen.getByTestId("import-steps").querySelector(
+        'li[aria-current="step"]',
+      )?.textContent ?? "";
+    expect(screen.queryByTestId("review-stages")).not.toBeInTheDocument();
+    expect(currentStep()).toContain("Revisar fichas");
+    expect(
+      screen.getByRole("heading", { name: "Revisa las fichas" }),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("candidate-summary-c2")).toBeInTheDocument();
+    expect(screen.queryByTestId("import-destinations")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("import-cta")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("review-back")).not.toBeInTheDocument();
+    expect(screen.getByTestId("authoring-guide")).not.toHaveAttribute("open");
 
-  it("defaults the dropdown to lore when the content has no signal (BLOQUE 1 piece 1)", async () => {
-    renderImporter();
-    await screen.findByRole("heading", { name: "Importar contenido" });
-    const input = screen.getByLabelText("Selección de fuentes");
-    fireEvent.change(input, {
-      target: { files: [new File(["Un texto neutro"], "neutral.md")] },
-    });
+    // The footer is step navigation only; changing sources lives in the
+    // header next to the hub link.
+    const footer = screen.getByTestId("review-footer");
+    expect(within(footer).getByTestId("review-continue")).toBeInTheDocument();
+    expect(
+      within(footer).queryByRole("button", { name: /Cambiar fuentes/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("review-change-sources")).toBeInTheDocument();
 
-    const dropdown = await screen.findByLabelText("Sección de neutral.md");
-    expect(dropdown).toHaveValue("lore");
-  });
-
-  it("keeps the author's manual override and sends it in the create body (BLOQUE 1 piece 1)", async () => {
-    mockAnalyzeToReview([candidate()]);
-    renderImporter();
-    await screen.findByRole("heading", { name: "Importar contenido" });
-    const input = screen.getByLabelText("Selección de fuentes");
-    fireEvent.change(input, {
-      target: { files: [new File(["abc"], "planos.md")] },
-    });
-
-    const dropdown = await screen.findByLabelText("Sección de planos.md");
-    fireEvent.change(dropdown, { target: { value: "personajes" } });
-    expect(dropdown).toHaveValue("personajes");
-
-    fireEvent.click(screen.getByRole("button", { name: /Analizar/ }));
-    await screen.findByRole("heading", { name: tEs("importer.heading.review") });
-    expect(createImportJob).toHaveBeenCalledWith(
-      "mundo",
-      expect.objectContaining({
-        source_kind: "loose",
-        files: ["planos.md"],
-        sections: { "planos.md": "personajes" },
+    // Continue stays blocked until every flagged ficha has an explicit choice.
+    expect(screen.getByTestId("review-continue")).toBeDisabled();
+    expect(screen.getByTestId("review-pending-hint")).toBeInTheDocument();
+    fireEvent.click(
+      within(screen.getByTestId("review-decision-c1")).getByRole("radio", {
+        name: /Incluir como borrador/,
       }),
     );
+    expect(screen.getByTestId("review-continue")).toBeEnabled();
+
+    // Forward to destinations.
+    fireEvent.click(screen.getByTestId("review-continue"));
+    expect(
+      screen.getByRole("heading", { name: "Confirma los destinos" }),
+    ).toBeInTheDocument();
+    expect(currentStep()).toContain("Destinos");
+    expect(screen.getByTestId("import-destinations")).toBeInTheDocument();
+    expect(screen.queryByTestId("candidate-summary-c2")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("import-cta")).not.toBeInTheDocument();
+
+    // Forward to import.
+    fireEvent.click(screen.getByTestId("review-continue"));
+    expect(screen.getByTestId("import-cta")).toBeInTheDocument();
+    expect(currentStep()).toContain("Importar");
+    expect(screen.queryByTestId("import-destinations")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("review-continue")).not.toBeInTheDocument();
+
+    // Optional back keeps earlier modules reachable and state intact.
+    fireEvent.click(screen.getByTestId("review-back"));
+    expect(screen.getByTestId("import-destinations")).toBeInTheDocument();
+    expect(currentStep()).toContain("Destinos");
+    fireEvent.click(screen.getByTestId("review-back"));
+    expect(screen.getByTestId("candidate-summary-c2")).toBeInTheDocument();
+    expect(currentStep()).toContain("Revisar fichas");
   });
 
-  it("sends the heuristic suggestion in the create body when the author keeps it (BLOQUE 1 piece 1)", async () => {
+  it("asks before discarding the analysis when changing sources", async () => {
+    (cancelImportJob as Mock).mockClear();
     mockAnalyzeToReview([candidate()]);
     renderImporter();
-    await screen.findByRole("heading", { name: "Importar contenido" });
-    const input = screen.getByLabelText("Selección de fuentes");
-    fireEvent.change(input, {
-      target: { files: [new File(["El glosario"], "glosario.md")] },
+    await selectFileAndAnalyze();
+
+    fireEvent.click(screen.getByTestId("review-change-sources"));
+    let dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(
+      "Se descarta este análisis y vuelves a elegir las fuentes.",
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    expect(cancelImportJob).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("review-change-sources"));
+    dialog = await screen.findByRole("dialog");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Cambiar fuentes" }),
+    );
+    await waitFor(() => {
+      expect(cancelImportJob).toHaveBeenCalledWith("mundo", "job1");
     });
+  });
 
-    const dropdown = await screen.findByLabelText("Sección de glosario.md");
-    await waitFor(() => expect(dropdown).toHaveValue("referencias"));
+  it("starts at the review module even when no ficha needs a decision", async () => {
+    mockAnalyzeToReview([candidate()]);
+    renderImporter();
+    await selectFileAndAnalyze();
 
-    fireEvent.click(screen.getByRole("button", { name: /Analizar/ }));
-    await screen.findByRole("heading", { name: tEs("importer.heading.review") });
-    expect(createImportJob).toHaveBeenCalledWith(
-      "mundo",
-      expect.objectContaining({
-        sections: { "glosario.md": "referencias" },
+    expect(screen.getByTestId("candidate-summary-c1")).toBeInTheDocument();
+    expect(screen.queryByTestId("import-destinations")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("review-continue"));
+    expect(screen.getByTestId("import-destinations")).toBeInTheDocument();
+  });
+
+  it("translates OKF missing-minimum issues into actionable copy", async () => {
+    mockAnalyzeToReview([
+      candidate({
+        candidate_id: "c1",
+        display_title: "El Mercado de Arcilla",
+        status: "conflict",
+        frontmatter: {
+          title: "El Mercado de Arcilla",
+          type: "evento",
+          description: "",
+          relaciones: [],
+          state: "generated",
+        },
+        okf_issues: [
+          {
+            code: "missing-minimum",
+            message:
+              "Entity of type 'evento' is missing a required minimum; expected one of: date, fecha, orden, temporal.",
+            field: "date, fecha, orden, temporal",
+            reference: null,
+          },
+        ],
       }),
+      candidate({
+        candidate_id: "c2",
+        display_title: "Hermana Mira",
+        normalized_identity: "Hermana Mira",
+        status: "conflict",
+        frontmatter: {
+          title: "Hermana Mira",
+          type: "personaje",
+          description: "",
+          relaciones: [],
+          state: "generated",
+        },
+        okf_issues: [
+          {
+            code: "missing-minimum",
+            message:
+              "Entity of type 'personaje' is missing a required minimum; expected one of: deseo, motivación.",
+            field: "deseo, motivación",
+            reference: null,
+          },
+        ],
+      }),
+    ]);
+    renderImporter();
+    await selectFileAndAnalyze();
+
+    expect(screen.getByTestId("issues-c1")).toHaveTextContent(
+      "A esta ficha de tipo Evento le falta una fecha.",
+    );
+    expect(screen.getByTestId("issues-c2")).toHaveTextContent(
+      "A esta ficha de tipo Personaje le falta un deseo o motivación.",
+    );
+    // Raw backend English diagnostics never reach the reviewer.
+    expect(
+      screen.queryByText(/is missing a required minimum/),
+    ).not.toBeInTheDocument();
+    // Internal jargon from the previous review screen is gone.
+    expect(screen.queryByText(/Grupos de aprobación/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Contenido de fichas/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/diagnóstico completo revisado/),
+    ).not.toBeInTheDocument();
+
+    // Both flagged fichas need an explicit decision; choosing draft lets the
+    // import module explain exactly what will happen.
+    expect(screen.getByTestId("review-continue")).toBeDisabled();
+    fireEvent.click(
+      within(screen.getByTestId("review-decision-c1")).getByRole("radio", {
+        name: /Incluir como borrador/,
+      }),
+    );
+    fireEvent.click(
+      within(screen.getByTestId("review-decision-c2")).getByRole("radio", {
+        name: /Incluir como borrador/,
+      }),
+    );
+    goToImportStage();
+    expect(screen.getByTestId("import-summary")).toHaveTextContent(
+      "2 fichas se importarán como borrador para completar sus datos después.",
+    );
+  });
+
+  it("highlights the decision above the editable destination and read-only info", async () => {
+    mockAnalyzeToReview([
+      candidate({
+        candidate_id: "c1",
+        display_title: "El Mercado de Arcilla",
+        status: "conflict",
+        summary: "Un mercado estacional de alfarería.",
+        relation_quality: ["standalone"],
+        frontmatter: {
+          title: "El Mercado de Arcilla",
+          type: "evento",
+          description: "Mercado de alfareros.",
+          relaciones: [],
+          state: "generated",
+        },
+        okf_issues: [
+          {
+            code: "missing-minimum",
+            message: "missing temporal",
+            field: "date, fecha, orden, temporal",
+          },
+        ],
+      }),
+    ]);
+    renderImporter();
+    await selectFileAndAnalyze();
+
+    // The ficha name is the card's primary heading, not secondary chrome.
+    const summary = screen.getByTestId("candidate-summary-c1");
+    const fichaHeading = within(summary).getByRole("heading", {
+      name: "El Mercado de Arcilla",
+    });
+    expect(fichaHeading).toHaveClass("font-heading", "text-h3");
+
+    // The decision is the hero of the expanded ficha: the missing-data
+    // statement leads and the two options follow.
+    const hero = screen.getByTestId("review-decision-c1");
+    expect(hero).toHaveTextContent("Tu decisión");
+    expect(hero).toHaveTextContent(
+      "A esta ficha de tipo Evento le falta una fecha.",
+    );
+    expect(hero).toHaveTextContent("Incluir como borrador");
+    expect(hero).toHaveTextContent("Dejar fuera");
+
+    // Destination is an editable control inside the same decision block.
+    expect(
+      within(hero).getByLabelText("Sección destino de El Mercado de Arcilla"),
+    ).toBeInTheDocument();
+
+    // Read-only content is grouped under a clearly labelled info section and
+    // does not pretend to be an editable decision.
+    const info = screen.getByRole("region", {
+      name: "Información de la ficha",
+    });
+    expect(within(info).getByTestId("summary-c1")).toHaveTextContent(
+      "Un mercado estacional de alfarería.",
+    );
+    expect(within(info).getByTestId("frontmatter-c1")).toHaveTextContent(
+      "Metadatos que se guardarán",
+    );
+
+    // Graph relation warnings and raw metadata stay inside collapsed
+    // technical details.
+    const tech = screen.getByTestId("technical-details-c1");
+    expect(tech).toHaveTextContent("Relación con el grafo");
+    expect(tech).not.toHaveAttribute("open");
+  });
+
+  it("summarizes validation state and tucks technical metadata into a collapsed block", async () => {
+    mockAnalyzeToReview([
+      candidate({
+        candidate_id: "c1",
+        canonical_id: "Ayagares::Forma Base",
+        display_title: "Forma Base",
+        summary: "La Forma Base es la morfología corporal estándar.",
+        content_preview: "La Forma Base es la morfología corporal estándar.",
+      }),
+      candidate({
+        candidate_id: "c2",
+        display_title: "El Mercado de Arcilla",
+        status: "conflict",
+        frontmatter: {
+          title: "El Mercado de Arcilla",
+          type: "evento",
+          description: "",
+          relaciones: [],
+          state: "generated",
+        },
+        okf_issues: [
+          {
+            code: "missing-minimum",
+            message:
+              "Entity of type 'evento' is missing a required minimum; expected one of: date, fecha, orden, temporal.",
+            field: "date, fecha, orden, temporal",
+            reference: null,
+          },
+        ],
+      }),
+    ]);
+    renderImporter();
+    await selectFileAndAnalyze();
+
+    const ready = screen.getByTestId("candidate-summary-c1");
+    expect(ready).toHaveTextContent("lista para importar");
+    expect(ready).not.toHaveTextContent("falta decidir");
+
+    const review = screen.getByTestId("candidate-summary-c2");
+    expect(review).toHaveTextContent("falta decidir");
+    expect(review).toHaveTextContent(
+      "A esta ficha de tipo Evento le falta una fecha.",
+    );
+
+    const technical = screen.getByTestId("technical-details-c1");
+    expect(technical.tagName).toBe("DETAILS");
+    expect(technical).not.toHaveAttribute("open");
+    expect(technical).toHaveTextContent("Ayagares::Forma Base");
+    expect(technical).toHaveTextContent(
+      "La Forma Base es la morfología corporal estándar.",
+    );
+  });
+
+  it("keeps multi-column grids on desktop (>=1200px)", async () => {
+    mockAnalyzeToReview([
+      candidate({
+        frontmatter: {
+          title: "Planos",
+          type: "lore",
+          description: "Mapas de la ciudad.",
+          relaciones: [],
+          state: "generated",
+        },
+      }),
+    ]);
+    renderImporter();
+    await screen.findByRole("heading", { name: "Importar contenido" });
+    expect(screen.getByTestId("source-kind-options")).toHaveClass(
+      "desktop:grid-cols-3",
+    );
+
+    await selectFileAndAnalyze();
+    expect(screen.getByTestId("candidate-meta-c1")).toHaveClass(
+      "desktop:grid-cols-2",
+    );
+    expect(screen.getByTestId("candidate-frontmatter-c1")).toHaveClass(
+      "desktop:grid-cols-2",
     );
   });
 });
@@ -558,6 +1312,65 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
 // pin what only the page can prove: history rendering, outage handling, the
 // server-driven recovery flow from both sessionStorage and the history list.
 // ---------------------------------------------------------------------------
+
+describe("WorldImporter — guided select step", () => {
+  beforeEach(() => {
+    (useWorlds as Mock).mockReturnValue({
+      worlds: [world],
+      isLoading: false,
+      error: null,
+      mutate: vi.fn(),
+    });
+    (listImportJobs as Mock).mockResolvedValue({ jobs: [], next_cursor: null });
+  });
+
+  afterEach(() => {
+    window.sessionStorage.clear();
+  });
+
+  it("shows one clear import progress trail, a back link to the hub and the source picker", async () => {
+    renderImporter();
+    await screen.findByRole("heading", { name: "Importar contenido" });
+
+    const steps = screen.getByTestId("import-steps");
+    expect(within(steps).getAllByRole("listitem")).toHaveLength(5);
+    for (const label of [
+      "Fuentes",
+      "Revisar fichas",
+      "Destinos",
+      "Importar",
+      "Resultado",
+    ]) {
+      expect(within(steps).getByText(label)).toBeInTheDocument();
+    }
+    // Narrow screens get a spelled-out current step instead of five cramped
+    // labels; no second progress trail exists.
+    expect(screen.getByTestId("import-steps-compact")).toHaveTextContent(
+      "Paso 1 de 5 · Fuentes",
+    );
+    expect(screen.queryByTestId("review-stages")).not.toBeInTheDocument();
+
+    expect(
+      screen.getByRole("link", { name: "Importar / Exportar mundo" }),
+    ).toHaveAttribute("href", "/wiki/mundo/import-export");
+    expect(
+      screen.getByText("Selecciona al menos un archivo para continuar."),
+    ).toBeInTheDocument();
+  });
+
+  it("shows a local-session prompt instead of a stale outage when history returns 401", async () => {
+    (listImportJobs as Mock).mockRejectedValue(
+      new ApiError(401, "Authentication required."),
+    );
+    renderImporter();
+    await screen.findByTestId("history-auth-required");
+    expect(
+      screen.getAllByRole("button", { name: /Iniciar sesión local/ }).length,
+    ).toBeGreaterThan(0);
+    expect(screen.getByTestId("session-expired-banner")).toBeInTheDocument();
+    expect(screen.queryByTestId("history-outage")).not.toBeInTheDocument();
+  });
+});
 
 describe("WorldImporter — history + recovery (slice 2)", () => {
   beforeEach(() => {
@@ -1044,6 +1857,7 @@ describe("WorldImporter — history + recovery (slice 2)", () => {
 
     // The summary surfaces the approved-IDs commitment so the reviewer
     // sees what the approval token will bind to.
+    goToImportStage();
     expect(screen.getByTestId("approved-suggestions-summary")).toHaveTextContent(
       "1 sugerencia aprobada",
     );
@@ -1062,11 +1876,10 @@ describe("WorldImporter — history + recovery (slice 2)", () => {
       outcomes: [],
     });
 
+    fireEvent.click(screen.getByTestId("import-cta"));
+    const dialog = await screen.findByRole("dialog");
     fireEvent.click(
-      screen.getByRole("checkbox", { name: /Contenido de fichas/ }),
-    );
-    fireEvent.click(
-      screen.getByRole("button", { name: /Aprobar grupos seleccionados/ }),
+      within(dialog).getByRole("button", { name: "Importar 1 ficha" }),
     );
     await waitFor(() => {
       expect(approveImportGroups).toHaveBeenCalledWith(
@@ -1074,10 +1887,10 @@ describe("WorldImporter — history + recovery (slice 2)", () => {
         expect.any(String),
         ["fichas"],
         ["cls-1"],
+        ["c1"],
       );
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Importar" }));
     await waitFor(() => {
       expect(executeImport).toHaveBeenCalledWith(
         "mundo",
@@ -1135,6 +1948,7 @@ describe("WorldImporter — history + recovery (slice 2)", () => {
         [{ suggestion_id: "cls-keep", decision: "approve" }],
       );
     });
+    goToImportStage();
     expect(screen.getByTestId("approved-suggestions-summary")).toHaveTextContent(
       "1 sugerencia aprobada",
     );
@@ -1217,6 +2031,7 @@ describe("WorldImporter — history + recovery (slice 2)", () => {
       "data-suggestion-state",
       "approved",
     );
+    goToImportStage();
     expect(screen.getByTestId("approved-suggestions-summary")).toHaveTextContent(
       "1 sugerencia aprobada",
     );
@@ -1235,22 +2050,21 @@ describe("WorldImporter — history + recovery (slice 2)", () => {
       outcomes: [],
     });
 
+    fireEvent.click(screen.getByTestId("import-cta"));
+    const dialog = await screen.findByRole("dialog");
     fireEvent.click(
-      screen.getByRole("checkbox", { name: /Imágenes contextuales/ }),
-    );
-    fireEvent.click(
-      screen.getByRole("button", { name: /Aprobar grupos seleccionados/ }),
+      within(dialog).getByRole("button", { name: "Importar 1 ficha" }),
     );
     await waitFor(() => {
       expect(approveImportGroups).toHaveBeenCalledWith(
         "mundo",
         expect.any(String),
-        ["imagenes"],
+        ["fichas"],
         ["vision:abc"],
+        ["c1"],
       );
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Importar" }));
     await waitFor(() => {
       expect(executeImport).toHaveBeenCalledWith(
         "mundo",
@@ -1315,9 +2129,8 @@ describe("WorldImporter — history + recovery (slice 2)", () => {
     expect(banner).toHaveAttribute("data-enrichment-status", "error");
     expect(banner).toHaveTextContent(/El asistente no respondió/);
     // Fail-open: analyze already succeeded — the page is still in review.
-    expect(
-      screen.getByRole("button", { name: /Aprobar grupos seleccionados/ }),
-    ).toBeInTheDocument();
+    goToImportStage();
+    expect(screen.getByTestId("import-cta")).toBeInTheDocument();
   });
 
   it("hides the enrichment banner when status is 'disabled' (legacy path)", async () => {
@@ -1507,9 +2320,18 @@ describe("WorldImporter — structured frontmatter review (Phase 4)", () => {
       "Ayagares::Descripción Física::Forma Base",
     );
 
-    // State badge reads "generado" for the generated state.
+    // Internal metadata origin lives inside the collapsed technical details,
+    // never as a competing pill in the summary row.
     expect(screen.getByTestId("frontmatter-state-c1")).toHaveTextContent(
-      "generado",
+      "Generados por el asistente",
+    );
+    expect(
+      within(screen.getByTestId("technical-details-c1")).getByTestId(
+        "frontmatter-state-c1",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("candidate-summary-c1")).not.toHaveTextContent(
+      "Generados por el asistente",
     );
 
     // The reviewed frontmatter (title/type/description/relaciones) is visible.
@@ -1528,7 +2350,7 @@ describe("WorldImporter — structured frontmatter review (Phase 4)", () => {
     );
   });
 
-  it("renders a fallback state badge when enrichment failed open", async () => {
+  it("labels the fallback metadata origin when enrichment failed open", async () => {
     mockAnalyzeToReview([
       candidate({
         display_title: "Manual Ficha",
@@ -1545,7 +2367,7 @@ describe("WorldImporter — structured frontmatter review (Phase 4)", () => {
     await selectFileAndAnalyze();
 
     expect(screen.getByTestId("frontmatter-state-c1")).toHaveTextContent(
-      "respaldo",
+      "De respaldo (el asistente no respondió)",
     );
   });
 
@@ -1581,7 +2403,7 @@ describe("WorldImporter — structured frontmatter review (Phase 4)", () => {
 
     // Header: the unresolved span is flagged for review.
     expect(screen.getByTestId("media-warning-c1")).toHaveTextContent(
-      "1 media sin resolver",
+      "1 imagen sin definir",
     );
 
     // Body: both diagnostics render; the unresolved one explains the isolation.
