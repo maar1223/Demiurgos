@@ -84,6 +84,7 @@ function sectionKey(section: string): MessageKey {
 }
 
 type Step = "select" | "analyzing" | "review" | "result";
+type ReviewStage = "review" | "destinations" | "import";
 
 interface SelectedSource {
   file: File;
@@ -503,6 +504,7 @@ export default function WorldImporter() {
   // The review digest is never displayed; confirm closes the reviewed
   // diagnosis and approve + execute run as one explicitly confirmed action.
   const [confirmImportOpen, setConfirmImportOpen] = useState(false);
+  const [reviewStageChoice, setReviewStageChoice] = useState<ReviewStage | null>(null);
   const [selectedGroups, setSelectedGroups] = useState<Set<string>>(new Set());
   const [outcomes, setOutcomes] = useState<ImportExecutionOutcome[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -1317,6 +1319,10 @@ export default function WorldImporter() {
   // revision changes (open, re-analyze, destination change), never on a
   // suggestion decision that only refreshes candidate rows.
   useEffect(() => {
+    setReviewStageChoice(null);
+  }, [jobId]);
+
+  useEffect(() => {
     if (step !== "review" || !jobId) return;
     setSelectedGroups(
       new Set(
@@ -1637,10 +1643,6 @@ export default function WorldImporter() {
     (candidate) =>
       candidate.status !== "rejected" && candidateNeedsReview(candidate),
   );
-  const reviewNeedsCount = reviewCandidates.length;
-  const destinationsNeedAttention =
-    destinationCounts.unassigned > 0 ||
-    destinationGroups.some((group) => group.sections.length > 1);
   type DestinationBranch = {
     key: string;
     title: string;
@@ -1684,45 +1686,21 @@ export default function WorldImporter() {
         };
       });
   })();
-  const reviewSteps = [
-    {
-      key: "review",
-      title: t("importer.review.step.review.title"),
-      detail:
-        reviewNeedsCount === 0
-          ? t("importer.review.step.review.done")
-          : t(
-              reviewNeedsCount === 1
-                ? "importer.review.step.review.pending.one"
-                : "importer.review.step.review.pending.many",
-              { count: reviewNeedsCount },
-            ),
-      hint:
-        reviewNeedsCount > 0
-          ? t("importer.review.step.review.hint")
-          : null,
-      done: reviewNeedsCount === 0,
-      attention: reviewNeedsCount > 0,
-    },
-    {
-      key: "destinations",
-      title: t("importer.review.step.destinations.title"),
-      detail: destinationsNeedAttention
-        ? t("importer.review.step.destinations.pending")
-        : t("importer.review.step.destinations.done"),
-      hint: null,
-      done: !destinationsNeedAttention,
-      attention: destinationsNeedAttention,
-    },
-    {
-      key: "import",
-      title: t("importer.review.step.import.title"),
-      detail: t("importer.review.step.import.desc"),
-      hint: null,
-      done: false,
-      attention: false,
-    },
+  const reviewStages: { key: ReviewStage; label: string }[] = [
+    { key: "review", label: t("importer.review.stage.review") },
+    { key: "destinations", label: t("importer.review.stage.destinations") },
+    { key: "import", label: t("importer.review.stage.import") },
   ];
+  const activeStage: ReviewStage =
+    reviewStageChoice &&
+    reviewStages.some((stage) => stage.key === reviewStageChoice)
+      ? reviewStageChoice
+      : "review";
+  const activeStageIndex = reviewStages.findIndex(
+    (stage) => stage.key === activeStage,
+  );
+  const nextStage = reviewStages[activeStageIndex + 1];
+
   const historySourceLabel = (kind: ImportSourceKind): string =>
     kind === "folder"
       ? t("importer.source.folder")
@@ -2343,111 +2321,6 @@ export default function WorldImporter() {
               copy clean. */}
           <EnrichmentStatusBanner status={enrichmentStatus} />
 
-          {/* Impact summary */}
-          <div
-            data-testid="review-summary"
-            className="mt-4 grid grid-cols-1 gap-3 tablet:grid-cols-3 desktop:grid-cols-3"
-          >
-            <SummaryTile
-              label={t("importer.summary.candidates")}
-              value={String(candidates.length)}
-            />
-            <SummaryTile
-              label={t("importer.summary.images")}
-              value={String(
-                candidates.flatMap((c) => c.images).filter((i) => i.placement_status !== "skip").length,
-              )}
-            />
-            <SummaryTile
-              label={t("importer.summary.needDecision")}
-              value={String(reviewNeedsCount)}
-            />
-          </div>
-
-          {/* Guided linear path — the novice sees the three steps and which
-              one still needs attention before reaching the controls below. */}
-          <ol
-            data-testid="review-guide"
-            aria-label={t("importer.review.guide.aria")}
-            className="mt-4 grid grid-cols-1 gap-2 tablet:grid-cols-3 desktop:grid-cols-3"
-          >
-            {reviewSteps.map((step, index) => (
-              <li
-                key={step.key}
-                className={cn(
-                  "rounded-lg border p-3",
-                  step.attention
-                    ? "border-action/50 bg-action/5"
-                    : "border-edge bg-surface-raised",
-                )}
-              >
-                <div className="flex items-start gap-2">
-                  <span
-                    aria-hidden
-                    className={cn(
-                      "mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs font-medium",
-                      step.done
-                        ? "border-action/40 bg-action/10 text-action"
-                        : step.attention
-                          ? "border-action bg-action text-action-text"
-                          : "border-edge bg-surface text-muted",
-                    )}
-                  >
-                    {step.done ? <Icon name="check" size={12} /> : index + 1}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-small font-medium text-primary">
-                      {step.title}
-                    </p>
-                    <p className="mt-0.5 text-xs text-muted">{step.detail}</p>
-                    {step.hint && (
-                      <p className="mt-1 text-xs text-action">{step.hint}</p>
-                    )}
-                    <span className="sr-only">
-                      {t(
-                        step.done
-                          ? "importer.review.step.done"
-                          : "importer.review.step.pending",
-                      )}
-                    </span>
-                  </div>
-                </div>
-              </li>
-            ))}
-          </ol>
-
-          {/* Fichas needing a decision are surfaced with their reason before
-              the full candidate list, so a novice knows where to look. */}
-          {reviewCandidates.length > 0 && (
-            <div
-              data-testid="review-needed-list"
-              className="mt-4 rounded-lg border border-action/40 bg-action/5 p-4"
-            >
-              <h2 className="font-heading text-h4 text-primary">
-                {t("importer.review.needs.title")} ({reviewCandidates.length})
-              </h2>
-              <p className="mt-1 text-small text-muted">
-                {t("importer.review.needs.hint")}
-              </p>
-              <ul className="mt-3 flex flex-col gap-2">
-                {reviewCandidates.map((reviewCandidate) => (
-                  <li
-                    key={reviewCandidate.candidate_id}
-                    className="rounded-md border border-action/30 bg-surface px-3 py-2 text-small"
-                  >
-                    <span className="font-medium text-primary">
-                      {reviewCandidate.display_title ||
-                        reviewCandidate.normalized_identity}
-                    </span>
-                    <span className="ml-2 text-xs text-muted">
-                      {candidateReviewReason(reviewCandidate, t)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
           {candidates.length === 0 && (
             <div className="mt-6">
               <EmptyState
@@ -2475,10 +2348,79 @@ export default function WorldImporter() {
 
           {candidates.length > 0 && (
             <>
-              {/* Step 1 — ficha review (expandable). */}
+              {/* Forward-only review wizard: compact sub-stepper + one
+                  module rendered at a time. Going back is optional. */}
+              <nav
+                aria-label={t("importer.review.guide.aria")}
+                className="mt-4"
+              >
+                <ol
+                  data-testid="review-stages"
+                  className="flex flex-wrap items-center gap-2 text-small"
+                >
+                  {reviewStages.map((stage, index) => {
+                    const isCurrent = stage.key === activeStage;
+                    const isDone = index < activeStageIndex;
+                    return (
+                      <li key={stage.key} className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (index <= activeStageIndex) {
+                              setReviewStageChoice(stage.key);
+                            }
+                          }}
+                          disabled={index > activeStageIndex}
+                          aria-current={isCurrent ? "step" : undefined}
+                          className={cn(
+                            "inline-flex items-center gap-2 rounded-full border px-3 py-1 text-small transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50",
+                            isCurrent
+                              ? "border-action bg-action font-medium text-action-text"
+                              : isDone
+                                ? "border-action/40 bg-action/10 text-action"
+                                : "border-edge bg-surface text-muted disabled:cursor-not-allowed",
+                          )}
+                        >
+                          <span
+                            aria-hidden
+                            className={cn(
+                              "flex h-5 w-5 items-center justify-center rounded-full border text-xs",
+                              isCurrent
+                                ? "border-action-text/40 bg-action-text/10"
+                                : isDone
+                                  ? "border-action/40"
+                                  : "border-edge",
+                            )}
+                          >
+                            {isDone ? <Icon name="check" size={11} /> : index + 1}
+                          </span>
+                          {stage.label}
+                        </button>
+                        {index < reviewStages.length - 1 && (
+                          <span aria-hidden className="h-px w-6 bg-edge" />
+                        )}
+                      </li>
+                    );
+                  })}
+                </ol>
+              </nav>
+
+              {activeStage === "review" && (
+                <>
+              {/* Stage 1 — ficha review (expandable). */}
               <h2 className="mt-6 font-heading text-h4 text-primary">
                 {t("importer.candidates.title")}
               </h2>
+              {reviewCandidates.length > 0 && (
+                <p className="mt-1 text-small text-action">
+                  {t(
+                    reviewCandidates.length === 1
+                      ? "importer.review.step.review.pending.one"
+                      : "importer.review.step.review.pending.many",
+                    { count: reviewCandidates.length },
+                  )}
+                </p>
+              )}
               <div className="mt-2 flex flex-col gap-3">
                 {candidates.map((candidate) => (
                   <CandidateCard
@@ -2513,10 +2455,14 @@ export default function WorldImporter() {
                   />
                 ))}
               </div>
+                </>
+              )}
 
-              {/* Step 2 — destinations, grouped by branch. */}
+              {activeStage === "destinations" && (
+                <>
+              {/* Stage 2 — destinations, grouped by branch. */}
               <section
-                className="mt-6 rounded-lg border border-edge bg-surface-raised p-4"
+                className="mt-4 rounded-lg border border-edge bg-surface-raised p-4"
                 data-testid="import-destinations"
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
@@ -2678,9 +2624,13 @@ export default function WorldImporter() {
                   ))}
                 </div>
               </section>
+                </>
+              )}
 
-              {/* Step 3 — what to import. */}
-              <h2 className="mt-6 font-heading text-h4 text-primary">
+              {activeStage === "import" && (
+                <>
+              {/* Stage 3 — what to import. */}
+              <h2 className="mt-4 font-heading text-h4 text-primary">
                 {t("importer.selection.title")}
               </h2>
               <fieldset className="mt-2 rounded-lg border border-edge bg-surface-raised p-4">
@@ -2767,6 +2717,41 @@ export default function WorldImporter() {
                   {t("importer.approval.permanent")}
                 </p>
               </div>
+                </>
+              )}
+
+              <nav
+                aria-label={t("importer.review.stage.navAria")}
+                className="mt-4 flex flex-wrap items-center justify-between gap-2"
+              >
+                <div>
+                  {activeStageIndex > 0 && (
+                    <Button
+                      variant="secondary"
+                      data-testid="review-back"
+                      onClick={() => {
+                        const previous = reviewStages[activeStageIndex - 1];
+                        if (previous) setReviewStageChoice(previous.key);
+                      }}
+                    >
+                      <Icon name="chevron-left" size={16} />
+                      {t("importer.review.back")}
+                    </Button>
+                  )}
+                </div>
+                {nextStage && (
+                  <Button
+                    variant="primary"
+                    data-testid="review-continue"
+                    onClick={() => setReviewStageChoice(nextStage.key)}
+                  >
+                    {nextStage.key === "destinations"
+                      ? t("importer.review.next.destinations")
+                      : t("importer.review.next.import")}
+                    <Icon name="chevron-right" size={16} />
+                  </Button>
+                )}
+              </nav>
 
               {/* Advanced reference — collapsed by default. */}
               <details
@@ -2882,17 +2867,6 @@ export default function WorldImporter() {
 // ---------------------------------------------------------------------------
 // Small presentational pieces
 // ---------------------------------------------------------------------------
-
-function SummaryTile({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-lg border border-edge bg-surface-raised p-4">
-      <p className="text-xs uppercase tracking-wide text-muted">
-        {label}
-      </p>
-      <p className="mt-1 font-heading text-h4 text-primary">{value}</p>
-    </div>
-  );
-}
 
 function CandidateCard({
   candidate,

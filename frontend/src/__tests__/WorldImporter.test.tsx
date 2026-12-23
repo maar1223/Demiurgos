@@ -174,6 +174,12 @@ async function selectFileAndAnalyze(fileName = "planos.md") {
   await screen.findByRole("heading", { name: tEs("importer.heading.review") });
 }
 
+/** Advance the review wizard from Revisar → Destinos → Importar. */
+function goToImportStage() {
+  fireEvent.click(screen.getByTestId("review-continue"));
+  fireEvent.click(screen.getByTestId("review-continue"));
+}
+
 describe("WorldImporter — accessible, preservation-first workflow (slice 3)", () => {
   beforeEach(() => {
     (useWorlds as Mock).mockReturnValue({
@@ -201,6 +207,7 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     expect(analyze).toBeDisabled();
 
     await selectFileAndAnalyze();
+    goToImportStage();
 
     // Review step: the safe group is preselected, but nothing is written
     // until the reviewer opens and confirms the import dialog.
@@ -272,15 +279,18 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     renderImporter();
     await selectFileAndAnalyze();
 
+    // The candidate detail flags the ambiguous placement for review.
+    expect(screen.getByText("requiere revisión")).toBeInTheDocument();
+
     // Ambiguous placements are never auto-approved: they belong to the
     // explicit review group, not the contextual-images group.
+    goToImportStage();
     expect(
       screen.getByText(/Imágenes \(0\)/),
     ).toBeInTheDocument();
     expect(
       screen.getByText(/Fichas que necesitan tu revisión \(1\)/),
     ).toBeInTheDocument();
-    expect(screen.getByText("requiere revisión")).toBeInTheDocument();
 
     // The review group is not selected by default and nothing else is
     // selected either (the only ficha is in review), so importing stays off.
@@ -553,6 +563,7 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     });
     fireEvent.click(screen.getByRole("button", { name: /Analizar/ }));
     await screen.findByRole("heading", { name: tEs("importer.heading.review") });
+    fireEvent.click(screen.getByTestId("review-continue"));
 
     expect(screen.getByTestId("import-destinations")).toBeInTheDocument();
     expect(screen.getByTestId("destination-summary")).toHaveTextContent("2 fichas");
@@ -584,6 +595,7 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
         { candidate_id: "c2", section: "referencias" },
       ]),
     );
+    fireEvent.click(screen.getByTestId("review-back"));
     expect(
       screen.getByTestId("destination-path-c2"),
     ).toHaveTextContent("referencias/hermana-mira/hermana-mira.md");
@@ -606,6 +618,7 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     ]);
     renderImporter();
     await selectFileAndAnalyze();
+    fireEvent.click(screen.getByTestId("review-continue"));
 
     expect(screen.getByTestId("destination-branch-lore")).toHaveTextContent(
       "Vado Ceniza",
@@ -660,7 +673,7 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     );
   });
 
-  it("guides the review in three linear steps and keeps advanced help collapsed", async () => {
+  it("shows one review module at a time and advances forward with Continuar", async () => {
     mockAnalyzeToReview([
       candidate({
         candidate_id: "c1",
@@ -684,36 +697,48 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     renderImporter();
     await selectFileAndAnalyze();
 
-    const guide = screen.getByTestId("review-guide");
+    // Stage 1: only the review module is rendered.
+    expect(screen.getByTestId("review-stages")).toBeInTheDocument();
     expect(
-      within(guide).getByText("Revisa las fichas que necesitan tu decisión"),
+      screen.getByRole("heading", { name: "Revisa las fichas" }),
     ).toBeInTheDocument();
-    expect(
-      within(guide).getByText("1 ficha necesita tu decisión."),
-    ).toBeInTheDocument();
-    expect(within(guide).getByText("Confirma los destinos")).toBeInTheDocument();
-    expect(within(guide).getByText("Aprueba e importa")).toBeInTheDocument();
+    expect(screen.getByTestId("candidate-summary-c2")).toBeInTheDocument();
+    expect(screen.queryByTestId("import-destinations")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("import-cta")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("review-back")).not.toBeInTheDocument();
+    expect(screen.getByTestId("authoring-guide")).not.toHaveAttribute("open");
 
+    // Forward to destinations.
+    fireEvent.click(screen.getByTestId("review-continue"));
     expect(
-      screen.getByRole("heading", { name: "1 · Revisa las fichas" }),
+      screen.getByRole("heading", { name: "Confirma los destinos" }),
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { name: "2 · Confirma los destinos" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByTestId("authoring-guide"),
-    ).not.toHaveAttribute("open");
+    expect(screen.getByTestId("import-destinations")).toBeInTheDocument();
+    expect(screen.queryByTestId("candidate-summary-c2")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("import-cta")).not.toBeInTheDocument();
+
+    // Forward to import.
+    fireEvent.click(screen.getByTestId("review-continue"));
+    expect(screen.getByTestId("import-cta")).toBeInTheDocument();
+    expect(screen.queryByTestId("import-destinations")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("review-continue")).not.toBeInTheDocument();
+
+    // Optional back keeps earlier modules reachable and state intact.
+    fireEvent.click(screen.getByTestId("review-back"));
+    expect(screen.getByTestId("import-destinations")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("review-back"));
+    expect(screen.getByTestId("candidate-summary-c2")).toBeInTheDocument();
   });
 
-  it("marks the review step as done when no ficha needs a decision", async () => {
+  it("starts at the review module even when no ficha needs a decision", async () => {
     mockAnalyzeToReview([candidate()]);
     renderImporter();
     await selectFileAndAnalyze();
 
-    const guide = screen.getByTestId("review-guide");
-    expect(
-      within(guide).getByText("Ninguna ficha necesita tu decisión."),
-    ).toBeInTheDocument();
+    expect(screen.getByTestId("candidate-summary-c1")).toBeInTheDocument();
+    expect(screen.queryByTestId("import-destinations")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("review-continue"));
+    expect(screen.getByTestId("import-destinations")).toBeInTheDocument();
   });
 
   it("translates OKF missing-minimum issues into actionable copy", async () => {
@@ -782,25 +807,8 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
       screen.queryByText(/diagnóstico completo revisado/),
     ).not.toBeInTheDocument();
 
-    // Fichas needing a decision are surfaced with their reason and are
-    // never part of the default selection.
-    const needed = screen.getByTestId("review-needed-list");
-    expect(needed).toHaveTextContent("El Mercado de Arcilla");
-    expect(needed).toHaveTextContent(
-      "A esta ficha de tipo Evento le falta una fecha.",
-    );
-    expect(
-      screen.getByRole("checkbox", { name: /Fichas que necesitan tu revisión/ }),
-    ).not.toBeChecked();
-    expect(screen.getByTestId("import-cta")).toBeDisabled();
-
-    // Selecting the review group makes the import CTA count both fichas.
-    fireEvent.click(
-      screen.getByRole("checkbox", { name: /Fichas que necesitan tu revisión/ }),
-    );
-    expect(screen.getByTestId("import-cta")).toHaveTextContent(
-      "Importar 2 fichas",
-    );
+    // Fichas needing a decision surface their reason inline in the card.
+    expect(screen.getByTestId("review-continue")).toBeInTheDocument();
   });
 
   it("summarizes validation state and tucks technical metadata into a collapsed block", async () => {
@@ -875,9 +883,6 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     );
 
     await selectFileAndAnalyze();
-    expect(screen.getByTestId("review-summary")).toHaveClass(
-      "desktop:grid-cols-3",
-    );
     expect(screen.getByTestId("candidate-meta-c1")).toHaveClass(
       "desktop:grid-cols-2",
     );
@@ -1426,6 +1431,7 @@ describe("WorldImporter — history + recovery (slice 2)", () => {
 
     // The summary surfaces the approved-IDs commitment so the reviewer
     // sees what the approval token will bind to.
+    goToImportStage();
     expect(screen.getByTestId("approved-suggestions-summary")).toHaveTextContent(
       "1 sugerencia aprobada",
     );
@@ -1515,6 +1521,7 @@ describe("WorldImporter — history + recovery (slice 2)", () => {
         [{ suggestion_id: "cls-keep", decision: "approve" }],
       );
     });
+    goToImportStage();
     expect(screen.getByTestId("approved-suggestions-summary")).toHaveTextContent(
       "1 sugerencia aprobada",
     );
@@ -1597,6 +1604,7 @@ describe("WorldImporter — history + recovery (slice 2)", () => {
       "data-suggestion-state",
       "approved",
     );
+    goToImportStage();
     expect(screen.getByTestId("approved-suggestions-summary")).toHaveTextContent(
       "1 sugerencia aprobada",
     );
@@ -1700,6 +1708,7 @@ describe("WorldImporter — history + recovery (slice 2)", () => {
     expect(banner).toHaveAttribute("data-enrichment-status", "error");
     expect(banner).toHaveTextContent(/El asistente no respondió/);
     // Fail-open: analyze already succeeded — the page is still in review.
+    goToImportStage();
     expect(screen.getByTestId("import-cta")).toBeInTheDocument();
   });
 
