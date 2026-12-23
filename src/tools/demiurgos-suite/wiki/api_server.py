@@ -218,6 +218,7 @@ from account import (
     verify_words as account_verify_words,
 )
 import emergency_key
+import world_package
 from onboarding import (
     commit_account_created as _commit_account_created,
     commit_content_folder as _commit_content_folder,
@@ -1871,6 +1872,201 @@ def purge_trash_world(name: str, request: Request):
     _purge_world_associated_data(name)
     logger.info("DELETE /api/worlds/trash/%s -> purged", name)
     return {"status": "purged", "world_name": name}
+
+
+# ---------------------------------------------------------------------------
+# World package (Paquete de mundo) — export/import a complete world as .zip
+#
+# Import ALWAYS creates a NEW world; it never mutates an existing/current
+# world. Both routes follow the create-world vault gate: when the vault is ON
+# a trusted principal is required, otherwise local-only access is allowed.
+# ---------------------------------------------------------------------------
+
+_WORLD_PACKAGE_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+
+
+class WorldPackageImportRequest(BaseModel):
+    package_id: object = ""
+    name: object = ""
+
+
+def _world_package_spool_dir() -> Path:
+    return _state_dir() / "world-package-spool"
+
+
+def _require_world_package_principal(request: Request) -> None:
+    if _vault_active():
+        if _resolve_principal(request) is None:
+            raise problem("auth.required")
+
+
+def _raise_world_package_error(exc: Exception) -> None:
+    """Map world_package exceptions to established HTTP responses."""
+    if isinstance(exc, world_package.ChecksumMismatchError):
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if isinstance(exc, world_package.PackageTooLargeError):
+        raise HTTPException(status_code=413, detail=str(exc)) from exc
+    if isinstance(exc, world_package.WorldNameCollisionError):
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if isinstance(exc, world_package.WorldNotFoundError):
+        raise problem("world.not_found") from exc
+    if isinstance(
+        exc,
+        (
+            world_package.InvalidPackageError,
+            world_package.UnsafePackageError,
+            world_package.InvalidWorldNameError,
+        ),
+    ):
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if isinstance(exc, world_package.PackageIOError):
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    raise HTTPException(
+        status_code=500,
+        detail="No se pudo procesar el paquete de mundo.",
+    ) from exc
+
+
+@app.get("/api/worlds/{name}/package")
+def export_world_package_route(name: str, request: Request):
+    """Download the complete world as ``<world>-<YYYY-MM-DD>.zip``."""
+    _require_world_package_principal(request)
+    mundo_dir = _resolve_mundo_dir(name)
+    if mundo_dir is None:
+        raise problem("world.not_found")
+
+    spool_dir = _world_package_spool_dir()
+    try:
+        spool_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise HTTPException(
+            status_code=500, detail="No se pudo preparar la descarga."
+        ) from exc
+    destination = spool_dir / f"export-{secrets.token_hex(16)}.zip"
+    try:
+        world_package.export_world_package(
+            _mundos_dir(),
+            mundo_dir.name,
+            destination,
+            app_version=_app_version(),
+        )
+    except Exception as exc:  # mapped: WorldPackageError or unexpected
+        _unlink_quiet(str(destination))
+        _raise_world_package_error(exc)
+
+    date_stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    download_name = f"{mundo_dir.name}-{date_stamp}.zip"
+    return FileResponse(
+        str(destination),
+        media_type="application/zip",
+        filename=download_name,
+        background=BackgroundTask(_unlink_quiet, str(destination)),
+    )
+
+
+@app.post("/api/worlds/package/inspect")
+async def inspect_world_package_route(
+    request: Request, file: UploadFile = File(...)
+):
+    """Spool an uploaded package and return its read-only preview metadata."""
+    _require_world_package_principal(request)
+    spool_dir = _world_package_spool_dir()
+    try:
+        spool_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise HTTPException(
+            status_code=500, detail="No se pudo preparar el paquete."
+        ) from exc
+
+    package_id = secrets.token_hex(16)
+    spool_path = spool_dir / f"{package_id}.zip"
+    source_name = getattr(file, "filename", None)
+    try:
+        total_bytes = 0
+        try:
+            with spool_path.open("wb") as sink:
+                while True:
+                    chunk = await file.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    total_bytes += len(chunk)
+                    if total_bytes > world_package.MAX_PACKAGE_UPLOAD_BYTES:
+                        raise world_package.PackageTooLargeError(
+                            "el paquete supera el límite de tamaño permitido"
+                        )
+                    sink.write(chunk)
+        finally:
+            await file.close()
+        result = world_package.inspect_world_package(
+            spool_path,
+            mundos_dir=_mundos_dir(),
+            source_name=source_name,
+        )
+        return {"package_id": package_id, **result}
+    except world_package.WorldPackageError as exc:
+        _unlink_quiet(str(spool_path))
+        _raise_world_package_error(exc)
+    except HTTPException:
+        _unlink_quiet(str(spool_path))
+        raise
+    except OSError as exc:
+        _unlink_quiet(str(spool_path))
+        raise HTTPException(
+            status_code=500, detail="No se pudo procesar el paquete de mundo."
+        ) from exc
+    except Exception as exc:
+        _unlink_quiet(str(spool_path))
+        raise HTTPException(
+            status_code=500, detail="No se pudo procesar el paquete de mundo."
+        ) from exc
+
+
+@app.post("/api/worlds/package/import")
+def import_world_package_route(
+    body: WorldPackageImportRequest, request: Request
+):
+    """Import a previously inspected spooled package as a NEW world."""
+    _require_world_package_principal(request)
+    package_id = body.package_id if isinstance(body.package_id, str) else ""
+    if _WORLD_PACKAGE_ID_RE.fullmatch(package_id) is None:
+        raise HTTPException(status_code=400, detail="package_id no válido")
+    spool_path = _world_package_spool_dir() / f"{package_id}.zip"
+    if spool_path.is_symlink() or not spool_path.is_file():
+        raise HTTPException(status_code=404, detail="Paquete no encontrado")
+
+    # A destination-name refusal (invalid name / collision) is retryable with
+    # the same spooled upload: keep the package so the author can choose
+    # another name. Success and package-level failures consume the spool.
+    remove_spool = True
+    try:
+        result = world_package.import_world_package(
+            spool_path,
+            _mundos_dir(),
+            body.name if isinstance(body.name, str) else "",
+            app_version=_app_version(),
+        )
+    except world_package.WorldPackageError as exc:
+        if isinstance(
+            exc,
+            (
+                world_package.InvalidWorldNameError,
+                world_package.WorldNameCollisionError,
+            ),
+        ):
+            remove_spool = False
+        _raise_world_package_error(exc)
+    except OSError as exc:
+        raise HTTPException(
+            status_code=500, detail="No se pudo procesar el paquete de mundo."
+        ) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail="No se pudo procesar el paquete de mundo."
+        ) from exc
+    finally:
+        if remove_spool:
+            _unlink_quiet(str(spool_path))
+    return JSONResponse(status_code=201, content=result)
 
 
 # ---------------------------------------------------------------------------
