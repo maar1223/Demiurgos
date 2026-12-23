@@ -277,6 +277,10 @@ class TestNoBrowserSuppression:
         assert "DEMIURGOS_NO_NOTIFY" in text
         assert "DEMIURGOS_NO_NOTIFY" in text[:text.index("notify_failure()")]
 
+    @pytest.mark.skipif(
+        os.name == "nt" or shutil.which("bash") is None,
+        reason="POSIX-bash sourcing probe: on Windows a bare `bash` is the WSL stub",
+    )
     def test_notify_failure_honors_demiurgos_no_notify(self, tmp_path: Path):
         """A harness that exercises the boot-failure path must not post a real
         desktop notification: the simulated failure is invisible to the Owner,

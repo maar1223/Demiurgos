@@ -457,8 +457,8 @@ jobs:
           if (-not (Test-Path -LiteralPath $lnk)) { throw 'the desktop shortcut was not written' }
           $shell = New-Object -ComObject WScript.Shell
           $sc = $shell.CreateShortcut($lnk)
-          if ($sc.TargetPath -notlike '*powershell.exe') { throw "bad target: $($sc.TargetPath)" }
-          if ($sc.Arguments -notlike '*start-demiurgos.ps1*start*') { throw "bad arguments: $($sc.Arguments)" }
+          if ($sc.TargetPath -notlike '*wscript.exe') { throw "bad target: $($sc.TargetPath)" }
+          if ($sc.Arguments -notlike '*demiurgos-launch.vbs*') { throw "bad arguments: $($sc.Arguments)" }
           if ($sc.IconLocation -notlike '*demiurgos.ico*') { throw "bad icon: $($sc.IconLocation)" }
           Write-Output 'desktop shortcut OK'
 

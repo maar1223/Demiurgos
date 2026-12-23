@@ -8635,9 +8635,13 @@ class TestAssistantTurnInterruption:
                 return "run-chatty"
 
             async def events(self, run_id):
-                # Bounded at 4 s of yields so a broken budget cannot hang the
-                # suite; the 0.15 s budget must fire long before that.
-                for _ in range(400):
+                # Wall-clock bounded (5 s) rather than iteration bounded: on
+                # Windows the event-loop timer granularity can make 0.01 s
+                # sleeps return almost immediately, so a fixed iteration count
+                # exhausted the generator before the 0.15 s budget fired.
+                loop = asyncio.get_running_loop()
+                deadline = loop.time() + 5.0
+                while loop.time() < deadline:
                     await asyncio.sleep(0.01)
                     yield {"event": "message.delta", "run_id": run_id, "delta": "x"}
 

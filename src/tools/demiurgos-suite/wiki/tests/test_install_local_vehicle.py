@@ -10,8 +10,11 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
+
+import pytest
 
 _HERE = Path(__file__).resolve().parent
 _WIKI = _HERE.parent
@@ -20,6 +23,15 @@ SCRIPT = REPO_ROOT / "scripts" / "install-local.sh"
 
 VERSION_RE = re.compile(
     r"(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\+local\.\d{8}\.\d{6}\.[0-9a-f]+(?:\.dirty)?)"
+)
+
+#: POSIX-bash dev tool: on Windows a bare ``bash`` resolves to the WSL stub,
+#: so the runtime dry-run cases are covered on Linux/macOS only (same rule as
+#: the launcher sourcing probes in test_launcher_portable.py). The text-only
+#: retention assertion still runs everywhere.
+_POSIX_BASH = pytest.mark.skipif(
+    os.name == "nt",
+    reason="POSIX-bash script: on Windows a bare `bash` is the WSL stub",
 )
 
 
@@ -34,7 +46,12 @@ def _fake_install_root(tmp_path: Path) -> Path:
     return install_root
 
 
-def _run(install_root: Path, tmp_path: Path, *args: str) -> subprocess.CompletedProcess:
+def _run(
+    install_root: Path,
+    tmp_path: Path,
+    *args: str,
+    env_extra: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess:
     env = {
         **os.environ,
         "DEMIURGOS_HOME": str(install_root),
@@ -46,6 +63,8 @@ def _run(install_root: Path, tmp_path: Path, *args: str) -> subprocess.Completed
         "GIT_CONFIG_KEY_0": "safe.directory",
         "GIT_CONFIG_VALUE_0": str(REPO_ROOT),
     }
+    if env_extra:
+        env.update(env_extra)
     return subprocess.run(
         ["bash", str(SCRIPT), *args],
         env=env,
@@ -54,6 +73,7 @@ def _run(install_root: Path, tmp_path: Path, *args: str) -> subprocess.Completed
     )
 
 
+@_POSIX_BASH
 def test_dry_run_prints_the_plan_and_writes_nothing(tmp_path: Path) -> None:
     install_root = _fake_install_root(tmp_path)
 
@@ -70,6 +90,40 @@ def test_dry_run_prints_the_plan_and_writes_nothing(tmp_path: Path) -> None:
     assert list((install_root / "app").iterdir()) == []
 
 
+@_POSIX_BASH
+def test_tagless_checkout_falls_back_to_zero_base(tmp_path: Path) -> None:
+    """Shallow CI clones have no tags: `git describe` exits 128 while `set -e`
+    is active. The vehicle must fall back to the honest 0.0.0 base instead of
+    aborting silently with status 128."""
+    install_root = _fake_install_root(tmp_path)
+    real_git = shutil.which("git")
+    assert real_git
+    stub_dir = tmp_path / "git-stub"
+    stub_dir.mkdir()
+    stub = stub_dir / "git"
+    stub.write_text(
+        "#!/bin/sh\n"
+        'case "$*" in *"describe --tags"*) exit 128 ;; esac\n'
+        f'exec "{Path(real_git).as_posix()}" "$@"\n',
+        encoding="utf-8",
+    )
+    stub.chmod(0o755)
+
+    result = _run(
+        install_root,
+        tmp_path,
+        "--dry-run",
+        env_extra={
+            "PATH": f"{stub_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+        },
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert VERSION_RE.search(result.stdout)
+    assert "0.0.0+local." in result.stdout
+
+
+@_POSIX_BASH
 def test_unknown_argument_fails_with_usage(tmp_path: Path) -> None:
     install_root = _fake_install_root(tmp_path)
 
@@ -79,6 +133,7 @@ def test_unknown_argument_fails_with_usage(tmp_path: Path) -> None:
     assert "unknown argument" in result.stderr
 
 
+@_POSIX_BASH
 def test_missing_install_layout_fails_closed(tmp_path: Path) -> None:
     install_root = tmp_path / "install"
     install_root.mkdir()
@@ -90,6 +145,7 @@ def test_missing_install_layout_fails_closed(tmp_path: Path) -> None:
     assert "install Demiurgos normally once" in result.stderr
 
 
+@_POSIX_BASH
 def test_version_override_must_stay_semver_build_metadata(tmp_path: Path) -> None:
     install_root = _fake_install_root(tmp_path)
 
@@ -99,6 +155,7 @@ def test_version_override_must_stay_semver_build_metadata(tmp_path: Path) -> Non
     assert "not <X.Y.Z[-pre]>+local.<YYYYMMDD>.<HHMMSS>.<sha>" in result.stderr
 
 
+@_POSIX_BASH
 def test_dry_run_reports_the_prune_plan_and_removes_nothing(tmp_path: Path) -> None:
     install_root = _fake_install_root(tmp_path)
     app = install_root / "app"
@@ -131,6 +188,7 @@ def test_default_local_build_retention_keeps_two() -> None:
     assert "default 2" in text
 
 
+@_POSIX_BASH
 def test_default_local_build_retention_prunes_to_two(tmp_path: Path) -> None:
     """Without --keep, the vehicle keeps current + previous (default 2)."""
     install_root = _fake_install_root(tmp_path)
