@@ -212,6 +212,10 @@ class ApproveRequest(BaseModel):
     digest: str = ""
     token: str = ""
     group_ids: list[str] = []
+    # Per-ficha selection bound to the approval (forward-only review wizard:
+    # "incluir como borrador" vs "dejar fuera"). Empty preserves legacy
+    # "all candidates" behavior.
+    included_candidate_ids: list[str] = []
     # Slice 2: optional IDs of approved suggestions bound to the execution.
     # Absent / empty list preserves the legacy (no enrichment) execute path.
     suggestion_ids: list[str] = []
@@ -1495,7 +1499,8 @@ def create_import_router(
         try:
             approval = _service.issue_approval(
                 job, str(getattr(principal, "id", str(principal))),
-                list(body.group_ids), list(body.suggestion_ids))
+                list(body.group_ids), list(body.suggestion_ids),
+                included_candidate_ids=list(body.included_candidate_ids))
         except ValueError as exc:
             raise problem("import.approval_denied", detail=str(exc)) from exc
         return {"approval_id": approval.approval_id,

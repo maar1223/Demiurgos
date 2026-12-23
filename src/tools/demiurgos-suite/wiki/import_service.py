@@ -531,14 +531,32 @@ class ImportService:
 
     def issue_approval(self, job: ImportJob, principal: str,
                        group_ids: list[str],
-                       suggestion_ids: list[str] | None = None) -> Approval:
+                       suggestion_ids: list[str] | None = None,
+                       included_candidate_ids: list[str] | None = None) -> Approval:
         """Issue a server-owned, digest-bound, expiring approval token.
 
         ``suggestion_ids`` (slice 2) is bound to the approval so a stale,
         expired, or replayed token cannot resurrect a prior decision. An
         absent/empty list preserves the legacy no-enrichment path; the
         deterministic digest stays over ``identity:source_hash`` only.
+
+        ``included_candidate_ids`` binds the per-ficha selection made in
+        review (forward-only wizard: "incluir como borrador" vs "dejar
+        fuera"). An absent/empty list preserves the legacy behavior in which
+        execute considers every candidate. Unknown IDs are rejected so a
+        stale selection can never silently widen or narrow the import.
         """
+        included = [
+            str(cid) for cid in (included_candidate_ids or []) if str(cid)
+        ]
+        if included:
+            known = {
+                c.candidate_id for c in self.store.candidates_for(job.job_id)
+            }
+            unknown = sorted(set(included) - known)
+            if unknown:
+                raise ValueError(
+                    "unknown included candidate ids: " + ", ".join(unknown))
         digest = self.candidate_digest(job)
         token = secrets.token_hex(16)
         issued = self._now().isoformat()
@@ -547,6 +565,7 @@ class ImportService:
             approval_id=uuid.uuid4().hex,
             job_id=job.job_id, principal=principal, revision=job.revision,
             digest=digest, token=token, group_ids=list(group_ids),
+            included_candidate_ids=included,
             suggestion_ids=list(suggestion_ids or []),
             issued_at=issued, expires_at=expires,
         )
@@ -595,7 +614,8 @@ class ImportService:
         applied. The patched ``content_preview`` is the single source of
         truth fed to the canonical write.
         """
-        self.validate_approval(job, principal, digest, token)
+        approval = self.validate_approval(job, principal, digest, token)
+        included_ids = set(approval.included_candidate_ids or [])
         approved_ids = list(suggestion_ids or [])
         self.store.mark_approval_consumed(job.job_id, token)
         self.store.update_job(job.job_id, expected_revision=job.revision,
@@ -668,6 +688,8 @@ class ImportService:
         outcomes: list[ExecutionOutcome] = []
         try:
             for candidate in self.store.candidates_for(job.job_id):
+                if included_ids and candidate.candidate_id not in included_ids:
+                    continue
                 # Apply approved suggestions to a copy of the candidate so
                 # the gated write sees the patched preview; the stored
                 # candidate row remains advisory-only (digest unchanged).
@@ -716,6 +738,8 @@ class ImportService:
             # occurred before the outage remain tracked by the failed job; no
             # untracked canon write escapes the gated flow.
             for candidate in self.store.candidates_for(job.job_id):
+                if included_ids and candidate.candidate_id not in included_ids:
+                    continue
                 if not any(o.candidate_id == candidate.candidate_id
                            for o in outcomes):
                     self.store.add_item(ItemOutcome(

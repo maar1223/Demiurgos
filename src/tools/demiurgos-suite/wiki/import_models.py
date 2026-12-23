@@ -463,6 +463,10 @@ class Approval(BaseModel):
     digest: str
     token: str
     group_ids: list[str] = Field(default_factory=list)
+    #: Explicit candidate scope bound to the approval. Empty preserves the
+    #: legacy "all candidates" behavior; a non-empty list limits execution
+    #: to exactly these candidates (per-ficha include/exclude in review).
+    included_candidate_ids: list[str] = Field(default_factory=list)
     issued_at: str = ""
     expires_at: str = ""
     consumed: bool = False

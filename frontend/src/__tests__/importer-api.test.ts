@@ -236,6 +236,20 @@ describe("importer API — world-importer slice 3 contract", () => {
     );
   });
 
+  it("approveImportGroups binds included_candidate_ids when provided", async () => {
+    mockApiFetch.mockResolvedValue({ approval_id: "a1", token: "t", digest: "d", expires_at: "" });
+    await approveImportGroups("mundo", "job1", ["fichas"], [], ["c1", "c2"]);
+    expect(mockApiFetch).toHaveBeenCalledWith(
+      "/api/mundo/imports/job1/approve",
+      expect.objectContaining({
+        body: JSON.stringify({
+          group_ids: ["fichas"],
+          included_candidate_ids: ["c1", "c2"],
+        }),
+      }),
+    );
+  });
+
   it("executeImport omits suggestion_ids when none provided", async () => {
     mockApiFetch.mockResolvedValue({ job: { job_id: "job1" }, outcomes: [] });
     await executeImport("mundo", "job1", "digest1", "tok");

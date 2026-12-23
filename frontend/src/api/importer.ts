@@ -235,12 +235,20 @@ export function approveImportGroups(
   jobId: string,
   groupIds: string[],
   suggestionIds: string[] = [],
+  includedCandidateIds: string[] = [],
 ): Promise<ImportApprovalResponse> {
-  const body: { group_ids: string[]; suggestion_ids?: string[] } = {
+  const body: {
+    group_ids: string[];
+    suggestion_ids?: string[];
+    included_candidate_ids?: string[];
+  } = {
     group_ids: groupIds,
   };
   if (suggestionIds.length > 0) {
     body.suggestion_ids = suggestionIds;
+  }
+  if (includedCandidateIds.length > 0) {
+    body.included_candidate_ids = includedCandidateIds;
   }
   return apiFetch<ImportApprovalResponse>(importsUrl(mundo, jobId, "/approve"), {
     method: "POST",

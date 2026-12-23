@@ -405,6 +405,69 @@ class TestMediaIsolation:
 
 
 # ---------------------------------------------------------------------------
+# Selection enforcement — included_candidate_ids bound to the approval
+# ---------------------------------------------------------------------------
+
+class TestIncludedCandidateSelection:
+    def _two_candidates(self):
+        a = _candidate()
+        b = _candidate(
+            candidate_id="cand-B", normalized_identity="B",
+            source_hash="sha256:B", canonical_id="Bardo",
+            provenance=Provenance(source_path="lore/B.md", source_kind="loose",
+                                  source_hash="sha256:B"),
+            content_preview="Otra ficha distinta sobre el bardo.",
+            frontmatter=FrontmatterCandidate(
+                title="Bardo", type="lugar", description="",
+                relaciones=[], state=FrontmatterState.GENERATED),
+        )
+        return a, b
+
+    def test_execute_imports_only_included_candidates(self, store, service):
+        job = _job()
+        store.create_job(job)
+        a, b = self._two_candidates()
+        store.add_candidate(a)
+        store.add_candidate(b)
+        approval = service.issue_approval(
+            job, "tester", ["fichas"], included_candidate_ids=["cand-B"])
+        assert approval.included_candidate_ids == ["cand-B"]
+        stored = store.find_approval(job.job_id, approval.token)
+        assert stored is not None
+        assert stored.included_candidate_ids == ["cand-B"]
+        outcomes = service.execute(
+            job, "tester", approval.digest, approval.token)
+        assert [o.candidate_id for o in outcomes] == ["cand-B"]
+        assert outcomes[0].written
+        files = sorted(
+            p.relative_to(service.mundos_dir).as_posix()
+            for p in service.mundos_dir.rglob("*.md"))
+        assert len(files) == 1
+
+    def test_legacy_approval_without_included_ids_imports_all(
+            self, store, service):
+        job = _job()
+        store.create_job(job)
+        a, b = self._two_candidates()
+        store.add_candidate(a)
+        store.add_candidate(b)
+        approval = service.issue_approval(job, "tester", ["fichas"])
+        assert approval.included_candidate_ids == []
+        outcomes = service.execute(
+            job, "tester", approval.digest, approval.token)
+        assert sorted(o.candidate_id for o in outcomes) == ["cand-A", "cand-B"]
+
+    def test_unknown_included_candidate_is_rejected(self, store, service):
+        job = _job()
+        store.create_job(job)
+        store.add_candidate(_candidate())
+        with pytest.raises(ValueError):
+            service.issue_approval(
+                job, "tester", ["fichas"],
+                included_candidate_ids=["cand-missing"])
+
+
+# ---------------------------------------------------------------------------
 # 3.5 — review -> decisions -> approval -> execute lifecycle
 # ---------------------------------------------------------------------------
 

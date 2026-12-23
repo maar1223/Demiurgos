@@ -77,7 +77,9 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE TABLE IF NOT EXISTS approvals (
     approval_id TEXT PRIMARY KEY, job_id TEXT NOT NULL, principal TEXT NOT NULL,
     revision INTEGER NOT NULL, digest TEXT NOT NULL, token TEXT NOT NULL,
-    group_ids_json TEXT NOT NULL DEFAULT '[]', issued_at TEXT NOT NULL DEFAULT '',
+    group_ids_json TEXT NOT NULL DEFAULT '[]',
+    included_candidate_ids_json TEXT NOT NULL DEFAULT '[]',
+    issued_at TEXT NOT NULL DEFAULT '',
     expires_at TEXT NOT NULL DEFAULT '', consumed INTEGER NOT NULL DEFAULT 0,
     UNIQUE (job_id, token));
 -- PR2 (sync-lore-in-importer, Phase 4): persistent vision content cache.
@@ -258,6 +260,17 @@ class ImportJobStore:
                     continue
                 self._conn.execute(
                     f"ALTER TABLE candidates ADD COLUMN {name} {decl}")
+            # Approvals created before per-candidate selection existed lack the
+            # included-candidate scope; default '[]' keeps legacy semantics
+            # (execute all candidates).
+            approval_columns = {
+                row["name"] for row in self._conn.execute(
+                    "PRAGMA table_info(approvals)").fetchall()
+            }
+            if "included_candidate_ids_json" not in approval_columns:
+                self._conn.execute(
+                    "ALTER TABLE approvals ADD COLUMN included_candidate_ids_json "
+                    "TEXT NOT NULL DEFAULT '[]'")
             # Cache ownership backfill: legacy rows (created before the
             # ``created_by_job`` column existed) default to ``''``. Their
             # current owner is the best-known creator, and backfilling it
@@ -1030,11 +1043,14 @@ class ImportJobStore:
         with self._lock:
             self._conn.execute(
                 "INSERT INTO approvals (approval_id, job_id, principal, revision,"
-                " digest, token, group_ids_json, issued_at, expires_at, consumed)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?)",
+                " digest, token, group_ids_json, included_candidate_ids_json,"
+                " issued_at, expires_at, consumed)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                 (approval.approval_id, approval.job_id, approval.principal,
                  approval.revision, approval.digest, approval.token,
-                 _json(approval.group_ids), approval.issued_at,
+                 _json(approval.group_ids),
+                 _json(approval.included_candidate_ids),
+                 approval.issued_at,
                  approval.expires_at, 1 if approval.consumed else 0),
             )
             self._conn.commit()
@@ -1059,6 +1075,10 @@ class ImportJobStore:
             principal=row["principal"], revision=row["revision"],
             digest=row["digest"], token=row["token"],
             group_ids=_unjson(row["group_ids_json"]),
+            included_candidate_ids=_unjson(
+                row["included_candidate_ids_json"]
+                if "included_candidate_ids_json" in row.keys()
+                else "[]"),
             issued_at=row["issued_at"], expires_at=row["expires_at"],
             consumed=bool(row["consumed"]),
         )
