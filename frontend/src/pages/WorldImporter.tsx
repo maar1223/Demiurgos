@@ -2333,7 +2333,7 @@ export default function WorldImporter() {
 
       {!worldsLoading && !restoring && mundo && worldExists && step === "review" && (
         <div className="col-span-full">
-          <p className="text-body text-muted">
+          <p className="mt-3 text-body text-muted">
             {t("importer.review.intro")}
           </p>
 
@@ -2535,9 +2535,12 @@ export default function WorldImporter() {
                   className="mt-3 text-xs text-muted"
                 >
                   {[
-                    t("importer.sections.groupCount", {
-                      count: candidates.length,
-                    }),
+                    t(
+                      candidates.length === 1
+                        ? "importer.sections.groupCount.one"
+                        : "importer.sections.groupCount",
+                      { count: candidates.length },
+                    ),
                     ...(["lore", "personajes", "referencias"] as const).map(
                       (section) =>
                         `${t(sectionKey(section))} ${destinationCounts[section]}`,
@@ -2609,15 +2612,19 @@ export default function WorldImporter() {
                                     </span>
                                   )}
                                   <span className="ml-2 text-xs text-muted">
-                                    {t("importer.sections.groupCount", {
-                                      count: group.items.length,
-                                    })}
+                                    {t(
+                                      group.items.length === 1
+                                        ? "importer.sections.groupCount.one"
+                                        : "importer.sections.groupCount",
+                                      { count: group.items.length },
+                                    )}
                                   </span>
                                 </div>
                                 {mappingPath && (
                                   <p
                                     data-testid={`destination-mapping-${group.items[0]?.candidate_id ?? ""}`}
                                     className="mt-1 flex items-center gap-1 text-xs text-muted"
+                                    title={mappingPaths.join("\n")}
                                   >
                                     <Icon
                                       name="check"

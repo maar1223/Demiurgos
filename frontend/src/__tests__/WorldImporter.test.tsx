@@ -566,6 +566,12 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     expect(screen.getByTestId("destination-branch-personajes")).toHaveTextContent(
       "Hermana Mira",
     );
+    expect(screen.getByTestId("destination-branch-personajes")).toHaveTextContent(
+      "1 ficha",
+    );
+    expect(screen.getByTestId("destination-branch-personajes")).not.toHaveTextContent(
+      "1 fichas",
+    );
     expect(screen.getByTestId("destination-mapping-c1")).toHaveTextContent(
       "lore/vado-ceniza/vado-ceniza.md",
     );

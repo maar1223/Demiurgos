@@ -1583,6 +1583,7 @@ export const messages = {
     "importer.sections.intro":
       "Cada ficha ya tiene una sección asignada. Si alguna no corresponde, cámbiala antes de importar.",
     "importer.sections.groupCount": "{count} fichas",
+    "importer.sections.groupCount.one": "1 ficha",
     "importer.sections.groupLabel": "Sección",
     "importer.sections.groupAria": "Sección para {group}",
     "importer.sections.mixed": "Mixta",
@@ -4152,6 +4153,7 @@ export const messages = {
     "importer.sections.intro":
       "Each ficha already has an assigned section. If one does not fit, change it before importing.",
     "importer.sections.groupCount": "{count} fichas",
+    "importer.sections.groupCount.one": "1 ficha",
     "importer.sections.groupLabel": "Section",
     "importer.sections.groupAria": "Section for {group}",
     "importer.sections.mixed": "Mixed",
