@@ -285,14 +285,28 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
 
     // The candidate detail flags the ambiguous placement for review.
     expect(screen.getByText("requiere revisión")).toBeInTheDocument();
-    // Flagged ficha opens with an explicit decision, defaulting to draft.
+    // Flagged ficha opens undecided: Continue is blocked until a choice.
     const decision = screen.getByTestId("review-decision-c1");
     expect(
-      within(decision).getByRole("button", { name: "Incluir como borrador" }),
-    ).toHaveAttribute("aria-pressed", "true");
+      within(decision).getByRole("radio", { name: /Incluir como borrador/ }),
+    ).not.toBeChecked();
     expect(
-      within(decision).getByRole("button", { name: "Dejar fuera" }),
-    ).toHaveAttribute("aria-pressed", "false");
+      within(decision).getByRole("radio", { name: /Dejar fuera/ }),
+    ).not.toBeChecked();
+    expect(screen.getByTestId("review-decision-c1")).toHaveTextContent(
+      "Falta decidir esta ficha.",
+    );
+    expect(screen.getByTestId("review-continue")).toBeDisabled();
+
+    fireEvent.click(
+      within(decision).getByRole("radio", { name: /Incluir como borrador/ }),
+    );
+    expect(
+      within(decision).getByRole("radio", { name: /Incluir como borrador/ }),
+    ).toBeChecked();
+    expect(screen.getByTestId("candidate-state-c1")).toHaveTextContent(
+      "borrador",
+    );
 
     goToImportStage();
     expect(screen.getByTestId("import-summary")).toHaveTextContent(
@@ -335,7 +349,9 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     await selectFileAndAnalyze();
 
     const decision = screen.getByTestId("review-decision-c1");
-    fireEvent.click(within(decision).getByRole("button", { name: "Dejar fuera" }));
+    fireEvent.click(
+      within(decision).getByRole("radio", { name: /Dejar fuera/ }),
+    );
     expect(screen.getByTestId("candidate-state-c1")).toHaveTextContent(
       "queda fuera",
     );
@@ -785,6 +801,16 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     expect(screen.queryByTestId("review-back")).not.toBeInTheDocument();
     expect(screen.getByTestId("authoring-guide")).not.toHaveAttribute("open");
 
+    // Continue stays blocked until every flagged ficha has an explicit choice.
+    expect(screen.getByTestId("review-continue")).toBeDisabled();
+    expect(screen.getByTestId("review-pending-hint")).toBeInTheDocument();
+    fireEvent.click(
+      within(screen.getByTestId("review-decision-c1")).getByRole("radio", {
+        name: /Incluir como borrador/,
+      }),
+    );
+    expect(screen.getByTestId("review-continue")).toBeEnabled();
+
     // Forward to destinations.
     fireEvent.click(screen.getByTestId("review-continue"));
     expect(
@@ -884,8 +910,19 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
       screen.queryByText(/diagnóstico completo revisado/),
     ).not.toBeInTheDocument();
 
-    // Both flagged fichas are included as drafts by default; the import
-    // module explains exactly what will happen.
+    // Both flagged fichas need an explicit decision; choosing draft lets the
+    // import module explain exactly what will happen.
+    expect(screen.getByTestId("review-continue")).toBeDisabled();
+    fireEvent.click(
+      within(screen.getByTestId("review-decision-c1")).getByRole("radio", {
+        name: /Incluir como borrador/,
+      }),
+    );
+    fireEvent.click(
+      within(screen.getByTestId("review-decision-c2")).getByRole("radio", {
+        name: /Incluir como borrador/,
+      }),
+    );
     goToImportStage();
     expect(screen.getByTestId("import-summary")).toHaveTextContent(
       "2 fichas se importarán como borrador para completar sus datos después.",

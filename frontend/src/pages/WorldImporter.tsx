@@ -505,9 +505,9 @@ export default function WorldImporter() {
   // diagnosis and approve + execute run as one explicitly confirmed action.
   const [confirmImportOpen, setConfirmImportOpen] = useState(false);
   const [reviewStageChoice, setReviewStageChoice] = useState<ReviewStage | null>(null);
-  const [excludedReviewIds, setExcludedReviewIds] = useState<Set<string>>(
-    new Set(),
-  );
+  const [reviewDecisions, setReviewDecisions] = useState<
+    Map<string, "include" | "exclude">
+  >(new Map());
   const [outcomes, setOutcomes] = useState<ImportExecutionOutcome[]>([]);
   const [error, setError] = useState<string | null>(null);
   // A 401 means the local session is missing/expired (e.g., server restart):
@@ -927,7 +927,7 @@ export default function WorldImporter() {
     setJobId(null);
     setCandidates([]);
     setConfirmImportOpen(false);
-    setExcludedReviewIds(new Set());
+    setReviewDecisions(new Map());
     setOutcomes([]);
     setError(null);
     setResumeNotice(null);
@@ -980,7 +980,7 @@ export default function WorldImporter() {
     setExcludedCount(excluded);
     setSources(selected);
     setConfirmImportOpen(false);
-    setExcludedReviewIds(new Set());
+    setReviewDecisions(new Map());
     // Mirror the server bounds for honest pre-flight; the server enforces.
     const aggregate = selected.reduce((sum, s) => sum + s.size, 0);
     const oversized = selected.find((s) => s.size > IMPORT_MAX_FILE_BYTES);
@@ -1271,11 +1271,15 @@ export default function WorldImporter() {
   );
   const isExcludedReview = (candidate: ImportCandidate): boolean =>
     candidateNeedsReview(candidate) &&
-    excludedReviewIds.has(candidate.candidate_id);
-  const includedCandidates = candidates.filter(
-    (candidate) =>
-      candidate.status !== "rejected" && !isExcludedReview(candidate),
-  );
+    reviewDecisions.get(candidate.candidate_id) === "exclude";
+  const undecidedReviewCount = reviewCandidates.filter(
+    (candidate) => !reviewDecisions.has(candidate.candidate_id),
+  ).length;
+  const includedCandidates = candidates.filter((candidate) => {
+    if (candidate.status === "rejected") return false;
+    if (!candidateNeedsReview(candidate)) return true;
+    return reviewDecisions.get(candidate.candidate_id) === "include";
+  });
   const includedCandidateIds = includedCandidates.map((c) => c.candidate_id);
   const includedReadyCount = includedCandidates.filter(
     (candidate) => !candidateNeedsReview(candidate),
@@ -1285,7 +1289,7 @@ export default function WorldImporter() {
   ).length;
   const includedFichaCount = includedReadyCount + includedDraftCount;
   const excludedReviewCount = reviewCandidates.filter((candidate) =>
-    excludedReviewIds.has(candidate.candidate_id),
+    isExcludedReview(candidate),
   ).length;
   const includedImageCount = includedCandidates
     .flatMap((candidate) => candidate.images)
@@ -1347,14 +1351,16 @@ export default function WorldImporter() {
   // survive suggestion decisions and destination edits.
   useEffect(() => {
     setReviewStageChoice(null);
-    setExcludedReviewIds(new Set());
+    setReviewDecisions(new Map());
   }, [jobId]);
 
-  const toggleReviewExclusion = (candidateId: string, excluded: boolean) => {
-    setExcludedReviewIds((prev) => {
-      const next = new Set(prev);
-      if (excluded) next.add(candidateId);
-      else next.delete(candidateId);
+  const setReviewDecision = (
+    candidateId: string,
+    decision: "include" | "exclude",
+  ) => {
+    setReviewDecisions((prev) => {
+      const next = new Map(prev);
+      next.set(candidateId, decision);
       return next;
     });
   };
@@ -2460,9 +2466,11 @@ export default function WorldImporter() {
                       );
                     }}
                     sectionUpdating={sectionUpdatingId !== null}
-                    excluded={excludedReviewIds.has(candidate.candidate_id)}
-                    onExcludedChange={(excluded) =>
-                      toggleReviewExclusion(candidate.candidate_id, excluded)
+                    decision={
+                      reviewDecisions.get(candidate.candidate_id) ?? null
+                    }
+                    onDecisionChange={(decision) =>
+                      setReviewDecision(candidate.candidate_id, decision)
                     }
                   />
                 ))}
@@ -2689,6 +2697,16 @@ export default function WorldImporter() {
                           )}
                         </li>
                       )}
+                      {undecidedReviewCount > 0 && (
+                        <li className="text-muted">
+                          {t(
+                            undecidedReviewCount === 1
+                              ? "importer.approval.summary.undecided.one"
+                              : "importer.approval.summary.undecided.many",
+                            { count: undecidedReviewCount },
+                          )}
+                        </li>
+                      )}
                     </ul>
                     {includedFichaCount === 0 && includedImageCount === 0 && (
                       <p className="mt-2 text-small text-action">
@@ -2759,16 +2777,29 @@ export default function WorldImporter() {
                   )}
                 </div>
                 {nextStage && (
-                  <Button
-                    variant="primary"
-                    data-testid="review-continue"
-                    onClick={() => setReviewStageChoice(nextStage.key)}
-                  >
-                    {nextStage.key === "destinations"
-                      ? t("importer.review.next.destinations")
-                      : t("importer.review.next.import")}
-                    <Icon name="chevron-right" size={16} />
-                  </Button>
+                  <div className="flex flex-col items-end gap-1">
+                    <Button
+                      variant="primary"
+                      data-testid="review-continue"
+                      disabled={
+                        activeStage === "review" && undecidedReviewCount > 0
+                      }
+                      onClick={() => setReviewStageChoice(nextStage.key)}
+                    >
+                      {nextStage.key === "destinations"
+                        ? t("importer.review.next.destinations")
+                        : t("importer.review.next.import")}
+                      <Icon name="chevron-right" size={16} />
+                    </Button>
+                    {activeStage === "review" && undecidedReviewCount > 0 && (
+                      <p
+                        data-testid="review-pending-hint"
+                        className="text-right text-xs text-action"
+                      >
+                        {t("importer.review.decision.pending")}
+                      </p>
+                    )}
+                  </div>
                 )}
               </nav>
 
@@ -2900,8 +2931,8 @@ function CandidateCard({
   decidingSuggestionId,
   onSectionChange,
   sectionUpdating,
-  excluded,
-  onExcludedChange,
+  decision,
+  onDecisionChange,
 }: {
   candidate: ImportCandidate;
   mundo: string;
@@ -2914,8 +2945,8 @@ function CandidateCard({
   decidingSuggestionId: string | null;
   onSectionChange: (section: string) => void;
   sectionUpdating: boolean;
-  excluded: boolean;
-  onExcludedChange: (excluded: boolean) => void;
+  decision: "include" | "exclude" | null;
+  onDecisionChange: (decision: "include" | "exclude") => void;
 }) {
   const { t } = useAppLanguage();
   const hasIssues = blockingIssues(candidate).length > 0;
@@ -2957,7 +2988,9 @@ function CandidateCard({
       onToggle={(event) => setExpanded(event.currentTarget.open)}
       className={cn(
         "group rounded-lg border bg-surface-raised",
-        needsReview && !excluded ? "border-action/40" : "border-edge",
+        needsReview && decision !== "exclude"
+          ? "border-action/40"
+          : "border-edge",
       )}
     >
       <summary
@@ -2975,7 +3008,7 @@ function CandidateCard({
             <span
               className={cn(
                 "block text-xs font-normal",
-                excluded ? "text-muted" : "text-action",
+                decision === "exclude" ? "text-muted" : "text-action",
               )}
             >
               {reviewReason}
@@ -2989,17 +3022,25 @@ function CandidateCard({
               : t("importer.sections.unassigned")}
           </Badge>
           {needsReview ? (
-            excluded ? (
+            decision === "exclude" ? (
               <span
                 data-testid={`candidate-state-${candidate.candidate_id}`}
                 className="text-xs font-normal text-muted"
               >
                 {t("importer.candidate.leftOut")}
               </span>
+            ) : decision === "include" ? (
+              <span data-testid={`candidate-state-${candidate.candidate_id}`}>
+                <Badge variant="info">
+                  {t("importer.candidate.asDraft")}
+                </Badge>
+              </span>
             ) : (
-              <Badge variant="warning">
-                {t("importer.candidate.needsReview")}
-              </Badge>
+              <span data-testid={`candidate-state-${candidate.candidate_id}`}>
+                <Badge variant="warning">
+                  {t("importer.candidate.needsReview")}
+                </Badge>
+              </span>
             )
           ) : (
             <span className="text-xs font-normal text-status-success">
@@ -3032,46 +3073,66 @@ function CandidateCard({
               {t("importer.review.decision.title")}
             </p>
             <div
-              role="group"
+              role="radiogroup"
               aria-label={t("importer.review.decision.aria", {
                 title: fichaTitle,
               })}
-              className="mt-2 flex flex-wrap gap-2"
+              className="mt-2 flex flex-col gap-2"
             >
-              <button
-                type="button"
-                aria-pressed={!excluded}
-                onClick={() => onExcludedChange(false)}
+              <label
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50",
-                  !excluded
-                    ? "border-action bg-action text-action-text"
-                    : "border-edge bg-surface text-primary hover:border-action/40",
+                  "flex cursor-pointer items-start gap-2 rounded-md border p-2 transition-colors focus-within:ring-2 focus-within:ring-action/50",
+                  decision === "include"
+                    ? "border-action bg-action/10"
+                    : "border-edge bg-surface hover:border-action/40",
                 )}
               >
-                {!excluded && <Icon name="check" size={12} />}
-                {t("importer.review.decision.include")}
-              </button>
-              <button
-                type="button"
-                aria-pressed={excluded}
-                onClick={() => onExcludedChange(true)}
+                <input
+                  type="radio"
+                  name={`decision-${candidate.candidate_id}`}
+                  className="mt-0.5 h-4 w-4 accent-action"
+                  checked={decision === "include"}
+                  onChange={() => onDecisionChange("include")}
+                />
+                <span className="min-w-0">
+                  <span className="block font-medium text-primary">
+                    {t("importer.review.decision.include")}
+                  </span>
+                  <span className="block text-xs text-muted">
+                    {t("importer.review.decision.includeHint")}
+                  </span>
+                </span>
+              </label>
+              <label
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50",
-                  excluded
-                    ? "border-action bg-action text-action-text"
-                    : "border-edge bg-surface text-primary hover:border-action/40",
+                  "flex cursor-pointer items-start gap-2 rounded-md border p-2 transition-colors focus-within:ring-2 focus-within:ring-action/50",
+                  decision === "exclude"
+                    ? "border-action bg-action/10"
+                    : "border-edge bg-surface hover:border-action/40",
                 )}
               >
-                {excluded && <Icon name="check" size={12} />}
-                {t("importer.review.decision.exclude")}
-              </button>
+                <input
+                  type="radio"
+                  name={`decision-${candidate.candidate_id}`}
+                  className="mt-0.5 h-4 w-4 accent-action"
+                  checked={decision === "exclude"}
+                  onChange={() => onDecisionChange("exclude")}
+                />
+                <span className="min-w-0">
+                  <span className="block font-medium text-primary">
+                    {t("importer.review.decision.exclude")}
+                  </span>
+                  <span className="block text-xs text-muted">
+                    {t("importer.review.decision.excludeHint")}
+                  </span>
+                </span>
+              </label>
             </div>
-            <p className="mt-2 text-xs text-muted">
-              {excluded
-                ? t("importer.review.decision.excludeHint")
-                : t("importer.review.decision.includeHint")}
-            </p>
+            {decision === null && (
+              <p className="mt-2 text-xs text-action">
+                {t("importer.review.decision.undecided")}
+              </p>
+            )}
           </div>
         )}
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-edge bg-surface px-3 py-2 text-small">
