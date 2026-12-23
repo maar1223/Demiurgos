@@ -32,10 +32,10 @@ Objective: let an author take a whole Demiurgos world to another installation as
 
 ## Tasks
 
-- T1 (S1–S5, inline): feature doc + Engram mirror (`odd/world-package/tasks`) + branch `feat/world-package`.
-- T2 (S3–S5, delegated): backend `world_package.py` + routes in `wiki/api_server.py` + pytest tests.
-- T3 (S1–S2, S4–S5, delegated): frontend hub (`/wiki/:mundo/import-export`), world home card, remove sidebar button, API client, i18n ES/EN, tests; onboarding package entry.
-- T4 (S5, inline): review, focused tests + suites, diff check, docs if needed, work-unit commits.
+- [x] T1 (S1–S5, inline): feature doc + Engram mirror (`odd/world-package/tasks`) + branch `feat/world-package` — commit `bd36c52`.
+- [x] T2 (S3–S5, delegated): backend `world_package.py` + routes in `wiki/api_server.py` + pytest tests — commit `618e411` (corrections `a0628a3`).
+- [x] T3 (S1–S2, S4–S5, delegated): frontend hub (`/wiki/:mundo/import-export`), world home card, remove sidebar button, API client, i18n ES/EN, tests; onboarding package entry — commit `4bea7c9` (corrections `a0628a3`).
+- [x] T4 (S5, inline): independent verification (`gentle-ai-verify`; 3 blockers fixed in `a0628a3`, recheck resolved), focused tests + suites, diff check, work-unit commits.
 
 ## Log
 
@@ -47,3 +47,4 @@ Objective: let an author take a whole Demiurgos world to another installation as
 - L6 (Owner): "ok pero el usuario puede cambiar el nombre del mundo a la hora de crearlo? eso puede ser una funcion bastante util. Se podria hacer purebas de importacion en una misma iinstalacion de Demiurgos para ver o hacer mundos paralelos en donde cambien ciertos acontecimientos, no lo crees?"
 - L7 (Owner, approving the wireframe): "me gusta mucho como lo planteaste, si, dejalo asi."
 - L8 (Assumption, not answered by Owner): layer B (per-world methodology activations/companions, assistant memory, aliases) is deferred to a later cut; this cut ships the complete World Workshop folder (S3). Reopen if Owner asks to include it.
+- L9 (Implementation + verification evidence, 2026-12-23): backend `world_package.py` (manifest `demiurgos.world-package` v1 + `world/`, bounded zip defenses, legacy Marescalia-shaped zip, atomic staging/publish, retryable spool on name errors, onboarding world-created commit) + routes `GET /api/worlds/{name}/package`, `POST /api/worlds/package/inspect`, `POST /api/worlds/package/import`; frontend hub `/wiki/:mundo/import-export` + fifth world-home card, removed WikiEditor/WorldWorkshop "Importar contenido" buttons, onboarding package entry, `PackageImportPanel`, rename importer source to "ZIP de documentos". Checks: `pytest test_world_package.py -q` 63 passed; related world/import/auth suites 263 passed; frontend focused 22 passed, full suite 142 files / 1900 tests passed, `npm run typecheck` exit 0, `npm run build` exit 0; real Marescalia sample zip inspected/imported as legacy in temp dir. Independent verifier found 3 blockers (onboarding state, preview name/checksum truthfulness, server-409 suggestion) — fixed in `a0628a3`, recheck resolved none remaining. High-risk assessment: `gentle-ai.review-assessment/v1` risk high (`review_due` true), escalated items 1 (persisted world data format) and 2 (zip/upload/auth security boundaries).
