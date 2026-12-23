@@ -2481,7 +2481,7 @@ export const messages = {
     "worldPackage.import.appVersion": "Versión de la app",
     "worldPackage.import.sourceLabel": "Origen",
     "worldPackage.import.source.package":
-      "Paquete de mundo (los checksums se verifican al crear el mundo)",
+      "Paquete de mundo (la integridad se verifica al crear el mundo)",
     "worldPackage.import.source.legacy": "ZIP heredado sin manifiesto",
     "worldPackage.import.layers": "Capas incluidas",
     "worldPackage.import.counts": "Contenido",
