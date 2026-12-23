@@ -1564,6 +1564,49 @@ export default function WorldImporter() {
   const destinationsNeedAttention =
     destinationCounts.unassigned > 0 ||
     destinationGroups.some((group) => group.sections.length > 1);
+  type DestinationBranch = {
+    key: string;
+    title: string;
+    count: number;
+    groups: typeof destinationGroups;
+  };
+  const destinationBranches: DestinationBranch[] = (() => {
+    const order = [
+      ...CLASSIFIER_SECTIONS,
+      "unassigned",
+      "mixed",
+    ] as const;
+    const buckets = new Map<string, typeof destinationGroups>();
+    for (const group of destinationGroups) {
+      const key =
+        group.sections.length > 1
+          ? "mixed"
+          : group.sections[0] || "unassigned";
+      const bucket = buckets.get(key) ?? [];
+      bucket.push(group);
+      buckets.set(key, bucket);
+    }
+    return order
+      .filter((key) => buckets.has(key))
+      .map((key) => {
+        const groupsInBranch = buckets.get(key) ?? [];
+        const title =
+          key === "unassigned"
+            ? t("importer.sections.unassigned")
+            : key === "mixed"
+              ? t("importer.sections.mixed")
+              : t(sectionKey(key));
+        return {
+          key,
+          title,
+          count: groupsInBranch.reduce(
+            (sum, group) => sum + group.items.length,
+            0,
+          ),
+          groups: groupsInBranch,
+        };
+      });
+  })();
   const reviewSteps = [
     {
       key: "review",
@@ -2362,7 +2405,7 @@ export default function WorldImporter() {
                 ))}
               </div>
 
-              {/* Step 2 — destinations. */}
+              {/* Step 2 — destinations, grouped by branch. */}
               <section
                 className="mt-6 rounded-lg border border-edge bg-surface-raised p-4"
                 data-testid="import-destinations"
@@ -2376,96 +2419,147 @@ export default function WorldImporter() {
                       {t("importer.sections.intro")}
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {(["lore", "personajes", "referencias"] as const).map(
-                      (section) => (
-                        <Badge
-                          key={section}
-                          variant={destinationCounts[section] > 0 ? "default" : "info"}
-                          className="border-edge bg-surface text-primary"
-                        >
-                          {t(sectionKey(section))}: {destinationCounts[section]}
-                        </Badge>
-                      ),
-                    )}
-                    {destinationCounts.unassigned > 0 && (
-                      <Badge
-                        variant="warning"
-                        className="border-edge bg-surface text-primary"
-                      >
-                        {t("importer.sections.unassigned")}:{" "}
-                        {destinationCounts.unassigned}
-                      </Badge>
-                    )}
-                    {sectionUpdatingId && <Spinner size="sm" />}
-                  </div>
+                  {sectionUpdatingId && <Spinner size="sm" />}
                 </div>
-                <div className="mt-4 flex flex-col gap-2">
-                  {destinationGroups.map((group) => {
-                    const isMixed = group.sections.length > 1;
-                    const common = isMixed ? "" : group.sections[0];
-                    const movable = group.items.filter(
-                      (item) => item.section_origin !== "author",
-                    );
-                    const sameRootCount = destinationGroups.filter(
-                      (other) => other.root === group.root,
-                    ).length;
-                    const groupLabel = sameRootCount > 1
-                      ? `${group.root} (${group.sourcePath})`
-                      : group.root;
-                    return (
-                      <div
-                        key={`${group.sourcePath}::${group.root}`}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-edge bg-surface px-3 py-2 text-small"
-                      >
-                        <span className="min-w-0">
-                          <span className="font-medium text-primary">{group.root}</span>
-                          {group.sourcePath && (
-                            <span className="ml-2 text-xs text-muted">
-                              {group.sourcePath}
-                            </span>
-                          )}
-                          <span className="ml-2 text-xs text-muted">
-                            {t("importer.sections.groupCount", {
-                              count: group.items.length,
-                            })}
-                          </span>
+                <p
+                  data-testid="destination-summary"
+                  className="mt-3 text-xs text-muted"
+                >
+                  {[
+                    t("importer.sections.groupCount", {
+                      count: candidates.length,
+                    }),
+                    ...(["lore", "personajes", "referencias"] as const).map(
+                      (section) =>
+                        `${t(sectionKey(section))} ${destinationCounts[section]}`,
+                    ),
+                    ...(destinationCounts.unassigned > 0
+                      ? [
+                          `${t("importer.sections.unassigned")} ${destinationCounts.unassigned}`,
+                        ]
+                      : []),
+                  ].join(" · ")}
+                </p>
+                <div className="mt-4 flex flex-col gap-3">
+                  {destinationBranches.map((branch) => (
+                    <div
+                      key={branch.key}
+                      data-testid={`destination-branch-${branch.key}`}
+                      className="rounded-lg border border-edge bg-surface p-3"
+                    >
+                      <h3 className="flex items-baseline gap-2 font-heading text-small font-medium text-primary">
+                        {branch.title}
+                        <span className="text-xs font-normal text-muted">
+                          ({branch.count})
                         </span>
-                        <label className="flex items-center gap-2 text-xs text-muted">
-                          {t("importer.sections.groupLabel")}
-                          <select
-                            value={common}
-                            onChange={(e) =>
-                              void handleSectionsChange(
-                                movable.map((item) => item.candidate_id),
-                                e.target.value,
-                              )
-                            }
-                            disabled={
-                              sectionUpdatingId !== null || movable.length === 0
-                            }
-                            aria-label={t("importer.sections.groupAria", {
-                              group: groupLabel,
-                            })}
-                            className="rounded border border-edge bg-surface px-1.5 py-0.5 text-xs text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50"
-                          >
-                            {common === "" && (
-                              <option value="" disabled>
-                                {isMixed
-                                  ? t("importer.sections.mixed")
-                                  : t("importer.sections.unassigned")}
-                              </option>
-                            )}
-                            {CLASSIFIER_SECTIONS.map((section) => (
-                              <option key={section} value={section}>
-                                {t(sectionKey(section))}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
+                      </h3>
+                      <div className="mt-2 flex flex-col gap-2">
+                        {branch.groups.map((group) => {
+                          const isMixed = group.sections.length > 1;
+                          const common = isMixed ? "" : group.sections[0];
+                          const movable = group.items.filter(
+                            (item) => item.section_origin !== "author",
+                          );
+                          const sameRootCount = destinationGroups.filter(
+                            (other) => other.root === group.root,
+                          ).length;
+                          const groupLabel = sameRootCount > 1
+                            ? `${group.root} (${group.sourcePath})`
+                            : group.root;
+                          const mappingPaths = Array.from(
+                            new Set(
+                              group.items
+                                .map(
+                                  (item) =>
+                                    item.target_resolution?.canonical_path,
+                                )
+                                .filter(
+                                  (path): path is string =>
+                                    typeof path === "string" &&
+                                    path.length > 0,
+                                ),
+                            ),
+                          );
+                          const mappingPath =
+                            mappingPaths.length > 0
+                              ? `${mappingPaths[0]}${mappingPaths.length > 1 ? ` (+${mappingPaths.length - 1})` : ""}`
+                              : null;
+                          return (
+                            <div
+                              key={`${group.sourcePath}::${group.root}`}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-edge bg-surface-raised px-3 py-2 text-small"
+                            >
+                              <div className="min-w-0">
+                                <div>
+                                  <span className="font-medium text-primary">
+                                    {group.root}
+                                  </span>
+                                  {group.sourcePath && (
+                                    <span className="ml-2 text-xs text-muted">
+                                      {group.sourcePath}
+                                    </span>
+                                  )}
+                                  <span className="ml-2 text-xs text-muted">
+                                    {t("importer.sections.groupCount", {
+                                      count: group.items.length,
+                                    })}
+                                  </span>
+                                </div>
+                                {mappingPath && (
+                                  <p
+                                    data-testid={`destination-mapping-${group.items[0]?.candidate_id ?? ""}`}
+                                    className="mt-1 flex items-center gap-1 text-xs text-muted"
+                                  >
+                                    <Icon
+                                      name="check"
+                                      size={12}
+                                      className="shrink-0 text-status-success"
+                                    />
+                                    <span className="break-all font-mono">
+                                      {mappingPath}
+                                    </span>
+                                  </p>
+                                )}
+                              </div>
+                              <label className="flex items-center gap-2 text-xs text-muted">
+                                {t("importer.sections.groupLabel")}
+                                <select
+                                  value={common}
+                                  onChange={(e) =>
+                                    void handleSectionsChange(
+                                      movable.map((item) => item.candidate_id),
+                                      e.target.value,
+                                    )
+                                  }
+                                  disabled={
+                                    sectionUpdatingId !== null ||
+                                    movable.length === 0
+                                  }
+                                  aria-label={t("importer.sections.groupAria", {
+                                    group: groupLabel,
+                                  })}
+                                  className="rounded border border-edge bg-surface px-1.5 py-0.5 text-xs text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50"
+                                >
+                                  {common === "" && (
+                                    <option value="" disabled>
+                                      {isMixed
+                                        ? t("importer.sections.mixed")
+                                        : t("importer.sections.unassigned")}
+                                    </option>
+                                  )}
+                                  {CLASSIFIER_SECTIONS.map((section) => (
+                                    <option key={section} value={section}>
+                                      {t(sectionKey(section))}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                            </div>
+                          );
+                        })}
                       </div>
-                    );
-                  })}
+                    </div>
+                  ))}
                 </div>
               </section>
 

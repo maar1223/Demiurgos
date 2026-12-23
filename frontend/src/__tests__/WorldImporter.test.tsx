@@ -532,8 +532,20 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     await screen.findByRole("heading", { name: tEs("importer.heading.review") });
 
     expect(screen.getByTestId("import-destinations")).toBeInTheDocument();
-    expect(screen.getByText("Lore: 1")).toBeInTheDocument();
-    expect(screen.getByText("Personajes: 1")).toBeInTheDocument();
+    expect(screen.getByTestId("destination-summary")).toHaveTextContent("2 fichas");
+    expect(screen.getByTestId("destination-summary")).toHaveTextContent("Lore 1");
+    expect(screen.getByTestId("destination-summary")).toHaveTextContent(
+      "Personajes 1",
+    );
+    expect(screen.getByTestId("destination-branch-lore")).toHaveTextContent(
+      "Vado Ceniza",
+    );
+    expect(screen.getByTestId("destination-branch-personajes")).toHaveTextContent(
+      "Hermana Mira",
+    );
+    expect(screen.getByTestId("destination-mapping-c1")).toHaveTextContent(
+      "lore/vado-ceniza/vado-ceniza.md",
+    );
 
     const groupSelect = screen.getByLabelText("Sección para Hermana Mira");
     expect(groupSelect).toHaveValue("personajes");
@@ -546,6 +558,35 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     expect(
       screen.getByTestId("destination-path-c2"),
     ).toHaveTextContent("referencias/hermana-mira/hermana-mira.md");
+  });
+
+  it("separates destinations by branch and surfaces unassigned fiches", async () => {
+    mockAnalyzeToReview([
+      candidate({
+        candidate_id: "c1",
+        display_title: "Vado Ceniza",
+        normalized_identity: "Vado Ceniza",
+        section: "lore",
+      }),
+      candidate({
+        candidate_id: "c2",
+        display_title: "Sin destino",
+        normalized_identity: "Sin destino",
+        section: "",
+      }),
+    ]);
+    renderImporter();
+    await selectFileAndAnalyze();
+
+    expect(screen.getByTestId("destination-branch-lore")).toHaveTextContent(
+      "Vado Ceniza",
+    );
+    expect(screen.getByTestId("destination-branch-unassigned")).toHaveTextContent(
+      "Sin destino",
+    );
+    expect(screen.getByTestId("destination-summary")).toHaveTextContent(
+      "Sin sección 1",
+    );
   });
 
   it("lets the author change one ficha destination from the candidate detail", async () => {
