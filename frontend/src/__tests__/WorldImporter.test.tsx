@@ -320,10 +320,13 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
         .getByTestId(`candidate-summary-${id}`)
         .closest("details") as HTMLDetailsElement;
 
-    // Only the first pending ficha is open; the rest stay collapsed.
-    expect(cardOf("c1").open).toBe(true);
-    expect(cardOf("c2").open).toBe(false);
-    expect(cardOf("c3").open).toBe(false);
+    // Only the first pending ficha is open; the rest stay collapsed. The
+    // auto-open runs in an effect after the review renders, so wait for it.
+    await waitFor(() => {
+      expect(cardOf("c1").open).toBe(true);
+      expect(cardOf("c2").open).toBe(false);
+      expect(cardOf("c3").open).toBe(false);
+    });
     expect(cardOf("c1")).toHaveAttribute("data-decision", "pending");
     expect(screen.getByTestId("candidate-state-c1")).toHaveTextContent(
       "falta decidir",
