@@ -2998,6 +2998,43 @@ function CandidateCard({
     candidate.display_title || candidate.normalized_identity;
 
   const decisionState = needsReview ? (decision ?? "pending") : "ready";
+  const destinationControl = (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+      <label className="flex items-center gap-2 font-semibold uppercase tracking-wide">
+        {t("importer.candidate.sectionLabel")}
+        <select
+          value={candidate.section || ""}
+          onChange={(e) => onSectionChange(e.target.value)}
+          disabled={sectionUpdating}
+          aria-label={t("importer.candidate.sectionAria", {
+            title: fichaTitle,
+          })}
+          className="rounded border border-edge bg-surface-raised px-2 py-0.5 text-xs font-normal normal-case tracking-normal text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50"
+        >
+          {!candidate.section && (
+            <option value="" disabled>
+              {t("importer.sections.unassigned")}
+            </option>
+          )}
+          {CLASSIFIER_SECTIONS.map((section) => (
+            <option key={section} value={section}>
+              {t(sectionKey(section))}
+            </option>
+          ))}
+        </select>
+      </label>
+      {candidate.target_resolution &&
+        typeof candidate.target_resolution.canonical_path === "string" &&
+        candidate.target_resolution.canonical_path && (
+          <span
+            className="break-all font-mono"
+            data-testid={`destination-path-${candidate.candidate_id}`}
+          >
+            {candidate.target_resolution.canonical_path}
+          </span>
+        )}
+    </div>
+  );
   const detailsRef = useRef<HTMLDetailsElement | null>(null);
   const wasOpen = useRef(open);
   // When a ficha opens (user accordion or auto-advance), bring its title into
@@ -3046,7 +3083,7 @@ function CandidateCard({
           {needsReview && (
             <span
               className={cn(
-                "block text-xs font-normal",
+                "block text-xs font-normal group-open:hidden",
                 decision === "exclude"
                   ? "text-status-error"
                   : decision === "include"
@@ -3104,7 +3141,7 @@ function CandidateCard({
             data-testid={`review-decision-${candidate.candidate_id}`}
             aria-labelledby={`decision-title-${candidate.candidate_id}`}
             className={cn(
-              "rounded-lg border-2 p-4",
+              "rounded-lg border-2 p-3",
               decision === "exclude"
                 ? "border-status-error/60 bg-status-error/5"
                 : decision === "include"
@@ -3124,16 +3161,11 @@ function CandidateCard({
             >
               {t("importer.review.decision.eyebrow")}
             </p>
-            <h3
-              id={`decision-title-${candidate.candidate_id}`}
-              className="mt-1 font-heading text-h4 text-primary"
-            >
-              {t("importer.review.decision.title")}
-            </h3>
             {hasIssues ? (
               <ul
+                id={`decision-title-${candidate.candidate_id}`}
                 data-testid={`issues-${candidate.candidate_id}`}
-                className="mt-2 flex flex-col gap-1 text-small text-primary"
+                className="mt-1 flex flex-col gap-0.5 text-small font-medium text-primary first-letter:uppercase"
               >
                 {candidate.okf_issues.map((issue, index) => {
                   const advisory =
@@ -3144,25 +3176,30 @@ function CandidateCard({
                     <li key={index}>
                       {advisory
                         ? `${t("importer.issue.advisoryLabel")}: `
-                        : "• "}
+                        : ""}
                       {humanizeIssue(issue, t, candidate.frontmatter?.type)}
                     </li>
                   );
                 })}
               </ul>
             ) : reviewReason ? (
-              <p className="mt-2 text-small text-primary">{reviewReason}</p>
+              <p
+                id={`decision-title-${candidate.candidate_id}`}
+                className="mt-1 text-small font-medium text-primary first-letter:uppercase"
+              >
+                {reviewReason}
+              </p>
             ) : null}
             <div
               role="radiogroup"
               aria-label={t("importer.review.decision.aria", {
                 title: fichaTitle,
               })}
-              className="mt-3 grid grid-cols-1 gap-2 tablet:grid-cols-2 desktop:grid-cols-2"
+              className="mt-2 grid grid-cols-1 gap-2 tablet:grid-cols-2 desktop:grid-cols-2"
             >
               <label
                 className={cn(
-                  "flex cursor-pointer items-start gap-2 rounded-md border p-3 transition-colors focus-within:ring-2 focus-within:ring-action/50",
+                  "flex cursor-pointer items-start gap-2 rounded-md border p-2 transition-colors focus-within:ring-2 focus-within:ring-action/50",
                   decision === "include"
                     ? "border-status-success bg-status-success/10"
                     : "border-edge bg-surface hover:border-action/40",
@@ -3183,7 +3220,7 @@ function CandidateCard({
                   onChange={() => onDecisionChange("include")}
                 />
                 <span className="min-w-0">
-                  <span className="block font-medium text-primary">
+                  <span className="block text-small font-medium text-primary">
                     {t("importer.review.decision.include")}
                   </span>
                   <span className="block text-xs text-muted">
@@ -3193,7 +3230,7 @@ function CandidateCard({
               </label>
               <label
                 className={cn(
-                  "flex cursor-pointer items-start gap-2 rounded-md border p-3 transition-colors focus-within:ring-2 focus-within:ring-action/50",
+                  "flex cursor-pointer items-start gap-2 rounded-md border p-2 transition-colors focus-within:ring-2 focus-within:ring-action/50",
                   decision === "exclude"
                     ? "border-status-error bg-status-error/10"
                     : "border-edge bg-surface hover:border-action/40",
@@ -3214,7 +3251,7 @@ function CandidateCard({
                   onChange={() => onDecisionChange("exclude")}
                 />
                 <span className="min-w-0">
-                  <span className="block font-medium text-primary">
+                  <span className="block text-small font-medium text-primary">
                     {t("importer.review.decision.exclude")}
                   </span>
                   <span className="block text-xs text-muted">
@@ -3228,98 +3265,74 @@ function CandidateCard({
                 {t("importer.review.decision.undecided")}
               </p>
             )}
+            <div className="mt-2.5 border-t border-edge pt-2">
+              {destinationControl}
+            </div>
           </section>
         )}
 
-        {/* Destino — único control editable además de la decisión. */}
-        <div
-          className={cn(
-            "rounded-lg border border-edge bg-surface p-3",
-            needsReview && "mt-3",
-          )}
-        >
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <label className="flex flex-col gap-1 text-xs font-semibold uppercase tracking-wide text-muted">
-              {t("importer.candidate.sectionLabel")}
-              <select
-                value={candidate.section || ""}
-                onChange={(e) => onSectionChange(e.target.value)}
-                disabled={sectionUpdating}
-                aria-label={t("importer.candidate.sectionAria", {
-                  title: fichaTitle,
-                })}
-                className="rounded border border-edge bg-surface-raised px-2 py-1 text-small font-normal normal-case tracking-normal text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50"
-              >
-                {!candidate.section && (
-                  <option value="" disabled>
-                    {t("importer.sections.unassigned")}
-                  </option>
-                )}
-                {CLASSIFIER_SECTIONS.map((section) => (
-                  <option key={section} value={section}>
-                    {t(sectionKey(section))}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {candidate.target_resolution &&
-              typeof candidate.target_resolution.canonical_path === "string" &&
-              candidate.target_resolution.canonical_path && (
-                <span
-                  className="break-all font-mono text-xs text-muted"
-                  data-testid={`destination-path-${candidate.candidate_id}`}
-                >
-                  {candidate.target_resolution.canonical_path}
-                </span>
-              )}
-          </div>
-          <p className="mt-2 text-xs text-muted">
-            {t("importer.candidate.destinationHint")}
-          </p>
-        </div>
+        {!needsReview && <div className="mb-2">{destinationControl}</div>}
 
         {/* Información de solo lectura — sin controles, sin cajas de decisión. */}
         <section
-          className="mt-4 border-t border-edge pt-3"
+          className="mt-3 border-t border-edge pt-2"
           aria-label={t("importer.candidate.infoTitle")}
         >
           <p className="text-xs font-semibold uppercase tracking-wide text-muted">
             {t("importer.candidate.infoTitle")}
           </p>
           {candidate.summary && (
-            <div className="mt-2" data-testid={`summary-${candidate.candidate_id}`}>
-              <p className="text-xs text-muted">{t("importer.candidate.summary")}</p>
-              <p className="mt-1 text-small text-primary">{candidate.summary}</p>
-            </div>
+            <p
+              className="mt-1 text-small text-primary"
+              data-testid={`summary-${candidate.candidate_id}`}
+            >
+              <span className="mr-1 text-xs text-muted">
+                {t("importer.candidate.summary")}:
+              </span>
+              {candidate.summary}
+            </p>
           )}
           {candidate.frontmatter && (
-            <div className="mt-3" data-testid={`frontmatter-${candidate.candidate_id}`}>
-              <p className="text-xs text-muted">{t("importer.candidate.frontmatter")}</p>
+            <div
+              className="mt-1"
+              data-testid={`frontmatter-${candidate.candidate_id}`}
+            >
+              <span className="sr-only">
+                {t("importer.candidate.frontmatter")}
+              </span>
               <dl
                 data-testid={`candidate-frontmatter-${candidate.candidate_id}`}
-                className="mt-1 grid grid-cols-1 gap-x-6 gap-y-1 text-small tablet:grid-cols-2 desktop:grid-cols-2"
+                className="grid grid-cols-1 gap-x-6 gap-y-1 text-small tablet:grid-cols-2 desktop:grid-cols-2"
               >
-                <div>
-                  <dt className="text-xs text-muted">{t("importer.candidate.title")}</dt>
+                <div className="flex gap-2">
+                  <dt className="shrink-0 text-xs text-muted">
+                    {t("importer.candidate.title")}
+                  </dt>
                   <dd className="text-primary">{candidate.frontmatter.title}</dd>
                 </div>
-                <div>
-                  <dt className="text-xs text-muted">{t("importer.candidate.type")}</dt>
+                <div className="flex gap-2">
+                  <dt className="shrink-0 text-xs text-muted">
+                    {t("importer.candidate.type")}
+                  </dt>
                   <dd className="text-primary">
                     {candidate.frontmatter.type || "—"}
                   </dd>
                 </div>
                 {candidate.frontmatter.description && (
-                  <div className="tablet:col-span-2 desktop:col-span-2">
-                    <dt className="text-xs text-muted">{t("importer.candidate.description")}</dt>
+                  <div className="flex gap-2 tablet:col-span-2 desktop:col-span-2">
+                    <dt className="shrink-0 text-xs text-muted">
+                      {t("importer.candidate.description")}
+                    </dt>
                     <dd className="text-primary">
                       {candidate.frontmatter.description}
                     </dd>
                   </div>
                 )}
                 {candidate.frontmatter.relaciones.length > 0 && (
-                  <div className="tablet:col-span-2 desktop:col-span-2">
-                    <dt className="text-xs text-muted">{t("importer.candidate.relations")}</dt>
+                  <div className="flex gap-2 tablet:col-span-2 desktop:col-span-2">
+                    <dt className="shrink-0 text-xs text-muted">
+                      {t("importer.candidate.relations")}
+                    </dt>
                     <dd className="flex flex-wrap gap-1">
                       {candidate.frontmatter.relaciones.map((rel) => (
                         <span

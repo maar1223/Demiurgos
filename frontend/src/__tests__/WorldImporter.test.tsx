@@ -1147,20 +1147,19 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     renderImporter();
     await selectFileAndAnalyze();
 
-    // The decision is the hero of the expanded ficha.
+    // The decision is the hero of the expanded ficha: the missing-data
+    // statement leads and the two options follow.
     const hero = screen.getByTestId("review-decision-c1");
     expect(hero).toHaveTextContent("Tu decisión");
-    expect(hero).toHaveTextContent("¿Qué hacemos con esta ficha?");
     expect(hero).toHaveTextContent(
       "A esta ficha de tipo Evento le falta una fecha.",
     );
+    expect(hero).toHaveTextContent("Incluir como borrador");
+    expect(hero).toHaveTextContent("Dejar fuera");
 
-    // Destination is a separate editable control with its own hint.
+    // Destination is an editable control inside the same decision block.
     expect(
-      screen.getByLabelText("Sección destino de El Mercado de Arcilla"),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText("Puedes cambiarla antes de importar."),
+      within(hero).getByLabelText("Sección destino de El Mercado de Arcilla"),
     ).toBeInTheDocument();
 
     // Read-only content is grouped under a clearly labelled info section and
