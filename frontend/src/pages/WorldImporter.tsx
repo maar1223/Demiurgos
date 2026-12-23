@@ -1466,6 +1466,50 @@ export default function WorldImporter() {
       new Set(group.items.map((item) => item.section || "")),
     ),
   }));
+  const reviewNeedsCount =
+    groups.groups.find((group) => group.id === "revisar")?.count ?? 0;
+  const destinationsNeedAttention =
+    destinationCounts.unassigned > 0 ||
+    destinationGroups.some((group) => group.sections.length > 1);
+  const reviewSteps = [
+    {
+      key: "review",
+      title: t("importer.review.step.review.title"),
+      detail:
+        reviewNeedsCount === 0
+          ? t("importer.review.step.review.done")
+          : t(
+              reviewNeedsCount === 1
+                ? "importer.review.step.review.pending.one"
+                : "importer.review.step.review.pending.many",
+              { count: reviewNeedsCount },
+            ),
+      hint:
+        reviewNeedsCount > 0
+          ? t("importer.review.step.review.hint")
+          : null,
+      done: reviewNeedsCount === 0,
+      attention: reviewNeedsCount > 0,
+    },
+    {
+      key: "destinations",
+      title: t("importer.review.step.destinations.title"),
+      detail: destinationsNeedAttention
+        ? t("importer.review.step.destinations.pending")
+        : t("importer.review.step.destinations.done"),
+      hint: null,
+      done: !destinationsNeedAttention,
+      attention: destinationsNeedAttention,
+    },
+    {
+      key: "import",
+      title: t("importer.review.step.import.title"),
+      detail: t("importer.review.step.import.desc"),
+      hint: null,
+      done: false,
+      attention: false,
+    },
+  ];
   const historySourceLabel = (kind: ImportSourceKind): string =>
     kind === "folder"
       ? t("importer.source.folder")
@@ -2080,45 +2124,6 @@ export default function WorldImporter() {
             {t("importer.review.intro")}
           </p>
 
-          {/* Importador-auto-frontmatter (Phase 4) — on-screen H1-H5 authoring
-              guide. Explains how headings map to roots/folders/fichas and how
-              empty scaffolding is preserved, so the author sees the mapping
-              and empty-section behavior before approving. */}
-          <details
-            className="mt-4 rounded-lg border border-edge bg-surface-raised"
-            data-testid="authoring-guide"
-          >
-            <summary className="flex cursor-pointer items-center justify-between gap-2 px-4 py-3 text-small font-medium text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50 [&::-webkit-details-marker]:hidden">
-              <span>{t("importer.guide.summary")}</span>
-              <Icon
-                name="chevron-down"
-                size={14}
-                className="transition-transform group-open:rotate-180"
-              />
-            </summary>
-            <div className="border-t border-edge px-4 py-3 text-xs text-muted">
-              <p className="text-primary">
-                {t("importer.guide.intro")}
-              </p>
-              <ul className="mt-2 list-disc space-y-1 pl-4">
-                <li>
-                  <span className="text-primary">H1</span> {t("importer.guide.h1Body")}
-                </li>
-                <li>
-                  <span className="text-primary">H2–H5</span> {t("importer.guide.h2Body")}
-                </li>
-                <li>
-                  <span className="text-primary">{t("importer.guide.plainLabel")}</span>{" "}
-                  {t("importer.guide.plainBody")}
-                </li>
-                <li>
-                  <span className="text-primary">{t("importer.guide.noHeadingsLabel")}</span>{" "}
-                  {t("importer.guide.noHeadingsBody")}
-                </li>
-              </ul>
-            </div>
-          </details>
-
           {/* Slice 2 — enrichment status banner. Mirrors the server-attributed
               state so reviewers never see a different answer than the audit
               log. "disabled" hides the banner entirely to keep the legacy
@@ -2142,9 +2147,61 @@ export default function WorldImporter() {
             />
             <SummaryTile
               label={t("importer.summary.needDecision")}
-              value={String(groups.groups.find((g) => g.id === "revisar")?.count ?? 0)}
+              value={String(reviewNeedsCount)}
             />
           </div>
+
+          {/* Guided linear path — the novice sees the three steps and which
+              one still needs attention before reaching the controls below. */}
+          <ol
+            data-testid="review-guide"
+            aria-label={t("importer.review.guide.aria")}
+            className="mt-4 grid grid-cols-1 gap-2 tablet:grid-cols-3 desktop:grid-cols-3"
+          >
+            {reviewSteps.map((step, index) => (
+              <li
+                key={step.key}
+                className={cn(
+                  "rounded-lg border p-3",
+                  step.attention
+                    ? "border-action/50 bg-action/5"
+                    : "border-edge bg-surface-raised",
+                )}
+              >
+                <div className="flex items-start gap-2">
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs font-medium",
+                      step.done
+                        ? "border-action/40 bg-action/10 text-action"
+                        : step.attention
+                          ? "border-action bg-action text-action-text"
+                          : "border-edge bg-surface text-muted",
+                    )}
+                  >
+                    {step.done ? <Icon name="check" size={12} /> : index + 1}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-small font-medium text-primary">
+                      {step.title}
+                    </p>
+                    <p className="mt-0.5 text-xs text-muted">{step.detail}</p>
+                    {step.hint && (
+                      <p className="mt-1 text-xs text-action">{step.hint}</p>
+                    )}
+                    <span className="sr-only">
+                      {t(
+                        step.done
+                          ? "importer.review.step.done"
+                          : "importer.review.step.pending",
+                      )}
+                    </span>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ol>
 
           {candidates.length === 0 && (
             <div className="mt-6">
@@ -2172,117 +2229,158 @@ export default function WorldImporter() {
           )}
 
           {candidates.length > 0 && (
-            <section
-              className="mt-6 rounded-lg border border-edge bg-surface-raised p-4"
-              data-testid="import-destinations"
-            >
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <h2 className="font-heading text-h4 text-primary">
-                    {t("importer.sections.title")}
-                  </h2>
-                  <p className="mt-1 text-small text-muted">
-                    {t("importer.sections.intro")}
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {(["lore", "personajes", "referencias"] as const).map(
-                    (section) => (
+            <>
+              {/* Step 1 — ficha review (expandable). */}
+              <h2 className="mt-6 font-heading text-h4 text-primary">
+                {t("importer.candidates.title")}
+              </h2>
+              <div className="mt-2 flex flex-col gap-3">
+                {candidates.map((candidate) => (
+                  <CandidateCard
+                    key={candidate.candidate_id}
+                    candidate={candidate}
+                    mundo={mundo}
+                    suggestionDecisions={suggestionDecisions}
+                    onSuggestionDecision={handleSuggestionDecision}
+                    decidingSuggestionId={decidingSuggestionId}
+                    onSectionChange={(section) => {
+                      const cid = candidate.canonical_id || "";
+                      const root = cid.split("::")[0];
+                      // Moving an H1/root ficha cascades to its descendants in
+                      // the same source document so the tree never splits
+                      // across sections; a nested ficha moves alone.
+                      const ids = cid.includes("::")
+                        ? [candidate.candidate_id]
+                        : candidates
+                            .filter(
+                              (item) =>
+                                item.provenance.source_path ===
+                                  candidate.provenance.source_path &&
+                                (item.canonical_id || "").split("::")[0] === root,
+                            )
+                            .map((item) => item.candidate_id);
+                      void handleSectionsChange(
+                        ids.length > 0 ? ids : [candidate.candidate_id],
+                        section,
+                      );
+                    }}
+                    sectionUpdating={sectionUpdatingId !== null}
+                  />
+                ))}
+              </div>
+
+              {/* Step 2 — destinations. */}
+              <section
+                className="mt-6 rounded-lg border border-edge bg-surface-raised p-4"
+                data-testid="import-destinations"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="font-heading text-h4 text-primary">
+                      {t("importer.sections.title")}
+                    </h2>
+                    <p className="mt-1 text-small text-muted">
+                      {t("importer.sections.intro")}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {(["lore", "personajes", "referencias"] as const).map(
+                      (section) => (
+                        <Badge
+                          key={section}
+                          variant={destinationCounts[section] > 0 ? "default" : "info"}
+                          className="border-edge bg-surface text-primary"
+                        >
+                          {t(sectionKey(section))}: {destinationCounts[section]}
+                        </Badge>
+                      ),
+                    )}
+                    {destinationCounts.unassigned > 0 && (
                       <Badge
-                        key={section}
-                        variant={destinationCounts[section] > 0 ? "default" : "info"}
+                        variant="warning"
                         className="border-edge bg-surface text-primary"
                       >
-                        {t(sectionKey(section))}: {destinationCounts[section]}
+                        {t("importer.sections.unassigned")}:{" "}
+                        {destinationCounts.unassigned}
                       </Badge>
-                    ),
-                  )}
-                  {destinationCounts.unassigned > 0 && (
-                    <Badge
-                      variant="warning"
-                      className="border-edge bg-surface text-primary"
-                    >
-                      {t("importer.sections.unassigned")}:{" "}
-                      {destinationCounts.unassigned}
-                    </Badge>
-                  )}
-                  {sectionUpdatingId && <Spinner size="sm" />}
+                    )}
+                    {sectionUpdatingId && <Spinner size="sm" />}
+                  </div>
                 </div>
-              </div>
-              <div className="mt-4 flex flex-col gap-2">
-                {destinationGroups.map((group) => {
-                  const isMixed = group.sections.length > 1;
-                  const common = isMixed ? "" : group.sections[0];
-                  const movable = group.items.filter(
-                    (item) => item.section_origin !== "author",
-                  );
-                  const sameRootCount = destinationGroups.filter(
-                    (other) => other.root === group.root,
-                  ).length;
-                  const groupLabel = sameRootCount > 1
-                    ? `${group.root} (${group.sourcePath})`
-                    : group.root;
-                  return (
-                    <div
-                      key={`${group.sourcePath}::${group.root}`}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-edge bg-surface px-3 py-2 text-small"
-                    >
-                      <span className="min-w-0">
-                        <span className="font-medium text-primary">{group.root}</span>
-                        {group.sourcePath && (
-                          <span className="ml-2 text-xs text-muted">
-                            {group.sourcePath}
-                          </span>
-                        )}
-                        <span className="ml-2 text-xs text-muted">
-                          {t("importer.sections.groupCount", {
-                            count: group.items.length,
-                          })}
-                        </span>
-                      </span>
-                      <label className="flex items-center gap-2 text-xs text-muted">
-                        {t("importer.sections.groupLabel")}
-                        <select
-                          value={common}
-                          onChange={(e) =>
-                            void handleSectionsChange(
-                              movable.map((item) => item.candidate_id),
-                              e.target.value,
-                            )
-                          }
-                          disabled={
-                            sectionUpdatingId !== null || movable.length === 0
-                          }
-                          aria-label={t("importer.sections.groupAria", {
-                            group: groupLabel,
-                          })}
-                          className="rounded border border-edge bg-surface px-1.5 py-0.5 text-xs text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50"
-                        >
-                          {common === "" && (
-                            <option value="" disabled>
-                              {isMixed
-                                ? t("importer.sections.mixed")
-                                : t("importer.sections.unassigned")}
-                            </option>
+                <div className="mt-4 flex flex-col gap-2">
+                  {destinationGroups.map((group) => {
+                    const isMixed = group.sections.length > 1;
+                    const common = isMixed ? "" : group.sections[0];
+                    const movable = group.items.filter(
+                      (item) => item.section_origin !== "author",
+                    );
+                    const sameRootCount = destinationGroups.filter(
+                      (other) => other.root === group.root,
+                    ).length;
+                    const groupLabel = sameRootCount > 1
+                      ? `${group.root} (${group.sourcePath})`
+                      : group.root;
+                    return (
+                      <div
+                        key={`${group.sourcePath}::${group.root}`}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-edge bg-surface px-3 py-2 text-small"
+                      >
+                        <span className="min-w-0">
+                          <span className="font-medium text-primary">{group.root}</span>
+                          {group.sourcePath && (
+                            <span className="ml-2 text-xs text-muted">
+                              {group.sourcePath}
+                            </span>
                           )}
-                          {CLASSIFIER_SECTIONS.map((section) => (
-                            <option key={section} value={section}>
-                              {t(sectionKey(section))}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          )}
+                          <span className="ml-2 text-xs text-muted">
+                            {t("importer.sections.groupCount", {
+                              count: group.items.length,
+                            })}
+                          </span>
+                        </span>
+                        <label className="flex items-center gap-2 text-xs text-muted">
+                          {t("importer.sections.groupLabel")}
+                          <select
+                            value={common}
+                            onChange={(e) =>
+                              void handleSectionsChange(
+                                movable.map((item) => item.candidate_id),
+                                e.target.value,
+                              )
+                            }
+                            disabled={
+                              sectionUpdatingId !== null || movable.length === 0
+                            }
+                            aria-label={t("importer.sections.groupAria", {
+                              group: groupLabel,
+                            })}
+                            className="rounded border border-edge bg-surface px-1.5 py-0.5 text-xs text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50"
+                          >
+                            {common === "" && (
+                              <option value="" disabled>
+                                {isMixed
+                                  ? t("importer.sections.mixed")
+                                  : t("importer.sections.unassigned")}
+                              </option>
+                            )}
+                            {CLASSIFIER_SECTIONS.map((section) => (
+                              <option key={section} value={section}>
+                                {t(sectionKey(section))}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
 
-          {/* Grouped approval */}
-          {candidates.length > 0 && (
-            <>
-              <fieldset className="mt-6 rounded-lg border border-edge bg-surface-raised p-4">
+              {/* Step 3 — what to import. */}
+              <h2 className="mt-6 font-heading text-h4 text-primary">
+                {t("importer.selection.title")}
+              </h2>
+              <fieldset className="mt-2 rounded-lg border border-edge bg-surface-raised p-4">
                 <legend className="px-2 text-small font-medium text-muted">
                   {t("importer.groups.legend")}
                 </legend>
@@ -2330,47 +2428,8 @@ export default function WorldImporter() {
                 </div>
               </fieldset>
 
-              {/* Candidate detail review (expandable) */}
-              <h2 className="mt-6 font-heading text-h4 text-primary">
-                {t("importer.candidates.title")}
-              </h2>
-              <div className="mt-2 flex flex-col gap-3">
-                {candidates.map((candidate) => (
-                  <CandidateCard
-                    key={candidate.candidate_id}
-                    candidate={candidate}
-                    mundo={mundo}
-                    suggestionDecisions={suggestionDecisions}
-                    onSuggestionDecision={handleSuggestionDecision}
-                    decidingSuggestionId={decidingSuggestionId}
-                    onSectionChange={(section) => {
-                      const cid = candidate.canonical_id || "";
-                      const root = cid.split("::")[0];
-                      // Moving an H1/root ficha cascades to its descendants in
-                      // the same source document so the tree never splits
-                      // across sections; a nested ficha moves alone.
-                      const ids = cid.includes("::")
-                        ? [candidate.candidate_id]
-                        : candidates
-                            .filter(
-                              (item) =>
-                                item.provenance.source_path ===
-                                  candidate.provenance.source_path &&
-                                (item.canonical_id || "").split("::")[0] === root,
-                            )
-                            .map((item) => item.candidate_id);
-                      void handleSectionsChange(
-                        ids.length > 0 ? ids : [candidate.candidate_id],
-                        section,
-                      );
-                    }}
-                    sectionUpdating={sectionUpdatingId !== null}
-                  />
-                ))}
-              </div>
-
               {/* Approval + execution gate */}
-              <div className="mt-6 rounded-lg border border-edge bg-surface-raised p-4">
+              <div className="mt-4 rounded-lg border border-edge bg-surface-raised p-4">
                 {!approval ? (
                   <>
                     <p className="text-small text-muted">
@@ -2436,6 +2495,42 @@ export default function WorldImporter() {
                 )}
               </div>
 
+              {/* Advanced reference — collapsed by default. */}
+              <details
+                className="mt-6 rounded-lg border border-edge bg-surface-raised"
+                data-testid="authoring-guide"
+              >
+                <summary className="flex cursor-pointer items-center justify-between gap-2 px-4 py-3 text-small font-medium text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50 [&::-webkit-details-marker]:hidden">
+                  <span>{t("importer.guide.summary")}</span>
+                  <Icon
+                    name="chevron-down"
+                    size={14}
+                    className="transition-transform group-open:rotate-180"
+                  />
+                </summary>
+                <div className="border-t border-edge px-4 py-3 text-xs text-muted">
+                  <p className="text-primary">
+                    {t("importer.guide.intro")}
+                  </p>
+                  <ul className="mt-2 list-disc space-y-1 pl-4">
+                    <li>
+                      <span className="text-primary">H1</span> {t("importer.guide.h1Body")}
+                    </li>
+                    <li>
+                      <span className="text-primary">H2–H5</span> {t("importer.guide.h2Body")}
+                    </li>
+                    <li>
+                      <span className="text-primary">{t("importer.guide.plainLabel")}</span>{" "}
+                      {t("importer.guide.plainBody")}
+                    </li>
+                    <li>
+                      <span className="text-primary">{t("importer.guide.noHeadingsLabel")}</span>{" "}
+                      {t("importer.guide.noHeadingsBody")}
+                    </li>
+                  </ul>
+                </div>
+              </details>
+
               <div className="mt-4">
                 <Button variant="ghost" onClick={handleChangeSources}>
                   <Icon name="chevron-left" size={16} />
@@ -2444,6 +2539,7 @@ export default function WorldImporter() {
               </div>
             </>
           )}
+
 
           {importing && (
             <div className="mt-4 rounded-lg border border-edge bg-surface-raised p-4" role="status" aria-live="polite">

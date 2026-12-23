@@ -590,6 +590,62 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     );
   });
 
+  it("guides the review in three linear steps and keeps advanced help collapsed", async () => {
+    mockAnalyzeToReview([
+      candidate({
+        candidate_id: "c1",
+        display_title: "El Mercado de Arcilla",
+        status: "conflict",
+        okf_issues: [
+          {
+            code: "missing-minimum",
+            message:
+              "Entity of type 'evento' is missing a required minimum; expected one of: date, fecha, orden, temporal.",
+            field: "date, fecha, orden, temporal",
+          },
+        ],
+      }),
+      candidate({
+        candidate_id: "c2",
+        display_title: "Vado Ceniza",
+        normalized_identity: "Vado Ceniza",
+      }),
+    ]);
+    renderImporter();
+    await selectFileAndAnalyze();
+
+    const guide = screen.getByTestId("review-guide");
+    expect(
+      within(guide).getByText("Revisa las fichas que necesitan tu decisión"),
+    ).toBeInTheDocument();
+    expect(
+      within(guide).getByText("1 ficha necesita tu decisión."),
+    ).toBeInTheDocument();
+    expect(within(guide).getByText("Confirma los destinos")).toBeInTheDocument();
+    expect(within(guide).getByText("Aprueba e importa")).toBeInTheDocument();
+
+    expect(
+      screen.getByRole("heading", { name: "1 · Revisa las fichas" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "2 · Confirma los destinos" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByTestId("authoring-guide"),
+    ).not.toHaveAttribute("open");
+  });
+
+  it("marks the review step as done when no ficha needs a decision", async () => {
+    mockAnalyzeToReview([candidate()]);
+    renderImporter();
+    await selectFileAndAnalyze();
+
+    const guide = screen.getByTestId("review-guide");
+    expect(
+      within(guide).getByText("Ninguna ficha necesita tu decisión."),
+    ).toBeInTheDocument();
+  });
+
   it("keeps multi-column grids on desktop (>=1200px)", async () => {
     mockAnalyzeToReview([
       candidate({
