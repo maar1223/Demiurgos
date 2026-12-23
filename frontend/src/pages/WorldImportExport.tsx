@@ -119,7 +119,10 @@ export default function WorldImportExport() {
             </p>
           </div>
 
-          <div className="col-span-full grid grid-cols-1 gap-4 tablet:grid-cols-2">
+          {/* The theme has three disjoint screens (mobile <768, tablet
+              768–1199, desktop >=1200), so both tablet and desktop must set
+              two columns; otherwise desktop falls back to one column. */}
+          <div className="col-span-full grid grid-cols-1 gap-4 tablet:grid-cols-2 desktop:grid-cols-2">
             <section className="flex flex-col rounded-xl border border-edge bg-surface-raised p-5">
               <h2 className="font-heading text-h4 text-primary">
                 {t("worldPackage.path1.title")}
