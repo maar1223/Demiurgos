@@ -509,6 +509,7 @@ export default function WorldImporter() {
     Map<string, "include" | "exclude">
   >(new Map());
   const [openCandidateId, setOpenCandidateId] = useState<string | null>(null);
+  const [scrollTargetId, setScrollTargetId] = useState<string | null>(null);
   const [outcomes, setOutcomes] = useState<ImportExecutionOutcome[]>([]);
   const [error, setError] = useState<string | null>(null);
   // A 401 means the local session is missing/expired (e.g., server restart):
@@ -1354,6 +1355,7 @@ export default function WorldImporter() {
     setReviewStageChoice(null);
     setReviewDecisions(new Map());
     setOpenCandidateId(null);
+    setScrollTargetId(null);
   }, [jobId]);
 
   // One card open at a time: keep the current one if it still exists, or
@@ -1388,6 +1390,7 @@ export default function WorldImporter() {
         !next.has(candidate.candidate_id),
     );
     setOpenCandidateId(nextPending?.candidate_id ?? null);
+    setScrollTargetId(nextPending?.candidate_id ?? null);
   };
 
   const handleSectionsChange = async (
@@ -2498,15 +2501,17 @@ export default function WorldImporter() {
                       setReviewDecision(candidate.candidate_id, decision)
                     }
                     open={openCandidateId === candidate.candidate_id}
-                    onOpenChange={(isOpen) =>
+                    scrollOnOpen={scrollTargetId === candidate.candidate_id}
+                    onOpenChange={(isOpen) => {
                       setOpenCandidateId((prev) =>
                         isOpen
                           ? candidate.candidate_id
                           : prev === candidate.candidate_id
                             ? null
                             : prev,
-                      )
-                    }
+                      );
+                      setScrollTargetId(isOpen ? candidate.candidate_id : null);
+                    }}
                   />
                 ))}
               </div>
@@ -2969,6 +2974,7 @@ function CandidateCard({
   decision,
   onDecisionChange,
   open,
+  scrollOnOpen,
   onOpenChange,
 }: {
   candidate: ImportCandidate;
@@ -2985,6 +2991,7 @@ function CandidateCard({
   decision: "include" | "exclude" | null;
   onDecisionChange: (decision: "include" | "exclude") => void;
   open: boolean;
+  scrollOnOpen: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
   const { t } = useAppLanguage();
@@ -3020,8 +3027,22 @@ function CandidateCard({
     candidate.display_title || candidate.normalized_identity;
 
   const decisionState = needsReview ? (decision ?? "pending") : "ready";
+  const detailsRef = useRef<HTMLDetailsElement | null>(null);
+  const wasOpen = useRef(open);
+  // When a ficha opens (user accordion or auto-advance), bring its title into
+  // view so the reviewer always knows which ficha they are looking at.
+  useEffect(() => {
+    if (open && !wasOpen.current && scrollOnOpen) {
+      detailsRef.current?.scrollIntoView?.({
+        behavior: "smooth",
+        block: "start",
+      });
+    }
+    wasOpen.current = open;
+  }, [open, scrollOnOpen]);
   return (
     <details
+      ref={detailsRef}
       open={open}
       onToggle={(event) => {
         if (event.currentTarget.open !== open) {
@@ -3030,7 +3051,7 @@ function CandidateCard({
       }}
       data-decision={decisionState}
       className={cn(
-        "group rounded-lg border bg-surface-raised",
+        "group scroll-mt-6 rounded-lg border bg-surface-raised",
         needsReview
           ? decision !== null
             ? "border-status-success bg-status-success/5"
@@ -3053,7 +3074,7 @@ function CandidateCard({
             <span
               className={cn(
                 "block text-xs font-normal",
-                decision === "exclude" ? "text-muted" : "text-action",
+                decision !== null ? "text-status-success" : "text-action",
               )}
             >
               {reviewReason}
@@ -3127,14 +3148,19 @@ function CandidateCard({
                 className={cn(
                   "flex cursor-pointer items-start gap-2 rounded-md border p-2 transition-colors focus-within:ring-2 focus-within:ring-action/50",
                   decision === "include"
-                    ? "border-action bg-action/10"
+                    ? "border-status-success bg-status-success/10"
                     : "border-edge bg-surface hover:border-action/40",
                 )}
               >
                 <input
                   type="radio"
                   name={`decision-${candidate.candidate_id}`}
-                  className="mt-0.5 h-4 w-4 accent-action"
+                  className={cn(
+                    "mt-0.5 h-4 w-4",
+                    decision !== null
+                      ? "accent-status-success"
+                      : "accent-action",
+                  )}
                   checked={decision === "include"}
                   onChange={() => onDecisionChange("include")}
                 />
@@ -3151,14 +3177,19 @@ function CandidateCard({
                 className={cn(
                   "flex cursor-pointer items-start gap-2 rounded-md border p-2 transition-colors focus-within:ring-2 focus-within:ring-action/50",
                   decision === "exclude"
-                    ? "border-action bg-action/10"
+                    ? "border-status-success bg-status-success/10"
                     : "border-edge bg-surface hover:border-action/40",
                 )}
               >
                 <input
                   type="radio"
                   name={`decision-${candidate.candidate_id}`}
-                  className="mt-0.5 h-4 w-4 accent-action"
+                  className={cn(
+                    "mt-0.5 h-4 w-4",
+                    decision !== null
+                      ? "accent-status-success"
+                      : "accent-action",
+                  )}
                   checked={decision === "exclude"}
                   onChange={() => onDecisionChange("exclude")}
                 />
@@ -3216,10 +3247,20 @@ function CandidateCard({
         </div>
         {hasIssues && (
           <div
-            className="mt-3 rounded-md border border-action/40 bg-action/5 p-3"
+            className={cn(
+              "mt-3 rounded-md border p-3",
+              decision !== null
+                ? "border-status-success/50 bg-status-success/5"
+                : "border-action/40 bg-action/5",
+            )}
             data-testid={`issues-${candidate.candidate_id}`}
           >
-            <p className="text-xs font-medium text-action">
+            <p
+              className={cn(
+                "text-xs font-medium",
+                decision !== null ? "text-status-success" : "text-action",
+              )}
+            >
               {t("importer.candidate.okfPending")}
             </p>
             <ul className="mt-1 list-disc pl-4 text-xs text-muted">
@@ -3308,7 +3349,7 @@ function CandidateCard({
             <p className="text-xs text-muted">
               {t("importer.candidate.relationQuality")}
             </p>
-            <p className="mt-1 text-xs text-action">
+            <p className="mt-1 text-xs text-muted">
               {candidate.relation_quality
                 .map((tag) =>
                   t(

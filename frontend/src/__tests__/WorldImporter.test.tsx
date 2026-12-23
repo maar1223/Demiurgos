@@ -359,6 +359,81 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     expect(cardOf("c3").open).toBe(false);
   });
 
+  it("scrolls the newly opened ficha into view from its title", async () => {
+    const proto = HTMLElement.prototype as unknown as {
+      scrollIntoView?: unknown;
+    };
+    const original = proto.scrollIntoView;
+    const scrollSpy = vi.fn();
+    proto.scrollIntoView = scrollSpy;
+    try {
+      mockAnalyzeToReview([
+        candidate({
+          candidate_id: "c1",
+          display_title: "El Mercado de Arcilla",
+          status: "conflict",
+          frontmatter: {
+            title: "El Mercado de Arcilla",
+            type: "evento",
+            description: "",
+            relaciones: [],
+            state: "generated",
+          },
+          okf_issues: [
+            {
+              code: "missing-minimum",
+              message: "missing temporal",
+              field: "date, fecha, orden, temporal",
+            },
+          ],
+        }),
+        candidate({
+          candidate_id: "c2",
+          display_title: "Hermana Mira",
+          normalized_identity: "Hermana Mira",
+          status: "conflict",
+          frontmatter: {
+            title: "Hermana Mira",
+            type: "personaje",
+            description: "",
+            relaciones: [],
+            state: "generated",
+          },
+          okf_issues: [
+            {
+              code: "missing-minimum",
+              message: "missing desire",
+              field: "deseo, motivación",
+            },
+          ],
+        }),
+      ]);
+      renderImporter();
+      await selectFileAndAnalyze();
+
+      // The initial pending card does not jump the page on load.
+      expect(scrollSpy).not.toHaveBeenCalled();
+
+      fireEvent.click(
+        within(screen.getByTestId("review-decision-c1")).getByRole("radio", {
+          name: /Incluir como borrador/,
+        }),
+      );
+
+      expect(scrollSpy).toHaveBeenCalledWith({
+        behavior: "smooth",
+        block: "start",
+      });
+      const nextCard = screen
+        .getByTestId("candidate-summary-c2")
+        .closest("details");
+      const contexts = scrollSpy.mock.contexts as unknown[];
+      expect(contexts[contexts.length - 1]).toBe(nextCard);
+    } finally {
+      proto.scrollIntoView = original;
+    }
+  });
+
   it("flags ambiguous image placements for review and includes them as drafts by default", async () => {
     mockAnalyzeToReview([
       candidate({
