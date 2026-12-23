@@ -1556,6 +1556,25 @@ export const messages = {
     "importer.heading.analyzing": "Analizando fuentes",
     "importer.heading.review": "Revisión y aprobación",
     "importer.heading.result": "Resultado de la importación",
+    "importer.backToHub": "Importar / Exportar mundo",
+    "importer.subtitle":
+      "Suma fichas a este mundo desde archivos existentes. Todo se analiza en solo lectura y nada se escribe hasta que lo apruebas.",
+    "importer.steps.aria": "Pasos de la importación",
+    "importer.steps.sources": "Fuentes",
+    "importer.steps.review": "Analizar y revisar",
+    "importer.steps.result": "Resultado",
+    "importer.sources.title": "Elige qué importar",
+    "importer.sources.intro":
+      "Elige el tipo de fuente y selecciona los archivos. Después podrás revisar todo antes de importar.",
+    "importer.select.emptyTitle": "Selecciona los documentos que quieres importar",
+    "importer.select.emptyHint":
+      "Word (.docx), PDF, Markdown o una exportación de Notion en ZIP.",
+    "importer.select.selectionTitle": "{count} archivos seleccionados · {size}",
+    "importer.select.pendingTitle": "Fuente ya recibida en el servidor",
+    "importer.select.needSources":
+      "Selecciona al menos un archivo para continuar.",
+    "importer.select.readOnlyHint":
+      "Solo lectura: podrás revisar y aprobar antes de importar.",
     "importer.worldBadge": "Mundo: {mundo}",
     "importer.preservation.title": "Tu contenido actual nunca se reemplaza sin tu aprobación explícita.",
     "importer.preservation.body": "Las fichas editadas se conservan; se agregan solo las imágenes y referencias faltantes. Los reemplazos autorizados guardan la versión anterior 30 días en la papelera.",
@@ -1565,6 +1584,9 @@ export const messages = {
     "importer.history.stale": "Datos en caché — el servidor no responde.",
     "importer.history.loading": "Cargando historial…",
     "importer.history.empty": "No hay importaciones previas en este mundo.",
+    "importer.history.authRequired":
+      "Inicia tu sesión local para ver las importaciones previas.",
+    "importer.history.startSession": "Iniciar sesión local",
     "importer.history.open": "Abrir",
     "importer.history.deleteAria": "Eliminar importación {date}",
     "importer.history.delete": "Eliminar",
@@ -4043,6 +4065,24 @@ export const messages = {
     "importer.heading.analyzing": "Analyzing sources",
     "importer.heading.review": "Review and approval",
     "importer.heading.result": "Import result",
+    "importer.backToHub": "Import / Export world",
+    "importer.subtitle":
+      "Add fichas to this world from existing files. Everything is analyzed read-only and nothing is written until you approve it.",
+    "importer.steps.aria": "Import steps",
+    "importer.steps.sources": "Sources",
+    "importer.steps.review": "Analyze and review",
+    "importer.steps.result": "Result",
+    "importer.sources.title": "Choose what to import",
+    "importer.sources.intro":
+      "Pick the source type and select the files. You can then review everything before importing.",
+    "importer.select.emptyTitle": "Select the documents you want to import",
+    "importer.select.emptyHint":
+      "Word (.docx), PDF, Markdown or a Notion ZIP export.",
+    "importer.select.selectionTitle": "{count} files selected · {size}",
+    "importer.select.pendingTitle": "Source already received by the server",
+    "importer.select.needSources": "Select at least one file to continue.",
+    "importer.select.readOnlyHint":
+      "Read-only: you can review and approve before importing.",
     "importer.worldBadge": "World: {mundo}",
     "importer.preservation.title": "Your current content is never replaced without your explicit approval.",
     "importer.preservation.body": "Edited fichas are preserved; only missing images and references are added. Authorized replacements keep the previous version in the trash for 30 days.",
@@ -4052,6 +4092,9 @@ export const messages = {
     "importer.history.stale": "Cached data — the server is not responding.",
     "importer.history.loading": "Loading history…",
     "importer.history.empty": "There are no previous imports in this world.",
+    "importer.history.authRequired":
+      "Start your local session to see previous imports.",
+    "importer.history.startSession": "Start local session",
     "importer.history.open": "Open",
     "importer.history.deleteAria": "Delete import {date}",
     "importer.history.delete": "Delete",

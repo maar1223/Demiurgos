@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { useWorlds } from "@/hooks/useWorlds";
 import { WikiHomeLayout } from "@/components/templates/WikiHomeLayout";
 import { Button } from "@/components/atoms/Button";
@@ -10,7 +10,7 @@ import { ErrorBanner } from "@/components/organisms/ErrorBanner";
 import { EmptyState } from "@/components/organisms/EmptyState";
 import { ConfirmDialog } from "@/components/organisms/ConfirmDialog";
 import { MarkdownViewer } from "@/components/organisms/MarkdownViewer";
-import { getMediaUrl } from "@/api/wiki";
+import { getMediaUrl, startLocalDevSession } from "@/api/wiki";
 import { ApiError } from "@/api/types";
 import { VisionSuggestionCard } from "@/components/molecules/VisionSuggestionCard";
 import type {
@@ -492,6 +492,9 @@ export default function WorldImporter() {
   const [historyCursor, setHistoryCursor] = useState<string | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyOutage, setHistoryOutage] = useState(false);
+  // A 401 means the history endpoint needs a local session, not that the
+  // server is down; surface the exact next step instead of a stale banner.
+  const [historyNeedsAuth, setHistoryNeedsAuth] = useState(false);
 
   // Opción A — manual reaping of terminal jobs. The target is held in state
   // until the ConfirmDialog is confirmed; a pending delete disables the dialog.
@@ -748,10 +751,13 @@ export default function WorldImporter() {
         );
         setHistoryCursor(page.next_cursor);
         setHistoryOutage(false);
-      } catch {
+        setHistoryNeedsAuth(false);
+      } catch (err) {
         // Outage: keep the previous page in state so the user can still
         // browse what they last saw — but flag it as stale so we never
-        // pretend cached data is authoritative.
+        // pretend cached data is authoritative. A 401 is not an outage:
+        // it means this origin needs a local session before listing history.
+        setHistoryNeedsAuth(err instanceof ApiError && err.status === 401);
         setHistoryOutage(true);
       } finally {
         setHistoryLoading(false);
@@ -759,6 +765,15 @@ export default function WorldImporter() {
     },
     [mundo],
   );
+
+  const handleStartLocalSession = useCallback(async () => {
+    try {
+      await startLocalDevSession();
+    } catch {
+      // Keep the prompt visible: the author can retry or sign in from Profile.
+    }
+    await loadHistory(null);
+  }, [loadHistory]);
 
   useEffect(() => {
     if (!mundo || worldsLoading || !worldExists) return;
@@ -1425,11 +1440,65 @@ export default function WorldImporter() {
           : t("importer.heading.result");
 
   const folderAttrs: FolderInputAttrs = { webkitdirectory: "", directory: "" };
+  const currentStepIndex = step === "select" ? 0 : step === "result" ? 2 : 1;
+  const importSteps = [
+    { key: "sources", label: t("importer.steps.sources") },
+    { key: "review", label: t("importer.steps.review") },
+    { key: "result", label: t("importer.steps.result") },
+  ];
+  const totalSourceSize = sources.reduce((sum, s) => sum + s.size, 0);
+  const selectButtonLabel =
+    sourceKind === "folder"
+      ? t("importer.selectFolder")
+      : sourceKind === "zip"
+        ? t("importer.selectZip")
+        : t("importer.selectFiles");
+  const sourceOptions: {
+    kind: ImportSourceKind;
+    label: string;
+    hint: string;
+    icon: "folder" | "file" | "package";
+  }[] = [
+    {
+      kind: "folder",
+      label: t("importer.source.folder"),
+      hint: t("importer.source.folderHint"),
+      icon: "folder",
+    },
+    {
+      kind: "loose",
+      label: t("importer.source.loose"),
+      hint: t("importer.source.looseHint"),
+      icon: "file",
+    },
+    {
+      kind: "zip",
+      label: t("importer.source.zip"),
+      hint: t("importer.source.zipHint"),
+      icon: "package",
+    },
+  ];
+  const historySourceLabel = (kind: ImportSourceKind): string =>
+    kind === "folder"
+      ? t("importer.source.folder")
+      : kind === "zip"
+        ? t("importer.source.zip")
+        : t("importer.source.loose");
 
   return (
     <WikiHomeLayout>
-      <div className="col-span-full">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="col-span-full mx-auto flex w-full max-w-5xl flex-col">
+      <header>
+        {mundo && (
+          <Link
+            to={`/wiki/${encodeURIComponent(mundo)}/import-export`}
+            className="inline-flex items-center gap-1 text-small text-muted transition-colors hover:text-action"
+          >
+            <Icon name="chevron-left" size={16} />
+            {t("importer.backToHub")}
+          </Link>
+        )}
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
           <h1
             ref={headingRef}
             tabIndex={-1}
@@ -1443,28 +1512,72 @@ export default function WorldImporter() {
             </Badge>
           )}
         </div>
-
-        {/* Preservation-first messaging — shown from the start */}
-        <div className="mt-3 rounded-lg border border-action/40 bg-action/10 px-4 py-3 text-small text-primary">
-          <span className="font-medium">{t("importer.preservation.title")}</span>{" "}
-          {t("importer.preservation.body")}
-        </div>
-
-        {error && (
-          <div className="mt-4">
-            <ErrorBanner message={error} onRetry={() => setError(null)} />
-          </div>
+        {step === "select" && (
+          <p className="mt-2 text-body text-muted">
+            {t("importer.subtitle")}
+          </p>
         )}
-      </div>
+
+        {/* Guided 3-step progress (novice direction across every step). */}
+        <ol
+          className="mt-5 flex items-center gap-2 text-small"
+          aria-label={t("importer.steps.aria")}
+        >
+          {importSteps.map((item, index) => {
+            const isCurrent = index === currentStepIndex;
+            const isDone = index < currentStepIndex;
+            return (
+              <li
+                key={item.key}
+                className="flex min-w-0 flex-1 items-center gap-2"
+                aria-current={isCurrent ? "step" : undefined}
+              >
+                <span
+                  className={cn(
+                    "flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs font-medium",
+                    isCurrent
+                      ? "border-action bg-action text-action-text"
+                      : isDone
+                        ? "border-action/40 bg-action/10 text-action"
+                        : "border-edge bg-surface text-muted",
+                  )}
+                >
+                  {isDone ? <Icon name="check" size={12} /> : index + 1}
+                </span>
+                <span
+                  className={cn(
+                    "truncate",
+                    isCurrent ? "font-medium text-primary" : "text-muted",
+                  )}
+                >
+                  {item.label}
+                </span>
+                {index < importSteps.length - 1 && (
+                  <span
+                    aria-hidden
+                    className="ml-1 hidden h-px flex-1 bg-edge tablet:block"
+                  />
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      </header>
+
+      {error && (
+        <div className="mt-4">
+          <ErrorBanner message={error} onRetry={() => setError(null)} />
+        </div>
+      )}
 
       {worldsLoading && (
-        <div className="col-span-full flex items-center justify-center py-24">
+        <div className="flex items-center justify-center py-24">
           <Spinner size="lg" />
         </div>
       )}
 
       {!worldsLoading && mundo && !worldExists && (
-        <div className="col-span-full">
+        <div className="mt-6">
           <EmptyState
             icon="error"
             message={t("importer.worldMissing")}
@@ -1475,40 +1588,299 @@ export default function WorldImporter() {
       )}
 
       {!worldsLoading && restoring && worldExists && (
-        <div className="col-span-full flex items-center justify-center py-24">
+        <div className="flex items-center justify-center py-24">
           <Spinner size="lg" />
         </div>
       )}
 
       {!worldsLoading && !restoring && mundo && worldExists && step === "select" && (
-        <div className="col-span-full">
+        <div className="mt-5 flex flex-col gap-4">
           {resumeNotice && (
             <div
-              className="mb-4 rounded-lg border border-action/40 bg-action/10 px-4 py-3 text-small text-primary"
+              className="flex items-start gap-2 rounded-lg border border-action/40 bg-action/10 px-4 py-3 text-small text-primary"
               role="status"
             >
-              <Icon name="lightbulb" size={16} />
-              <span className="ml-2">{resumeNotice}</span>
+              <Icon name="lightbulb" size={16} className="mt-0.5 shrink-0" />
+              <span>{resumeNotice}</span>
             </div>
           )}
 
-          {/* History (slice 2, IM-2.5): principal-scoped, newest first. The
-              server is authoritative; during outage we keep the last good
+          {/* Preservation-first messaging — quiet reassurance instead of a
+              warning banner competing with the primary task. */}
+          <div className="rounded-lg border border-edge bg-surface-raised px-4 py-3 text-small text-muted">
+            <span className="font-medium text-primary">
+              {t("importer.preservation.title")}
+            </span>{" "}
+            {t("importer.preservation.body")}
+          </div>
+
+          <section
+            aria-labelledby="import-sources-title"
+            className="rounded-xl border border-edge bg-surface-raised p-5"
+          >
+            <div className="flex items-start gap-3">
+              <span
+                aria-hidden
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-action/10 text-action"
+              >
+                <Icon name="upload" size={18} />
+              </span>
+              <div className="min-w-0">
+                <h2
+                  id="import-sources-title"
+                  className="font-heading text-h4 text-primary"
+                >
+                  {t("importer.sources.title")}
+                </h2>
+                <p className="mt-1 text-small text-muted">
+                  {t("importer.sources.intro")}
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-5 border-t border-edge pt-4">
+              <p className="text-small font-medium text-muted">
+                {t("importer.sourceType")}
+              </p>
+              <div
+                role="group"
+                aria-label={t("importer.sourceType")}
+                className="mt-2 grid grid-cols-1 gap-2 tablet:grid-cols-3"
+              >
+                {sourceOptions.map((option) => {
+                  const selected = sourceKind === option.kind;
+                  return (
+                    <button
+                      key={option.kind}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => handleSourceKind(option.kind)}
+                      className={cn(
+                        "flex items-start gap-3 rounded-lg border p-3 text-left text-small transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50",
+                        selected
+                          ? "border-action bg-action/10 text-primary"
+                          : "border-edge bg-surface text-muted hover:border-action/40",
+                      )}
+                    >
+                      <Icon
+                        name={option.icon}
+                        size={16}
+                        className={cn(
+                          "mt-0.5 shrink-0",
+                          selected ? "text-action" : "text-icon-muted",
+                        )}
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-medium">{option.label}</span>
+                        <span className="block text-xs text-muted">
+                          {option.hint}
+                        </span>
+                      </span>
+                      {selected && (
+                        <Icon
+                          name="check"
+                          size={14}
+                          className="mt-0.5 shrink-0 text-action"
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="mt-5">
+              <input
+                ref={fileInputRef}
+                type="file"
+                className="sr-only"
+                multiple={sourceKind !== "zip"}
+                accept={sourceKind === "zip" ? ".zip" : undefined}
+                {...(sourceKind === "folder" ? folderAttrs : {})}
+                onChange={handleFilesChange}
+                aria-label={t("importer.sourcesAria")}
+              />
+
+              {sources.length === 0 && !resumeIntaking ? (
+                <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-edge bg-surface px-4 py-8 text-center">
+                  <span
+                    aria-hidden
+                    className="flex h-10 w-10 items-center justify-center rounded-full bg-action/10 text-action"
+                  >
+                    <Icon name="upload" size={20} />
+                  </span>
+                  <p className="mt-3 text-small font-medium text-primary">
+                    {t("importer.select.emptyTitle")}
+                  </p>
+                  <p className="mt-1 text-xs text-muted">
+                    {t("importer.select.emptyHint")}
+                  </p>
+                  <Button
+                    variant="primary"
+                    className="mt-4"
+                    onClick={openPicker}
+                    disabled={analyzing}
+                  >
+                    <Icon name="upload" size={16} />
+                    {selectButtonLabel}
+                  </Button>
+                </div>
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-small font-medium text-primary">
+                      {sources.length > 0
+                        ? t("importer.select.selectionTitle", {
+                            count: sources.length,
+                            size: formatBytes(totalSourceSize),
+                          })
+                        : t("importer.select.pendingTitle")}
+                    </p>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={openPicker}
+                      disabled={analyzing}
+                    >
+                      <Icon name="upload" size={14} />
+                      {selectButtonLabel}
+                    </Button>
+                  </div>
+
+                  {sources.length > 0 && (
+                    <ul className="mt-3 max-h-64 divide-y divide-edge overflow-y-auto rounded-lg border border-edge bg-surface">
+                      {sources.map((s) => (
+                        <li
+                          key={s.relative}
+                          className="flex items-center justify-between gap-3 px-3 py-2.5 text-small text-primary"
+                        >
+                          <span className="flex min-w-0 items-center gap-2">
+                            <Icon
+                              name="file"
+                              size={14}
+                              className="shrink-0 text-icon-muted"
+                            />
+                            <span
+                              className="min-w-0 truncate"
+                              title={s.relative}
+                            >
+                              {s.relative}
+                            </span>
+                          </span>
+                          <span className="flex shrink-0 items-center gap-3">
+                            {/* Classifier (BLOQUE 1 piece 1): per-file section
+                                choice. Pre-filled by the heuristic (or the
+                                persisted job sections on resume); the author
+                                may override — the choice is final (D2). */}
+                            <select
+                              value={s.section}
+                              onChange={(e) =>
+                                handleSectionChange(s.relative, e.target.value)
+                              }
+                              aria-label={t("importer.sectionOf", {
+                                relative: s.relative,
+                              })}
+                              className="rounded border border-edge bg-surface px-1.5 py-0.5 text-xs text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50"
+                            >
+                              {CLASSIFIER_SECTIONS.map((opt) => (
+                                <option key={opt} value={opt}>
+                                  {t(sectionKey(opt))}
+                                </option>
+                              ))}
+                            </select>
+                            <span className="text-xs text-muted">
+                              {formatBytes(s.size)}
+                            </span>
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              )}
+
+              {excludedCount > 0 && (
+                <p className="mt-3 text-small text-muted">
+                  {t(
+                    excludedCount === 1
+                      ? "importer.excluded.one"
+                      : "importer.excluded.many",
+                    { count: excludedCount },
+                  )}
+                </p>
+              )}
+
+              {precheckError && (
+                <p className="mt-3 text-small text-status-error" role="alert">
+                  {precheckError}
+                </p>
+              )}
+            </div>
+
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-edge pt-4">
+              <div className="min-w-0 text-small text-muted">
+                {sources.length === 0 && !resumeIntaking ? (
+                  <p>{t("importer.select.needSources")}</p>
+                ) : (
+                  <>
+                    {sources.length > 0 && (
+                      <p>
+                        {t("importer.filesSummary", {
+                          count: sources.length,
+                          noun: t(
+                            sources.length === 1
+                              ? "importer.fileOne"
+                              : "importer.fileMany",
+                          ),
+                          size: formatBytes(totalSourceSize),
+                        })}
+                      </p>
+                    )}
+                    <p className="mt-0.5 text-xs text-muted">
+                      {t("importer.select.readOnlyHint")}
+                    </p>
+                  </>
+                )}
+              </div>
+              <Button
+                variant="primary"
+                onClick={handleAnalyze}
+                disabled={
+                  (!resumeIntaking && sources.length === 0) ||
+                  Boolean(precheckError) ||
+                  analyzing
+                }
+                data-testid={resumeIntaking ? "resume-analyze-btn" : undefined}
+              >
+                <Icon
+                  name={resumeIntaking ? "corner-up-right" : "search"}
+                  size={16}
+                />
+                {resumeIntaking
+                  ? t("importer.continueAnalysis")
+                  : t("importer.analyzeReadOnly")}
+              </Button>
+            </div>
+          </section>
+
+          {/* History (slice 2, IM-2.5): secondary to the main task, below it.
+              The server is authoritative; during outage we keep the last good
               page and surface a stale indicator rather than promoting cached
               data as fresh. */}
           <section
             aria-labelledby="import-history-title"
-            className="mt-4 rounded-lg border border-edge bg-surface-raised p-4"
+            className="rounded-lg border border-edge bg-surface-raised p-4"
             data-testid="import-history"
           >
             <header className="flex flex-wrap items-center justify-between gap-2">
               <h2
                 id="import-history-title"
-                className="font-heading text-body text-primary"
+                className="flex items-center gap-2 font-heading text-body text-primary"
               >
+                <Icon name="history" size={16} className="text-icon-muted" />
                 {t("importer.history.title")}
               </h2>
-              {historyOutage && (
+              {historyOutage && !historyNeedsAuth && (
                 <span
                   className="flex items-center gap-2 text-small text-muted"
                   role="status"
@@ -1528,6 +1900,24 @@ export default function WorldImporter() {
                 </span>
               )}
             </header>
+
+            {historyNeedsAuth && (
+              <div
+                className="mt-3 flex flex-wrap items-center gap-3 text-small text-muted"
+                data-testid="history-auth-required"
+              >
+                <span>{t("importer.history.authRequired")}</span>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void handleStartLocalSession()}
+                  disabled={historyLoading}
+                >
+                  <Icon name="corner-up-right" size={14} />
+                  {t("importer.history.startSession")}
+                </Button>
+              </div>
+            )}
 
             {historyLoading && history.length === 0 && (
               <div className="mt-3 flex items-center gap-2 text-small text-muted">
@@ -1566,8 +1956,13 @@ export default function WorldImporter() {
                         </Badge>
                       </p>
                       <p className="mt-0.5 text-xs text-muted">
-                        {entry.source_kind} · {entry.file_count}{" "}
-                        {t(entry.file_count === 1 ? "importer.history.candidateOne" : "importer.history.candidateMany")}
+                        {historySourceLabel(entry.source_kind)} ·{" "}
+                        {entry.file_count}{" "}
+                        {t(
+                          entry.file_count === 1
+                            ? "importer.history.candidateOne"
+                            : "importer.history.candidateMany",
+                        )}
                       </p>
                     </div>
                     <Button
@@ -1585,7 +1980,9 @@ export default function WorldImporter() {
                         size="sm"
                         onClick={() => setDeleteTarget(entry)}
                         data-testid={`history-delete-${entry.job_id}`}
-                        aria-label={t("importer.history.deleteAria", { date: formatHistoryDate(entry.created_at, language) })}
+                        aria-label={t("importer.history.deleteAria", {
+                          date: formatHistoryDate(entry.created_at, language),
+                        })}
                       >
                         <Icon name="trash" size={14} />
                         {t("importer.history.delete")}
@@ -1605,136 +2002,13 @@ export default function WorldImporter() {
                   disabled={historyLoading}
                   data-testid="history-load-more"
                 >
-                  {historyLoading ? t("importer.history.loadingShort") : t("importer.history.loadMore")}
+                  {historyLoading
+                    ? t("importer.history.loadingShort")
+                    : t("importer.history.loadMore")}
                 </Button>
               </div>
             )}
           </section>
-
-          <fieldset className="mt-4 rounded-lg border border-edge bg-surface-raised p-4">
-            <legend className="px-2 text-small font-medium text-muted">
-              {t("importer.sourceType")}
-            </legend>
-            <div className="flex flex-wrap gap-2">
-              {(
-                [
-                  { kind: "folder", label: t("importer.source.folder"), hint: t("importer.source.folderHint") },
-                  { kind: "loose", label: t("importer.source.loose"), hint: t("importer.source.looseHint") },
-                  { kind: "zip", label: t("importer.source.zip"), hint: t("importer.source.zipHint") },
-                ] as { kind: ImportSourceKind; label: string; hint: string }[]
-              ).map((option) => (
-                <button
-                  key={option.kind}
-                  type="button"
-                  aria-pressed={sourceKind === option.kind}
-                  onClick={() => handleSourceKind(option.kind)}
-                  className={cn(
-                    "flex flex-col gap-0.5 rounded-lg border px-4 py-2 text-left text-small transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50",
-                    sourceKind === option.kind
-                      ? "border-action bg-action/10 text-primary"
-                      : "border-edge bg-surface text-muted hover:border-action/40",
-                  )}
-                >
-                  <span className="font-medium">{option.label}</span>
-                  <span className="text-xs">{option.hint}</span>
-                </button>
-              ))}
-            </div>
-          </fieldset>
-
-          <div className="mt-4">
-            <Button
-              variant="secondary"
-              onClick={openPicker}
-              disabled={analyzing}
-            >
-              <Icon name="upload" size={16} />
-              {sourceKind === "folder"
-                ? t("importer.selectFolder")
-                : sourceKind === "zip"
-                  ? t("importer.selectZip")
-                  : t("importer.selectFiles")}
-            </Button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              className="sr-only"
-              multiple={sourceKind !== "zip"}
-              accept={sourceKind === "zip" ? ".zip" : undefined}
-              {...(sourceKind === "folder" ? folderAttrs : {})}
-              onChange={handleFilesChange}
-              aria-label={t("importer.sourcesAria")}
-            />
-          </div>
-
-          {excludedCount > 0 && (
-            <p className="mt-3 text-small text-muted">
-              {t(excludedCount === 1 ? "importer.excluded.one" : "importer.excluded.many", { count: excludedCount })}
-            </p>
-          )}
-
-          {precheckError && (
-            <p className="mt-3 text-small text-status-error" role="alert">
-              {precheckError}
-            </p>
-          )}
-
-          {sources.length > 0 && (
-            <ul className="mt-4 max-h-64 divide-y divide-edge overflow-y-auto rounded-lg border border-edge bg-surface">
-              {sources.map((s) => (
-                <li
-                  key={s.relative}
-                  className="flex items-center justify-between gap-3 px-3 py-2 text-small text-primary"
-                >
-                  <span className="min-w-0 truncate" title={s.relative}>
-                    {s.relative}
-                  </span>
-                  <span className="flex shrink-0 items-center gap-3">
-                    {/* Classifier (BLOQUE 1 piece 1): per-file section
-                        choice. Pre-filled by the heuristic (or the persisted
-                        job sections on resume); the author may override —
-                        the choice is final (D2). */}
-                    <select
-                      value={s.section}
-                      onChange={(e) => handleSectionChange(s.relative, e.target.value)}
-                      aria-label={t("importer.sectionOf", { relative: s.relative })}
-                      className="rounded border border-edge bg-surface px-1.5 py-0.5 text-xs text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50"
-                    >
-                      {CLASSIFIER_SECTIONS.map((opt) => (
-                        <option key={opt} value={opt}>
-                          {t(sectionKey(opt))}
-                        </option>
-                      ))}
-                    </select>
-                    <span className="text-xs text-muted">
-                      {formatBytes(s.size)}
-                    </span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          <div className="mt-5 flex flex-wrap items-center gap-3">
-            <Button
-              variant="secondary"
-              onClick={handleAnalyze}
-              disabled={(!resumeIntaking && sources.length === 0) || Boolean(precheckError) || analyzing}
-              data-testid={resumeIntaking ? "resume-analyze-btn" : undefined}
-            >
-              <Icon name={resumeIntaking ? "corner-up-right" : "search"} size={16} />
-              {resumeIntaking ? t("importer.continueAnalysis") : t("importer.analyzeReadOnly")}
-            </Button>
-            {sources.length > 0 && (
-              <span className="text-small text-muted">
-                {t("importer.filesSummary", {
-                  count: sources.length,
-                  noun: t(sources.length === 1 ? "importer.fileOne" : "importer.fileMany"),
-                  size: formatBytes(sources.reduce((sum, s) => sum + s.size, 0)),
-                })}
-              </span>
-            )}
-          </div>
         </div>
       )}
 
@@ -2081,6 +2355,7 @@ export default function WorldImporter() {
           onClose={() => setDeleteTarget(null)}
         />
       )}
+      </div>
     </WikiHomeLayout>
   );
 }

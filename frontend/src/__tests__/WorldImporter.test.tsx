@@ -559,6 +559,51 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
 // server-driven recovery flow from both sessionStorage and the history list.
 // ---------------------------------------------------------------------------
 
+describe("WorldImporter — guided select step", () => {
+  beforeEach(() => {
+    (useWorlds as Mock).mockReturnValue({
+      worlds: [world],
+      isLoading: false,
+      error: null,
+      mutate: vi.fn(),
+    });
+    (listImportJobs as Mock).mockResolvedValue({ jobs: [], next_cursor: null });
+  });
+
+  afterEach(() => {
+    window.sessionStorage.clear();
+  });
+
+  it("shows the 3-step guide, a back link to the hub and the source picker", async () => {
+    renderImporter();
+    await screen.findByRole("heading", { name: "Importar contenido" });
+
+    const steps = screen.getByRole("list", { name: "Pasos de la importación" });
+    expect(within(steps).getByText("Fuentes")).toBeInTheDocument();
+    expect(within(steps).getByText("Analizar y revisar")).toBeInTheDocument();
+    expect(within(steps).getByText("Resultado")).toBeInTheDocument();
+
+    expect(
+      screen.getByRole("link", { name: "Importar / Exportar mundo" }),
+    ).toHaveAttribute("href", "/wiki/mundo/import-export");
+    expect(
+      screen.getByText("Selecciona al menos un archivo para continuar."),
+    ).toBeInTheDocument();
+  });
+
+  it("shows a local-session prompt instead of a stale outage when history returns 401", async () => {
+    (listImportJobs as Mock).mockRejectedValue(
+      new ApiError(401, "Authentication required."),
+    );
+    renderImporter();
+    await screen.findByTestId("history-auth-required");
+    expect(
+      screen.getByRole("button", { name: /Iniciar sesión local/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("history-outage")).not.toBeInTheDocument();
+  });
+});
+
 describe("WorldImporter — history + recovery (slice 2)", () => {
   beforeEach(() => {
     (useWorlds as Mock).mockReturnValue({
