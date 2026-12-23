@@ -7,8 +7,9 @@ Guía de los activos de marca definitivos: dónde está cada cosa y cómo usarla
 - **Gris** → fondos **claros** · **Dorado** → fondos **oscuros**.
 - Los **detalles de la UI heredan el color del logo de su versión**
   (en claro: carbón del logo gris; en oscuro: dorado del logo dorado).
-- **Naranja = ACCIÓN** (CTA, botones primarios, links). El naranja es **EL único
-  color de acción** y es **el mismo en ambos modos**.
+- **Bronce = ACCIÓN** (CTA, botones primarios, links). El bronce (`#C7933F`,
+  hover `#A26A1F`) es **EL único color de acción** y es **el mismo en ambos
+  modos**.
 - Texto y detalles van en **dos niveles**:
   - Modo claro: el texto es lo más oscuro, el detalle un paso por encima.
   - Modo oscuro: el texto es lo más claro, el detalle un paso por debajo.
@@ -93,8 +94,8 @@ son compartidos.
 | Texto | `#1c1a21` | `#e8e3d8` |
 | Detalles | `#524f56` | `#d8be98` |
 | Fondo | `#fffffc` | `#12110f` |
-| CTA | `#ff7f11` | `#ff7f11` |
-| Hover CTA | `#ff3f00` | `#ff3f00` |
+| CTA | `#C7933F` | `#C7933F` |
+| Hover CTA | `#A26A1F` | `#A26A1F` |
 
 La fuente de verdad detallada está en `PALETA-INTERFAZ-CLARA.md` y
 `PALETA-INTERFAZ-OSCURA.md`.
