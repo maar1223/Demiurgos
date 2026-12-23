@@ -2317,7 +2317,7 @@ export default function WorldImporter() {
       )}
 
       {!worldsLoading && !restoring && mundo && worldExists && step === "analyzing" && (
-        <div className="col-span-full">
+        <div className="col-span-full mt-5">
           <div className="rounded-lg border border-edge bg-surface-raised p-6">
             <div className="flex items-center gap-3">
               <Spinner size="md" />
@@ -2383,8 +2383,8 @@ export default function WorldImporter() {
       )}
 
       {!worldsLoading && !restoring && mundo && worldExists && step === "review" && (
-        <div className="col-span-full">
-          <p className="mt-3 text-body text-muted">
+        <div className="col-span-full mt-5">
+          <p className="text-body text-muted">
             {t("importer.review.intro")}
           </p>
 
@@ -3885,7 +3885,7 @@ function ResultPanel({
   const { t } = useAppLanguage();
   if (!job) {
     return (
-      <div className="col-span-full">
+      <div className="col-span-full mt-5">
         <div className="rounded-lg border border-edge bg-surface-raised p-6">
           <p className="text-body text-muted">
             {t("importer.result.noState")}
@@ -3923,7 +3923,7 @@ function ResultPanel({
   const papeleraEntries = outcomes.filter((o) => o.papelera_entry);
 
   return (
-    <div className="col-span-full">
+    <div className="col-span-full mt-5">
       <div
         className={cn(
           "rounded-lg border p-6",
