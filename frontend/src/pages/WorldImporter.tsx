@@ -3074,9 +3074,15 @@ function CandidateCard({
         className="flex cursor-pointer flex-wrap items-center justify-between gap-2 px-4 py-3 text-small font-medium text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50 [&::-webkit-details-marker]:hidden"
       >
         <span className="min-w-0">
-          <span className="block truncate">
-            {fichaTitle}
-            <span className="ml-2 text-xs font-normal text-muted">
+          <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <span
+              role="heading"
+              aria-level={3}
+              className="truncate font-heading text-h3 font-semibold text-primary"
+            >
+              {fichaTitle}
+            </span>
+            <span className="text-xs font-normal text-muted">
               {candidate.provenance.source_path}
             </span>
           </span>

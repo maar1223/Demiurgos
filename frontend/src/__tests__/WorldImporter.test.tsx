@@ -1147,6 +1147,13 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     renderImporter();
     await selectFileAndAnalyze();
 
+    // The ficha name is the card's primary heading, not secondary chrome.
+    const summary = screen.getByTestId("candidate-summary-c1");
+    const fichaHeading = within(summary).getByRole("heading", {
+      name: "El Mercado de Arcilla",
+    });
+    expect(fichaHeading).toHaveClass("font-heading", "text-h3");
+
     // The decision is the hero of the expanded ficha: the missing-data
     // statement leads and the two options follow.
     const hero = screen.getByTestId("review-decision-c1");
