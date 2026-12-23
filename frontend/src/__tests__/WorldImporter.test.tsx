@@ -797,6 +797,59 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     );
   });
 
+  it("summarizes validation state and tucks technical metadata into a collapsed block", async () => {
+    mockAnalyzeToReview([
+      candidate({
+        candidate_id: "c1",
+        canonical_id: "Ayagares::Forma Base",
+        display_title: "Forma Base",
+        summary: "La Forma Base es la morfología corporal estándar.",
+        content_preview: "La Forma Base es la morfología corporal estándar.",
+      }),
+      candidate({
+        candidate_id: "c2",
+        display_title: "El Mercado de Arcilla",
+        status: "conflict",
+        frontmatter: {
+          title: "El Mercado de Arcilla",
+          type: "evento",
+          description: "",
+          relaciones: [],
+          state: "generated",
+        },
+        okf_issues: [
+          {
+            code: "missing-minimum",
+            message:
+              "Entity of type 'evento' is missing a required minimum; expected one of: date, fecha, orden, temporal.",
+            field: "date, fecha, orden, temporal",
+            reference: null,
+          },
+        ],
+      }),
+    ]);
+    renderImporter();
+    await selectFileAndAnalyze();
+
+    const ready = screen.getByTestId("candidate-summary-c1");
+    expect(ready).toHaveTextContent("lista para importar");
+    expect(ready).not.toHaveTextContent("necesita tu revisión");
+
+    const review = screen.getByTestId("candidate-summary-c2");
+    expect(review).toHaveTextContent("necesita tu revisión");
+    expect(review).toHaveTextContent(
+      "A esta ficha de tipo Evento le falta una fecha.",
+    );
+
+    const technical = screen.getByTestId("technical-details-c1");
+    expect(technical.tagName).toBe("DETAILS");
+    expect(technical).not.toHaveAttribute("open");
+    expect(technical).toHaveTextContent("Ayagares::Forma Base");
+    expect(technical).toHaveTextContent(
+      "La Forma Base es la morfología corporal estándar.",
+    );
+  });
+
   it("keeps multi-column grids on desktop (>=1200px)", async () => {
     mockAnalyzeToReview([
       candidate({

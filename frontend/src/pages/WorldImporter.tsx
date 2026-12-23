@@ -2909,13 +2909,11 @@ function CandidateCard({
   sectionUpdating: boolean;
 }) {
   const { t } = useAppLanguage();
-  const ambiguousImages = candidate.images.filter(
-    (i) => i.placement_status === "ambiguous",
-  );
-  const hasIssues = candidate.okf_issues.some(
-    (issue) =>
-      !(issue && typeof issue === "object" && (issue as { advisory?: boolean }).advisory === true),
-  );
+  const hasIssues = blockingIssues(candidate).length > 0;
+  const needsReview = candidateNeedsReview(candidate);
+  const reviewReason = needsReview
+    ? candidateReviewReason(candidate, t)
+    : "";
   const suggestions = candidate.enrichment_json ?? [];
   // PR3+ — vision suggestions ride in the same enrichment payload with
   // ``__type__: "vision"``. They render in their own card family (verdict +
@@ -2942,20 +2940,44 @@ function CandidateCard({
     candidate.display_title || candidate.normalized_identity;
 
   return (
-    <details className="group rounded-lg border border-edge bg-surface-raised">
-      <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 px-4 py-3 text-small font-medium text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50 [&::-webkit-details-marker]:hidden">
-        <span className="min-w-0 truncate">
-          {fichaTitle}
-          <span className="ml-2 text-xs font-normal text-muted">
-            {candidate.provenance.source_path}
+    <details
+      className={cn(
+        "group rounded-lg border bg-surface-raised",
+        needsReview ? "border-action/40" : "border-edge",
+      )}
+    >
+      <summary
+        data-testid={`candidate-summary-${candidate.candidate_id}`}
+        className="flex cursor-pointer flex-wrap items-center justify-between gap-2 px-4 py-3 text-small font-medium text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50 [&::-webkit-details-marker]:hidden"
+      >
+        <span className="min-w-0">
+          <span className="block truncate">
+            {fichaTitle}
+            <span className="ml-2 text-xs font-normal text-muted">
+              {candidate.provenance.source_path}
+            </span>
           </span>
+          {needsReview && (
+            <span className="block text-xs font-normal text-action">
+              {reviewReason}
+            </span>
+          )}
         </span>
-        <span className="flex items-center gap-2">
+        <span className="flex flex-wrap items-center gap-2">
           <Badge className="border-edge bg-surface text-primary">
             {candidate.section
               ? t(sectionKey(candidate.section))
               : t("importer.sections.unassigned")}
           </Badge>
+          {needsReview ? (
+            <Badge variant="warning">
+              {t("importer.candidate.needsReview")}
+            </Badge>
+          ) : (
+            <span className="text-xs font-normal text-status-success">
+              {t("importer.candidate.ready")}
+            </span>
+          )}
           {fmBadge && (
             <span
               data-testid={`frontmatter-state-${candidate.candidate_id}`}
@@ -2963,18 +2985,7 @@ function CandidateCard({
               <Badge variant={fmBadge.variant}>{t(fmBadge.labelKey)}</Badge>
             </span>
           )}
-          {hasIssues && <Badge variant="warning">{t("importer.candidate.validation")}</Badge>}
-          {ambiguousImages.length > 0 && (
-            <Badge variant="warning">{t("importer.candidate.ambiguous")}</Badge>
-          )}
-          {unresolvedMediaSpans.length > 0 && (
-            <span data-testid={`media-warning-${candidate.candidate_id}`}>
-              <Badge variant="warning">
-                {t("importer.candidate.unresolvedMedia", { count: unresolvedMediaSpans.length })}
-              </Badge>
-            </span>
-          )}
-          {candidate.images.length > 0 && candidate.images.length - ambiguousImages.length > 0 && (
+          {candidate.images.length > 0 && (
             <Badge variant="info">{t("importer.candidate.imagesCount", { count: candidate.images.length })}</Badge>
           )}
           {suggestions.length > 0 && (
@@ -3019,50 +3030,33 @@ function CandidateCard({
               </span>
             )}
         </div>
-        <dl
-          data-testid={`candidate-meta-${candidate.candidate_id}`}
-          className="grid grid-cols-1 gap-x-6 gap-y-1 text-small tablet:grid-cols-2 desktop:grid-cols-2"
-        >
-          <div>
-            <dt className="text-xs text-muted">{t("importer.candidate.origin")}</dt>
-            <dd className="text-primary">{candidate.provenance.source_path}</dd>
-          </div>
-          {candidate.canonical_id && (
-            <div data-testid={`canonical-id-${candidate.candidate_id}`}>
-              <dt className="text-xs text-muted">{t("importer.candidate.canonicalId")}</dt>
-              <dd className="break-words font-mono text-primary">
-                {candidate.canonical_id}
-              </dd>
-            </div>
-          )}
-          {candidate.provenance.heading_path && (
-            <div>
-              <dt className="text-xs text-muted">{t("importer.candidate.originSection")}</dt>
-              <dd className="text-primary">
-                {candidate.provenance.heading_path}
-              </dd>
-            </div>
-          )}
-          {candidate.provenance.nearby_text_anchor && (
-            <div>
-              <dt className="text-xs text-muted">{t("importer.candidate.nearbyContext")}</dt>
-              <dd className="truncate text-muted" title={candidate.provenance.nearby_text_anchor}>
-                {candidate.provenance.nearby_text_anchor}
-              </dd>
-            </div>
-          )}
-          <div>
-            <dt className="text-xs text-muted">{t("importer.candidate.size")}</dt>
-            <dd className="text-primary">{formatBytes(candidate.size_bytes)}</dd>
-          </div>
-        </dl>
-
-        {candidate.content_preview && (
-          <div className="mt-3">
-            <p className="text-xs text-muted">{t("importer.candidate.preview")}</p>
-            <pre className="mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap rounded-md border border-edge bg-surface p-3 text-xs text-muted">
-              {candidate.content_preview}
-            </pre>
+        {hasIssues && (
+          <div
+            className="mt-3 rounded-md border border-action/40 bg-action/5 p-3"
+            data-testid={`issues-${candidate.candidate_id}`}
+          >
+            <p className="text-xs font-medium text-action">
+              {t("importer.candidate.okfPending")}
+            </p>
+            <ul className="mt-1 list-disc pl-4 text-xs text-muted">
+              {candidate.okf_issues.map((issue, index) => {
+                const advisory =
+                  issue &&
+                  typeof issue === "object" &&
+                  (issue as { advisory?: boolean }).advisory === true;
+                return (
+                  <li key={index}>
+                    {advisory
+                      ? `${t("importer.issue.advisoryLabel")}: `
+                      : ""}
+                    {humanizeIssue(issue, t, candidate.frontmatter?.type)}
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="mt-2 text-xs text-muted">
+              {t("importer.issue.excludeHint")}
+            </p>
           </div>
         )}
 
@@ -3163,6 +3157,16 @@ function CandidateCard({
                 </span>
               )}
             </p>
+            {unresolvedMediaSpans.length > 0 && (
+              <p
+                data-testid={`media-warning-${candidate.candidate_id}`}
+                className="mt-1 text-xs text-action"
+              >
+                {t("importer.candidate.unresolvedMedia", {
+                  count: unresolvedMediaSpans.length,
+                })}
+              </p>
+            )}
             <ul className="mt-2 flex flex-col gap-2">
               {candidate.media_diagnostics.map((diag) => (
                 <li
@@ -3185,36 +3189,6 @@ function CandidateCard({
                 </li>
               ))}
             </ul>
-          </div>
-        )}
-
-        {hasIssues && (
-          <div
-            className="mt-3 rounded-md border border-action/40 bg-action/5 p-3"
-            data-testid={`issues-${candidate.candidate_id}`}
-          >
-            <p className="text-xs font-medium text-action">
-              {t("importer.candidate.okfPending")}
-            </p>
-            <ul className="mt-1 list-disc pl-4 text-xs text-muted">
-              {candidate.okf_issues.map((issue, index) => {
-                const advisory =
-                  issue &&
-                  typeof issue === "object" &&
-                  (issue as { advisory?: boolean }).advisory === true;
-                return (
-                  <li key={index}>
-                    {advisory
-                      ? `${t("importer.issue.advisoryLabel")}: `
-                      : ""}
-                    {humanizeIssue(issue, t, candidate.frontmatter?.type)}
-                  </li>
-                );
-              })}
-            </ul>
-            <p className="mt-2 text-xs text-muted">
-              {t("importer.issue.excludeHint")}
-            </p>
           </div>
         )}
 
@@ -3287,6 +3261,63 @@ function CandidateCard({
             </ul>
           </div>
         )}
+        <details
+          data-testid={`technical-details-${candidate.candidate_id}`}
+          className="mt-3 rounded-md border border-edge bg-surface p-2"
+        >
+          <summary className="cursor-pointer px-1 py-1 text-xs font-medium text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50 [&::-webkit-details-marker]:hidden">
+            {t("importer.candidate.technicalDetails")}
+          </summary>
+          <div className="mt-2 px-1 pb-1">
+        <dl
+          data-testid={`candidate-meta-${candidate.candidate_id}`}
+          className="grid grid-cols-1 gap-x-6 gap-y-1 text-small tablet:grid-cols-2 desktop:grid-cols-2"
+        >
+          <div>
+            <dt className="text-xs text-muted">{t("importer.candidate.origin")}</dt>
+            <dd className="text-primary">{candidate.provenance.source_path}</dd>
+          </div>
+          {candidate.canonical_id && (
+            <div data-testid={`canonical-id-${candidate.candidate_id}`}>
+              <dt className="text-xs text-muted">{t("importer.candidate.canonicalId")}</dt>
+              <dd className="break-words font-mono text-primary">
+                {candidate.canonical_id}
+              </dd>
+            </div>
+          )}
+          {candidate.provenance.heading_path && (
+            <div>
+              <dt className="text-xs text-muted">{t("importer.candidate.originSection")}</dt>
+              <dd className="text-primary">
+                {candidate.provenance.heading_path}
+              </dd>
+            </div>
+          )}
+          {candidate.provenance.nearby_text_anchor && (
+            <div>
+              <dt className="text-xs text-muted">{t("importer.candidate.nearbyContext")}</dt>
+              <dd className="truncate text-muted" title={candidate.provenance.nearby_text_anchor}>
+                {candidate.provenance.nearby_text_anchor}
+              </dd>
+            </div>
+          )}
+          <div>
+            <dt className="text-xs text-muted">{t("importer.candidate.size")}</dt>
+            <dd className="text-primary">{formatBytes(candidate.size_bytes)}</dd>
+          </div>
+        </dl>
+
+        {candidate.content_preview && (
+          <div className="mt-3">
+            <p className="text-xs text-muted">{t("importer.candidate.preview")}</p>
+            <pre className="mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap rounded-md border border-edge bg-surface p-3 text-xs text-muted">
+              {candidate.content_preview}
+            </pre>
+          </div>
+        )}
+
+          </div>
+        </details>
       </div>
     </details>
   );
