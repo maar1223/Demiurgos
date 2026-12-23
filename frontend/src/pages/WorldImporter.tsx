@@ -385,6 +385,20 @@ export default function WorldImporter() {
   function reportImportError(cause: unknown): void {
     if (cause instanceof ApiError && cause.status === 401) {
       setSessionExpired(true);
+      // Local-dev: silently re-establish the loopback session and return the
+      // author to the flow (sources preserved) instead of stranding them.
+      void startLocalDevSession()
+        .then(() => {
+          setSessionExpired(false);
+          setError(null);
+          if (!jobId) {
+            setAnalyzing(false);
+            setStep("select");
+          }
+        })
+        .catch(() => {
+          // Credentials mode or real auth failure: keep the visible prompt.
+        });
     }
     setError(importErrorMessage(cause, t));
   }

@@ -1,5 +1,10 @@
 import { useEffect, useState } from "react";
-import { getAuthStatus } from "@/api/wiki";
+import {
+  getAuthStatus,
+  getLocalDevSession,
+  startLocalDevSession,
+  wasLocalDevLoggedOut,
+} from "@/api/wiki";
 
 export interface AuthGateState {
   loading: boolean;
@@ -32,21 +37,40 @@ export function useAuthGate(): AuthGateState {
 
   useEffect(() => {
     let active = true;
-    void getAuthStatus()
-      .then((status) => {
+    void (async () => {
+      try {
+        const status = await getAuthStatus();
+        // Local-dev is a loopback-only, single-user mode: its session is a
+        // local technical requirement, not an account login. Establish it
+        // automatically on boot (unless the author explicitly signed out) so
+        // write/import surfaces never start with a mysterious 401.
+        if (status.mode === "local-dev") {
+          try {
+            const local = await getLocalDevSession();
+            if (
+              local.enabled &&
+              !local.authenticated &&
+              !wasLocalDevLoggedOut()
+            ) {
+              await startLocalDevSession();
+            }
+          } catch {
+            // best-effort: the app still loads; the next write can recover
+          }
+        }
         if (!active) return;
         setState({
           loading: false,
           needsLogin: status.enabled && !status.authenticated,
           authEnabled: status.enabled,
         });
-      })
-      .catch(() => {
+      } catch {
         if (!active) return;
         // On error, fail open: let the user see the app and handle errors
         // at the operation level. This is a UX gate, not a security boundary.
         setState({ loading: false, needsLogin: false, authEnabled: false });
-      });
+      }
+    })();
     return () => {
       active = false;
     };

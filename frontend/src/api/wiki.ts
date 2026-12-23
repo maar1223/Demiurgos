@@ -47,20 +47,52 @@ export function getLocalDevSession(): Promise<LocalDevSessionStatus> {
   );
 }
 
+const LOCAL_DEV_LOGOUT_KEY = "demiurgos-local-dev-logged-out";
+
+/** True when the author explicitly signed out of the local-dev session. */
+export function wasLocalDevLoggedOut(): boolean {
+  try {
+    return localStorage.getItem(LOCAL_DEV_LOGOUT_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** Remember an explicit sign-out so boot auto-session does not undo it. */
+export function markLocalDevLoggedOut(): void {
+  try {
+    localStorage.setItem(LOCAL_DEV_LOGOUT_KEY, "1");
+  } catch {
+    // storage unavailable — auto-session stays best-effort
+  }
+}
+
+export function clearLocalDevLogoutMarker(): void {
+  try {
+    localStorage.removeItem(LOCAL_DEV_LOGOUT_KEY);
+  } catch {
+    // ignore
+  }
+}
+
 /** POST /api/auth/local-dev/session — start a server-issued local session. */
-export function startLocalDevSession(): Promise<LocalDevSessionStatus> {
-  return apiFetch<LocalDevSessionStatus>(
+export async function startLocalDevSession(): Promise<LocalDevSessionStatus> {
+  const status = await apiFetch<LocalDevSessionStatus>(
     apiUrl(["api", "auth", "local-dev", "session"]),
     { method: "POST", credentials: "same-origin" },
   );
+  clearLocalDevLogoutMarker();
+  return status;
 }
 
 /** DELETE /api/auth/local-dev/session — clear the local session cookie. */
-export function logoutLocalDevSession(): Promise<LocalDevSessionStatus> {
-  return apiFetch<LocalDevSessionStatus>(
+export async function logoutLocalDevSession(): Promise<LocalDevSessionStatus> {
+  const status = await apiFetch<LocalDevSessionStatus>(
     apiUrl(["api", "auth", "local-dev", "session"]),
     { method: "DELETE", credentials: "same-origin" },
   );
+  markLocalDevLoggedOut();
+  return status;
 }
 
 // ---------------------------------------------------------------------------
@@ -269,11 +301,13 @@ export function setReauthInterval(
 }
 
 /** DELETE /api/auth/session — unified logout for any provider. */
-export function logoutSession(): Promise<AuthSessionStatus> {
-  return apiFetch<AuthSessionStatus>(
+export async function logoutSession(): Promise<AuthSessionStatus> {
+  const status = await apiFetch<AuthSessionStatus>(
     apiUrl(["api", "auth", "session"]),
     { method: "DELETE", credentials: "same-origin" },
   );
+  markLocalDevLoggedOut();
+  return status;
 }
 
 /**
