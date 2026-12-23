@@ -116,7 +116,17 @@ def _write_zip(
         for name, data in files.items():
             if isinstance(data, str):
                 data = data.encode("utf-8")
-            zf.writestr(name, data)
+            if "\\" in name:
+                # zipfile._sanitize_filename rewrites ``\`` to ``/`` when
+                # os.sep is backslash (Windows), which would turn a raw
+                # backslash entry into a safe-looking path before import ever
+                # sees it. Build the ZipInfo with a safe placeholder and then
+                # restore the raw name so every OS tests the validator alike.
+                info = zipfile.ZipInfo("entry")
+                info.filename = name
+                zf.writestr(info, data)
+            else:
+                zf.writestr(name, data)
         for name, target in (symlinks or {}).items():
             info = zipfile.ZipInfo(name)
             info.external_attr = (stat.S_IFLNK | 0o777) << 16
