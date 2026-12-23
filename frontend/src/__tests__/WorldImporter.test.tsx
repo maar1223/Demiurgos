@@ -361,8 +361,11 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
         .getByRole("radio", { name: /Dejar fuera/ })
         .closest("label")?.className,
     ).toContain("border-status-error");
-    expect(screen.getByTestId("issues-c2").className).toContain(
-      "border-status-error/50",
+    expect(screen.getByTestId("review-decision-c2").className).toContain(
+      "border-status-error/60",
+    );
+    expect(screen.getByTestId("review-decision-c1").className).toContain(
+      "border-status-success/60",
     );
     expect(cardOf("c1").open).toBe(false);
     expect(cardOf("c3").open).toBe(false);
@@ -1115,6 +1118,68 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     expect(screen.getByTestId("import-summary")).toHaveTextContent(
       "2 fichas se importarán como borrador para completar sus datos después.",
     );
+  });
+
+  it("highlights the decision above the editable destination and read-only info", async () => {
+    mockAnalyzeToReview([
+      candidate({
+        candidate_id: "c1",
+        display_title: "El Mercado de Arcilla",
+        status: "conflict",
+        summary: "Un mercado estacional de alfarería.",
+        relation_quality: ["standalone"],
+        frontmatter: {
+          title: "El Mercado de Arcilla",
+          type: "evento",
+          description: "Mercado de alfareros.",
+          relaciones: [],
+          state: "generated",
+        },
+        okf_issues: [
+          {
+            code: "missing-minimum",
+            message: "missing temporal",
+            field: "date, fecha, orden, temporal",
+          },
+        ],
+      }),
+    ]);
+    renderImporter();
+    await selectFileAndAnalyze();
+
+    // The decision is the hero of the expanded ficha.
+    const hero = screen.getByTestId("review-decision-c1");
+    expect(hero).toHaveTextContent("Tu decisión");
+    expect(hero).toHaveTextContent("¿Qué hacemos con esta ficha?");
+    expect(hero).toHaveTextContent(
+      "A esta ficha de tipo Evento le falta una fecha.",
+    );
+
+    // Destination is a separate editable control with its own hint.
+    expect(
+      screen.getByLabelText("Sección destino de El Mercado de Arcilla"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Puedes cambiarla antes de importar."),
+    ).toBeInTheDocument();
+
+    // Read-only content is grouped under a clearly labelled info section and
+    // does not pretend to be an editable decision.
+    const info = screen.getByRole("region", {
+      name: "Información de la ficha",
+    });
+    expect(within(info).getByTestId("summary-c1")).toHaveTextContent(
+      "Un mercado estacional de alfarería.",
+    );
+    expect(within(info).getByTestId("frontmatter-c1")).toHaveTextContent(
+      "Metadatos que se guardarán",
+    );
+
+    // Graph relation warnings and raw metadata stay inside collapsed
+    // technical details.
+    const tech = screen.getByTestId("technical-details-c1");
+    expect(tech).toHaveTextContent("Relación con el grafo");
+    expect(tech).not.toHaveAttribute("open");
   });
 
   it("summarizes validation state and tucks technical metadata into a collapsed block", async () => {

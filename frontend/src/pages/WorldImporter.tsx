@@ -3100,23 +3100,69 @@ function CandidateCard({
       </summary>
       <div className="border-t border-edge px-4 py-3">
         {needsReview && (
-          <div
+          <section
             data-testid={`review-decision-${candidate.candidate_id}`}
-            className="mb-3 rounded-md border border-action/40 bg-action/5 p-3 text-small"
+            aria-labelledby={`decision-title-${candidate.candidate_id}`}
+            className={cn(
+              "rounded-lg border-2 p-4",
+              decision === "exclude"
+                ? "border-status-error/60 bg-status-error/5"
+                : decision === "include"
+                  ? "border-status-success/60 bg-status-success/5"
+                  : "border-action/50 bg-action/5",
+            )}
           >
-            <p className="font-medium text-primary">
-              {t("importer.review.decision.title")}
+            <p
+              className={cn(
+                "text-xs font-semibold uppercase tracking-wide",
+                decision === "exclude"
+                  ? "text-status-error"
+                  : decision === "include"
+                    ? "text-status-success"
+                    : "text-action",
+              )}
+            >
+              {t("importer.review.decision.eyebrow")}
             </p>
+            <h3
+              id={`decision-title-${candidate.candidate_id}`}
+              className="mt-1 font-heading text-h4 text-primary"
+            >
+              {t("importer.review.decision.title")}
+            </h3>
+            {hasIssues ? (
+              <ul
+                data-testid={`issues-${candidate.candidate_id}`}
+                className="mt-2 flex flex-col gap-1 text-small text-primary"
+              >
+                {candidate.okf_issues.map((issue, index) => {
+                  const advisory =
+                    issue &&
+                    typeof issue === "object" &&
+                    (issue as { advisory?: boolean }).advisory === true;
+                  return (
+                    <li key={index}>
+                      {advisory
+                        ? `${t("importer.issue.advisoryLabel")}: `
+                        : "• "}
+                      {humanizeIssue(issue, t, candidate.frontmatter?.type)}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : reviewReason ? (
+              <p className="mt-2 text-small text-primary">{reviewReason}</p>
+            ) : null}
             <div
               role="radiogroup"
               aria-label={t("importer.review.decision.aria", {
                 title: fichaTitle,
               })}
-              className="mt-2 flex flex-col gap-2"
+              className="mt-3 grid grid-cols-1 gap-2 tablet:grid-cols-2 desktop:grid-cols-2"
             >
               <label
                 className={cn(
-                  "flex cursor-pointer items-start gap-2 rounded-md border p-2 transition-colors focus-within:ring-2 focus-within:ring-action/50",
+                  "flex cursor-pointer items-start gap-2 rounded-md border p-3 transition-colors focus-within:ring-2 focus-within:ring-action/50",
                   decision === "include"
                     ? "border-status-success bg-status-success/10"
                     : "border-edge bg-surface hover:border-action/40",
@@ -3147,7 +3193,7 @@ function CandidateCard({
               </label>
               <label
                 className={cn(
-                  "flex cursor-pointer items-start gap-2 rounded-md border p-2 transition-colors focus-within:ring-2 focus-within:ring-action/50",
+                  "flex cursor-pointer items-start gap-2 rounded-md border p-3 transition-colors focus-within:ring-2 focus-within:ring-action/50",
                   decision === "exclude"
                     ? "border-status-error bg-status-error/10"
                     : "border-edge bg-surface hover:border-action/40",
@@ -3178,170 +3224,118 @@ function CandidateCard({
               </label>
             </div>
             {decision === null && (
-              <p className="mt-2 text-xs text-action">
+              <p className="mt-2 text-xs font-medium text-action">
                 {t("importer.review.decision.undecided")}
               </p>
             )}
-          </div>
+          </section>
         )}
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-edge bg-surface px-3 py-2 text-small">
-          <label className="flex items-center gap-2 text-xs text-muted">
-            {t("importer.candidate.sectionLabel")}
-            <select
-              value={candidate.section || ""}
-              onChange={(e) => onSectionChange(e.target.value)}
-              disabled={sectionUpdating}
-              aria-label={t("importer.candidate.sectionAria", {
-                title: fichaTitle,
-              })}
-              className="rounded border border-edge bg-surface px-1.5 py-0.5 text-xs text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50"
-            >
-              {!candidate.section && (
-                <option value="" disabled>
-                  {t("importer.sections.unassigned")}
-                </option>
-              )}
-              {CLASSIFIER_SECTIONS.map((section) => (
-                <option key={section} value={section}>
-                  {t(sectionKey(section))}
-                </option>
-              ))}
-            </select>
-          </label>
-          {candidate.target_resolution &&
-            typeof candidate.target_resolution.canonical_path === "string" &&
-            candidate.target_resolution.canonical_path && (
-              <span
-                className="break-all font-mono text-xs text-muted"
-                data-testid={`destination-path-${candidate.candidate_id}`}
+
+        {/* Destino — único control editable además de la decisión. */}
+        <div
+          className={cn(
+            "rounded-lg border border-edge bg-surface p-3",
+            needsReview && "mt-3",
+          )}
+        >
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <label className="flex flex-col gap-1 text-xs font-semibold uppercase tracking-wide text-muted">
+              {t("importer.candidate.sectionLabel")}
+              <select
+                value={candidate.section || ""}
+                onChange={(e) => onSectionChange(e.target.value)}
+                disabled={sectionUpdating}
+                aria-label={t("importer.candidate.sectionAria", {
+                  title: fichaTitle,
+                })}
+                className="rounded border border-edge bg-surface-raised px-2 py-1 text-small font-normal normal-case tracking-normal text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50"
               >
-                {candidate.target_resolution.canonical_path}
-              </span>
-            )}
+                {!candidate.section && (
+                  <option value="" disabled>
+                    {t("importer.sections.unassigned")}
+                  </option>
+                )}
+                {CLASSIFIER_SECTIONS.map((section) => (
+                  <option key={section} value={section}>
+                    {t(sectionKey(section))}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {candidate.target_resolution &&
+              typeof candidate.target_resolution.canonical_path === "string" &&
+              candidate.target_resolution.canonical_path && (
+                <span
+                  className="break-all font-mono text-xs text-muted"
+                  data-testid={`destination-path-${candidate.candidate_id}`}
+                >
+                  {candidate.target_resolution.canonical_path}
+                </span>
+              )}
+          </div>
+          <p className="mt-2 text-xs text-muted">
+            {t("importer.candidate.destinationHint")}
+          </p>
         </div>
-        {hasIssues && (
-          <div
-            className={cn(
-              "mt-3 rounded-md border p-3",
-              decision === "exclude"
-                ? "border-status-error/50 bg-status-error/5"
-                : decision === "include"
-                  ? "border-status-success/50 bg-status-success/5"
-                  : "border-action/40 bg-action/5",
-            )}
-            data-testid={`issues-${candidate.candidate_id}`}
-          >
-            <p
-              className={cn(
-                "text-xs font-medium",
-                decision === "exclude"
-                  ? "text-status-error"
-                  : decision === "include"
-                    ? "text-status-success"
-                    : "text-action",
-              )}
-            >
-              {t("importer.candidate.okfPending")}
-            </p>
-            <ul className="mt-1 list-disc pl-4 text-xs text-muted">
-              {candidate.okf_issues.map((issue, index) => {
-                const advisory =
-                  issue &&
-                  typeof issue === "object" &&
-                  (issue as { advisory?: boolean }).advisory === true;
-                return (
-                  <li key={index}>
-                    {advisory
-                      ? `${t("importer.issue.advisoryLabel")}: `
-                      : ""}
-                    {humanizeIssue(issue, t, candidate.frontmatter?.type)}
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        )}
 
-        {/* Importador-auto-frontmatter (Phase 4) — reviewed frontmatter, dense
-            summary, and isolated media diagnostics. The frontmatter is the
-            analysis output the author approves; the summary is the Step 2
-            dense text; unresolved ``![][key]`` spans surface as non-blocking
-            warnings (excluded from the gallery, never failing the ficha). */}
-        {candidate.summary && (
-          <div className="mt-3" data-testid={`summary-${candidate.candidate_id}`}>
-            <p className="text-xs text-muted">{t("importer.candidate.summary")}</p>
-            <p className="mt-1 text-xs text-primary">{candidate.summary}</p>
-          </div>
-        )}
-
-        {candidate.frontmatter && (
-          <div
-            className="mt-3 rounded-md border border-edge bg-surface p-3"
-            data-testid={`frontmatter-${candidate.candidate_id}`}
-          >
-            <p className="text-xs text-muted">{t("importer.candidate.frontmatter")}</p>
-            <dl
-              data-testid={`candidate-frontmatter-${candidate.candidate_id}`}
-              className="mt-2 grid grid-cols-1 gap-x-6 gap-y-1 text-small tablet:grid-cols-2 desktop:grid-cols-2"
-            >
-              <div>
-                <dt className="text-xs text-muted">{t("importer.candidate.title")}</dt>
-                <dd className="text-primary">{candidate.frontmatter.title}</dd>
-              </div>
-              <div>
-                <dt className="text-xs text-muted">{t("importer.candidate.type")}</dt>
-                <dd className="text-primary">
-                  {candidate.frontmatter.type || "—"}
-                </dd>
-              </div>
-              {candidate.frontmatter.description && (
-                <div className="tablet:col-span-2 desktop:col-span-2">
-                  <dt className="text-xs text-muted">{t("importer.candidate.description")}</dt>
+        {/* Información de solo lectura — sin controles, sin cajas de decisión. */}
+        <section
+          className="mt-4 border-t border-edge pt-3"
+          aria-label={t("importer.candidate.infoTitle")}
+        >
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted">
+            {t("importer.candidate.infoTitle")}
+          </p>
+          {candidate.summary && (
+            <div className="mt-2" data-testid={`summary-${candidate.candidate_id}`}>
+              <p className="text-xs text-muted">{t("importer.candidate.summary")}</p>
+              <p className="mt-1 text-small text-primary">{candidate.summary}</p>
+            </div>
+          )}
+          {candidate.frontmatter && (
+            <div className="mt-3" data-testid={`frontmatter-${candidate.candidate_id}`}>
+              <p className="text-xs text-muted">{t("importer.candidate.frontmatter")}</p>
+              <dl
+                data-testid={`candidate-frontmatter-${candidate.candidate_id}`}
+                className="mt-1 grid grid-cols-1 gap-x-6 gap-y-1 text-small tablet:grid-cols-2 desktop:grid-cols-2"
+              >
+                <div>
+                  <dt className="text-xs text-muted">{t("importer.candidate.title")}</dt>
+                  <dd className="text-primary">{candidate.frontmatter.title}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted">{t("importer.candidate.type")}</dt>
                   <dd className="text-primary">
-                    {candidate.frontmatter.description}
+                    {candidate.frontmatter.type || "—"}
                   </dd>
                 </div>
-              )}
-              {candidate.frontmatter.relaciones.length > 0 && (
-                <div className="tablet:col-span-2 desktop:col-span-2">
-                  <dt className="text-xs text-muted">{t("importer.candidate.relations")}</dt>
-                  <dd className="flex flex-wrap gap-1">
-                    {candidate.frontmatter.relaciones.map((rel) => (
-                      <span
-                        key={rel}
-                        className="rounded-full border border-edge bg-surface-raised px-2 py-0.5 font-mono text-xs text-primary"
-                      >
-                        {rel}
-                      </span>
-                    ))}
-                  </dd>
-                </div>
-              )}
-            </dl>
-          </div>
-        )}
-
-        {candidate.relation_quality && candidate.relation_quality.length > 0 && (
-          <div
-            className="mt-3 rounded-md border border-edge bg-surface px-3 py-2"
-            data-testid={`relation-quality-${candidate.candidate_id}`}
-          >
-            <p className="text-xs text-muted">
-              {t("importer.candidate.relationQuality")}
-            </p>
-            <p className="mt-1 text-xs text-muted">
-              {candidate.relation_quality
-                .map((tag) =>
-                  t(
-                    RELATION_QUALITY_LABEL_KEYS[
-                      tag as keyof typeof RELATION_QUALITY_LABEL_KEYS
-                    ] ?? "importer.candidate.relationQuality",
-                  ),
-                )
-                .join(" · ")}
-            </p>
-          </div>
-        )}
+                {candidate.frontmatter.description && (
+                  <div className="tablet:col-span-2 desktop:col-span-2">
+                    <dt className="text-xs text-muted">{t("importer.candidate.description")}</dt>
+                    <dd className="text-primary">
+                      {candidate.frontmatter.description}
+                    </dd>
+                  </div>
+                )}
+                {candidate.frontmatter.relaciones.length > 0 && (
+                  <div className="tablet:col-span-2 desktop:col-span-2">
+                    <dt className="text-xs text-muted">{t("importer.candidate.relations")}</dt>
+                    <dd className="flex flex-wrap gap-1">
+                      {candidate.frontmatter.relaciones.map((rel) => (
+                        <span
+                          key={rel}
+                          className="rounded-full border border-edge bg-surface-raised px-2 py-0.5 font-mono text-xs text-primary"
+                        >
+                          {rel}
+                        </span>
+                      ))}
+                    </dd>
+                  </div>
+                )}
+              </dl>
+            </div>
+          )}
+        </section>
 
         {candidate.media_diagnostics.length > 0 && (
           <div className="mt-3" data-testid={`media-diagnostics-${candidate.candidate_id}`}>
@@ -3524,6 +3518,28 @@ function CandidateCard({
             <pre className="mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap rounded-md border border-edge bg-surface p-3 text-xs text-muted">
               {candidate.content_preview}
             </pre>
+          </div>
+        )}
+
+        {candidate.relation_quality && candidate.relation_quality.length > 0 && (
+          <div
+            className="mt-3"
+            data-testid={`relation-quality-${candidate.candidate_id}`}
+          >
+            <p className="text-xs text-muted">
+              {t("importer.candidate.relationQuality")}
+            </p>
+            <p className="mt-1 text-xs text-muted">
+              {candidate.relation_quality
+                .map((tag) =>
+                  t(
+                    RELATION_QUALITY_LABEL_KEYS[
+                      tag as keyof typeof RELATION_QUALITY_LABEL_KEYS
+                    ] ?? "importer.candidate.relationQuality",
+                  ),
+                )
+                .join(" · ")}
+            </p>
           </div>
         )}
 
