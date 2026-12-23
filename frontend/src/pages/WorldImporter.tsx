@@ -1526,10 +1526,14 @@ export default function WorldImporter() {
           {importSteps.map((item, index) => {
             const isCurrent = index === currentStepIndex;
             const isDone = index < currentStepIndex;
+            const isLast = index === importSteps.length - 1;
             return (
               <li
                 key={item.key}
-                className="flex min-w-0 flex-1 items-center gap-2"
+                className={cn(
+                  "flex items-center gap-2",
+                  !isLast && "min-w-0 flex-1",
+                )}
                 aria-current={isCurrent ? "step" : undefined}
               >
                 <span
@@ -1546,16 +1550,16 @@ export default function WorldImporter() {
                 </span>
                 <span
                   className={cn(
-                    "truncate",
+                    "whitespace-nowrap",
                     isCurrent ? "font-medium text-primary" : "text-muted",
                   )}
                 >
                   {item.label}
                 </span>
-                {index < importSteps.length - 1 && (
+                {!isLast && (
                   <span
                     aria-hidden
-                    className="ml-1 hidden h-px flex-1 bg-edge tablet:block"
+                    className="ml-1 h-px min-w-4 flex-1 bg-edge"
                   />
                 )}
               </li>
