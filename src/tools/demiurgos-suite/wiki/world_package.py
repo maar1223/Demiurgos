@@ -271,7 +271,11 @@ def _validate_archive_entries(
     seen: set[str] = set()
     total_uncompressed = 0
     for info in infos:
-        norm, is_dir = _normalize_entry_name(info.filename)
+        # Validate the raw central-directory name: on Windows ZipInfo
+        # rewrites ``\`` to ``/`` in ``filename`` (``_sanitize_filename``), so
+        # a raw backslash entry would look like a safe nested path before the
+        # validator ever sees it. ``orig_filename`` keeps the bytes as stored.
+        norm, is_dir = _normalize_entry_name(info.orig_filename)
         if norm in seen:
             raise InvalidPackageError(f"entrada zip duplicada: {norm!r}")
         seen.add(norm)
