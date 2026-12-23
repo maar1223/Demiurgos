@@ -968,8 +968,14 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     renderImporter();
     await selectFileAndAnalyze();
 
-    // Stage 1: only the review module is rendered.
-    expect(screen.getByTestId("review-stages")).toBeInTheDocument();
+    // Stage 1: only the review module is rendered; the single header
+    // progress trail tracks the active stage.
+    const currentStep = () =>
+      screen.getByTestId("import-steps").querySelector(
+        'li[aria-current="step"]',
+      )?.textContent ?? "";
+    expect(screen.queryByTestId("review-stages")).not.toBeInTheDocument();
+    expect(currentStep()).toContain("Revisar fichas");
     expect(
       screen.getByRole("heading", { name: "Revisa las fichas" }),
     ).toBeInTheDocument();
@@ -994,6 +1000,7 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     expect(
       screen.getByRole("heading", { name: "Confirma los destinos" }),
     ).toBeInTheDocument();
+    expect(currentStep()).toContain("Destinos");
     expect(screen.getByTestId("import-destinations")).toBeInTheDocument();
     expect(screen.queryByTestId("candidate-summary-c2")).not.toBeInTheDocument();
     expect(screen.queryByTestId("import-cta")).not.toBeInTheDocument();
@@ -1001,14 +1008,17 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     // Forward to import.
     fireEvent.click(screen.getByTestId("review-continue"));
     expect(screen.getByTestId("import-cta")).toBeInTheDocument();
+    expect(currentStep()).toContain("Importar");
     expect(screen.queryByTestId("import-destinations")).not.toBeInTheDocument();
     expect(screen.queryByTestId("review-continue")).not.toBeInTheDocument();
 
     // Optional back keeps earlier modules reachable and state intact.
     fireEvent.click(screen.getByTestId("review-back"));
     expect(screen.getByTestId("import-destinations")).toBeInTheDocument();
+    expect(currentStep()).toContain("Destinos");
     fireEvent.click(screen.getByTestId("review-back"));
     expect(screen.getByTestId("candidate-summary-c2")).toBeInTheDocument();
+    expect(currentStep()).toContain("Revisar fichas");
   });
 
   it("starts at the review module even when no ficha needs a decision", async () => {
@@ -1211,14 +1221,27 @@ describe("WorldImporter — guided select step", () => {
     window.sessionStorage.clear();
   });
 
-  it("shows the 3-step guide, a back link to the hub and the source picker", async () => {
+  it("shows one clear import progress trail, a back link to the hub and the source picker", async () => {
     renderImporter();
     await screen.findByRole("heading", { name: "Importar contenido" });
 
-    const steps = screen.getByRole("list", { name: "Pasos de la importación" });
-    expect(within(steps).getByText("Fuentes")).toBeInTheDocument();
-    expect(within(steps).getByText("Analizar y revisar")).toBeInTheDocument();
-    expect(within(steps).getByText("Resultado")).toBeInTheDocument();
+    const steps = screen.getByTestId("import-steps");
+    expect(within(steps).getAllByRole("listitem")).toHaveLength(5);
+    for (const label of [
+      "Fuentes",
+      "Revisar fichas",
+      "Destinos",
+      "Importar",
+      "Resultado",
+    ]) {
+      expect(within(steps).getByText(label)).toBeInTheDocument();
+    }
+    // Narrow screens get a spelled-out current step instead of five cramped
+    // labels; no second progress trail exists.
+    expect(screen.getByTestId("import-steps-compact")).toHaveTextContent(
+      "Paso 1 de 5 · Fuentes",
+    );
+    expect(screen.queryByTestId("review-stages")).not.toBeInTheDocument();
 
     expect(
       screen.getByRole("link", { name: "Importar / Exportar mundo" }),

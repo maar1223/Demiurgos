@@ -1564,6 +1564,7 @@ export const messages = {
     "importer.steps.aria": "Pasos de la importación",
     "importer.steps.sources": "Fuentes",
     "importer.steps.review": "Analizar y revisar",
+    "importer.steps.position": "Paso {index} de {total} · {label}",
     "importer.steps.result": "Resultado",
     "importer.sources.title": "Elige qué importar",
     "importer.sources.intro":
@@ -1655,7 +1656,7 @@ export const messages = {
     "importer.checklist.summarizing": "resumiendo fichas",
     "importer.checklist.fichaProgress": "ficha {index} de {total} del documento",
     "importer.checklist.lastFilter": "último filtro (contexto completo)…",
-    "importer.review.intro": "Tres pasos: revisa las fichas, confirma los destinos e importa. Escribir es una acción explícita y separada.",
+    "importer.review.intro": "En esta revisión: revisa las fichas, confirma los destinos e importa. Escribir es una acción explícita y separada.",
     "importer.review.stage.review": "Revisar fichas",
     "importer.review.stage.destinations": "Destinos",
     "importer.review.stage.import": "Importar",
@@ -4169,6 +4170,7 @@ export const messages = {
     "importer.steps.aria": "Import steps",
     "importer.steps.sources": "Sources",
     "importer.steps.review": "Analyze and review",
+    "importer.steps.position": "Step {index} of {total} · {label}",
     "importer.steps.result": "Result",
     "importer.sources.title": "Choose what to import",
     "importer.sources.intro":
@@ -4259,7 +4261,7 @@ export const messages = {
     "importer.checklist.summarizing": "summarizing fichas",
     "importer.checklist.fichaProgress": "ficha {index} of {total} in the document",
     "importer.checklist.lastFilter": "last filter (full context)…",
-    "importer.review.intro": "Three steps: review the fichas, confirm destinations and import. Writing is an explicit, separate action.",
+    "importer.review.intro": "In this review: review the fichas, confirm destinations and import. Writing is an explicit, separate action.",
     "importer.review.stage.review": "Review fichas",
     "importer.review.stage.destinations": "Destinations",
     "importer.review.stage.import": "Import",

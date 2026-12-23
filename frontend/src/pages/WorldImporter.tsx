@@ -1626,10 +1626,11 @@ export default function WorldImporter() {
           : t("importer.heading.result");
 
   const folderAttrs: FolderInputAttrs = { webkitdirectory: "", directory: "" };
-  const currentStepIndex = step === "select" ? 0 : step === "result" ? 2 : 1;
   const importSteps = [
     { key: "sources", label: t("importer.steps.sources") },
-    { key: "review", label: t("importer.steps.review") },
+    { key: "review", label: t("importer.review.stage.review") },
+    { key: "destinations", label: t("importer.review.stage.destinations") },
+    { key: "import", label: t("importer.review.stage.import") },
     { key: "result", label: t("importer.steps.result") },
   ];
   const totalSourceSize = sources.reduce((sum, s) => sum + s.size, 0);
@@ -1747,6 +1748,18 @@ export default function WorldImporter() {
     (stage) => stage.key === activeStage,
   );
   const nextStage = reviewStages[activeStageIndex + 1];
+  const currentStepIndex =
+    step === "select"
+      ? 0
+      : step === "analyzing"
+        ? 1
+        : step === "review"
+          ? activeStage === "review"
+            ? 1
+            : activeStage === "destinations"
+              ? 2
+              : 3
+          : 4;
 
   const historySourceLabel = (kind: ImportSourceKind): string =>
     kind === "folder"
@@ -1788,9 +1801,12 @@ export default function WorldImporter() {
           </p>
         )}
 
-        {/* Guided 3-step progress (novice direction across every step). */}
+        {/* Single progress trail for the whole import flow. On narrow
+            screens the current step is spelled out instead of cramming five
+            labels into the viewport. */}
         <ol
-          className="mt-5 flex items-center gap-2 text-small"
+          data-testid="import-steps"
+          className="mt-5 hidden items-center gap-2 text-small tablet:flex desktop:flex"
           aria-label={t("importer.steps.aria")}
         >
           {importSteps.map((item, index) => {
@@ -1836,6 +1852,16 @@ export default function WorldImporter() {
             );
           })}
         </ol>
+        <p
+          data-testid="import-steps-compact"
+          className="mt-4 text-small font-medium text-primary tablet:hidden desktop:hidden"
+        >
+          {t("importer.steps.position", {
+            index: currentStepIndex + 1,
+            total: importSteps.length,
+            label: importSteps[currentStepIndex]?.label ?? "",
+          })}
+        </p>
       </header>
 
       {sessionExpired && (
@@ -2395,63 +2421,8 @@ export default function WorldImporter() {
 
           {candidates.length > 0 && (
             <>
-              {/* Forward-only review wizard: compact sub-stepper + one
-                  module rendered at a time. Going back is optional. */}
-              <nav
-                aria-label={t("importer.review.guide.aria")}
-                className="mt-4"
-              >
-                <ol
-                  data-testid="review-stages"
-                  className="flex flex-wrap items-center gap-2 text-small"
-                >
-                  {reviewStages.map((stage, index) => {
-                    const isCurrent = stage.key === activeStage;
-                    const isDone = index < activeStageIndex;
-                    return (
-                      <li key={stage.key} className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (index <= activeStageIndex) {
-                              setReviewStageChoice(stage.key);
-                            }
-                          }}
-                          disabled={index > activeStageIndex}
-                          aria-current={isCurrent ? "step" : undefined}
-                          className={cn(
-                            "inline-flex items-center gap-2 rounded-full border px-3 py-1 text-small transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50",
-                            isCurrent
-                              ? "border-action bg-action font-medium text-action-text"
-                              : isDone
-                                ? "border-action/40 bg-action/10 text-action"
-                                : "border-edge bg-surface text-muted disabled:cursor-not-allowed",
-                          )}
-                        >
-                          <span
-                            aria-hidden
-                            className={cn(
-                              "flex h-5 w-5 items-center justify-center rounded-full border text-xs",
-                              isCurrent
-                                ? "border-action-text/40 bg-action-text/10"
-                                : isDone
-                                  ? "border-action/40"
-                                  : "border-edge",
-                            )}
-                          >
-                            {isDone ? <Icon name="check" size={11} /> : index + 1}
-                          </span>
-                          {stage.label}
-                        </button>
-                        {index < reviewStages.length - 1 && (
-                          <span aria-hidden className="h-px w-6 bg-edge" />
-                        )}
-                      </li>
-                    );
-                  })}
-                </ol>
-              </nav>
-
+              {/* Forward-only review wizard: one module rendered at a
+                  time; the header progress trail tracks the active stage. */}
               {activeStage === "review" && (
                 <>
               {/* Stage 1 — ficha review (expandable). */}
