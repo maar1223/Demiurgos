@@ -1655,7 +1655,8 @@ export default function WorldImporter() {
               <div
                 role="group"
                 aria-label={t("importer.sourceType")}
-                className="mt-2 grid grid-cols-1 gap-2 tablet:grid-cols-3"
+                data-testid="source-kind-options"
+                className="mt-2 grid grid-cols-1 gap-2 tablet:grid-cols-3 desktop:grid-cols-3"
               >
                 {sourceOptions.map((option) => {
                   const selected = sourceKind === option.kind;
@@ -2125,7 +2126,10 @@ export default function WorldImporter() {
           <EnrichmentStatusBanner status={enrichmentStatus} />
 
           {/* Impact summary */}
-          <div className="mt-4 grid grid-cols-1 gap-3 tablet:grid-cols-3">
+          <div
+            data-testid="review-summary"
+            className="mt-4 grid grid-cols-1 gap-3 tablet:grid-cols-3 desktop:grid-cols-3"
+          >
             <SummaryTile
               label={t("importer.summary.candidates")}
               value={String(candidates.length)}
@@ -2636,7 +2640,10 @@ function CandidateCard({
               </span>
             )}
         </div>
-        <dl className="grid grid-cols-1 gap-x-6 gap-y-1 text-small tablet:grid-cols-2">
+        <dl
+          data-testid={`candidate-meta-${candidate.candidate_id}`}
+          className="grid grid-cols-1 gap-x-6 gap-y-1 text-small tablet:grid-cols-2 desktop:grid-cols-2"
+        >
           <div>
             <dt className="text-xs text-muted">{t("importer.candidate.origin")}</dt>
             <dd className="text-primary">{candidate.provenance.source_path}</dd>
@@ -2698,7 +2705,10 @@ function CandidateCard({
             data-testid={`frontmatter-${candidate.candidate_id}`}
           >
             <p className="text-xs text-muted">{t("importer.candidate.frontmatter")}</p>
-            <dl className="mt-2 grid grid-cols-1 gap-x-6 gap-y-1 text-small tablet:grid-cols-2">
+            <dl
+              data-testid={`candidate-frontmatter-${candidate.candidate_id}`}
+              className="mt-2 grid grid-cols-1 gap-x-6 gap-y-1 text-small tablet:grid-cols-2 desktop:grid-cols-2"
+            >
               <div>
                 <dt className="text-xs text-muted">{t("importer.candidate.title")}</dt>
                 <dd className="text-primary">{candidate.frontmatter.title}</dd>
@@ -2710,7 +2720,7 @@ function CandidateCard({
                 </dd>
               </div>
               {candidate.frontmatter.description && (
-                <div className="tablet:col-span-2">
+                <div className="tablet:col-span-2 desktop:col-span-2">
                   <dt className="text-xs text-muted">{t("importer.candidate.description")}</dt>
                   <dd className="text-primary">
                     {candidate.frontmatter.description}
@@ -2718,7 +2728,7 @@ function CandidateCard({
                 </div>
               )}
               {candidate.frontmatter.relaciones.length > 0 && (
-                <div className="tablet:col-span-2">
+                <div className="tablet:col-span-2 desktop:col-span-2">
                   <dt className="text-xs text-muted">{t("importer.candidate.relations")}</dt>
                   <dd className="flex flex-wrap gap-1">
                     {candidate.frontmatter.relaciones.map((rel) => (
@@ -3112,7 +3122,7 @@ function ImagePlacementRow({
   return (
     <li
       className={cn(
-        "flex flex-col gap-2 rounded-md border p-3 tablet:flex-row tablet:items-start",
+        "flex flex-col gap-2 rounded-md border p-3 tablet:flex-row tablet:items-start desktop:flex-row desktop:items-start",
         ambiguous ? "border-action/50 bg-action/5" : "border-edge bg-surface",
       )}
     >

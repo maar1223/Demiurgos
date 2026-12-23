@@ -589,6 +589,36 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
       ]),
     );
   });
+
+  it("keeps multi-column grids on desktop (>=1200px)", async () => {
+    mockAnalyzeToReview([
+      candidate({
+        frontmatter: {
+          title: "Planos",
+          type: "lore",
+          description: "Mapas de la ciudad.",
+          relaciones: [],
+          state: "generated",
+        },
+      }),
+    ]);
+    renderImporter();
+    await screen.findByRole("heading", { name: "Importar contenido" });
+    expect(screen.getByTestId("source-kind-options")).toHaveClass(
+      "desktop:grid-cols-3",
+    );
+
+    await selectFileAndAnalyze();
+    expect(screen.getByTestId("review-summary")).toHaveClass(
+      "desktop:grid-cols-3",
+    );
+    expect(screen.getByTestId("candidate-meta-c1")).toHaveClass(
+      "desktop:grid-cols-2",
+    );
+    expect(screen.getByTestId("candidate-frontmatter-c1")).toHaveClass(
+      "desktop:grid-cols-2",
+    );
+  });
 });
 
 // ---------------------------------------------------------------------------
