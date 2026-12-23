@@ -68,6 +68,15 @@ export default function WikiWorld() {
     navigate(ROUTES.RELACIONES_CANON.replace(":mundo", encodeURIComponent(mundo)));
   };
 
+  /** Single entry for world-scoped import/export (S2): the hub offers
+   *  document import and world-package export/import. */
+  const handleImportExportClick = () => {
+    if (!mundo) return;
+    navigate(
+      `/wiki/${encodeURIComponent(mundo)}/import-export`,
+    );
+  };
+
   return (
     <WikiHomeLayout>
       {isLoading && (
@@ -111,7 +120,7 @@ export default function WikiWorld() {
                 onImport={() => {
                   complete();
                   navigate(
-                    `/wiki/${encodeURIComponent(world.name)}/importer`,
+                    `/wiki/${encodeURIComponent(world.name)}/import-export`,
                   );
                 }}
                 onWriteNote={() => {
@@ -162,6 +171,35 @@ export default function WikiWorld() {
             </div>
             <p className="text-small text-muted">
               {t("wikiWorld.relacionesBody")}
+            </p>
+          </button>
+          {/* Importar / Exportar mundo — S2: the only in-app entry to the
+              world-scoped document importer and world-package hub. */}
+          <button
+            type="button"
+            onClick={handleImportExportClick}
+            className={cn(
+              "group flex w-full flex-col gap-3 rounded-xl border border-edge bg-surface-raised p-5 text-left transition-all",
+              "hover:border-action/40 hover:bg-surface-hover",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50",
+              "focus-visible:ring-offset-2 focus-visible:ring-offset-surface",
+            )}
+          >
+            <div className="flex h-32 items-center justify-center rounded-lg bg-surface-raised/50 text-action transition-colors group-hover:bg-surface-hover">
+              <Icon name="download" size={48} />
+            </div>
+            <div className="flex items-center justify-between">
+              <h3 className="font-heading text-h4 text-primary transition-colors group-hover:text-action">
+                {t("wikiWorld.importExportTitle")}
+              </h3>
+              <Icon
+                name="chevron-right"
+                size={16}
+                className="text-icon-muted/50 transition-colors group-hover:text-action"
+              />
+            </div>
+            <p className="text-small text-muted">
+              {t("wikiWorld.importExportBody")}
             </p>
           </button>
         </>

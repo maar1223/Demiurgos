@@ -8,6 +8,7 @@ import { Spinner } from "@/components/atoms/Spinner";
 import { ContentFolderStep } from "@/components/organisms/ContentFolderStep";
 import { ErrorBanner } from "@/components/organisms/ErrorBanner";
 import { LocaleForm, authHint } from "@/components/organisms/LocaleForm";
+import { PackageImportPanel } from "@/components/organisms/PackageImportPanel";
 import { useAppLanguage } from "@/hooks/useAppLanguage";
 import { markFirstValueHandoffPending } from "@/lib/firstValueHandoff";
 import { setCurrentWorld } from "@/lib/currentWorld";
@@ -139,6 +140,12 @@ export default function Onboarding() {
       });
   };
 
+  const handleOpenImportedWorld = (name: string) => {
+    setCurrentWorld(name);
+    markFirstValueHandoffPending(name);
+    navigate(`/wiki/${encodeURIComponent(name)}`, { replace: true });
+  };
+
   const handleCreateAccount = (event: FormEvent) => {
     event.preventDefault();
     setAccountBusy(true);
@@ -224,6 +231,7 @@ export default function Onboarding() {
               busy={busy}
               error={writeError}
               onSubmit={handleCreateWorld}
+              onOpenImported={handleOpenImportedWorld}
             />
           )
         ) : (
@@ -256,51 +264,72 @@ function WorldStep(props: {
   busy: boolean;
   error: unknown;
   onSubmit: (e: FormEvent) => void;
+  onOpenImported: (name: string) => void;
 }) {
   const { t } = useAppLanguage();
   return (
-    <form onSubmit={props.onSubmit} className="mt-8 rounded-lg border border-edge bg-surface-raised p-6">
-      <h2 className="font-heading text-h4 text-primary">{t("onboarding.world.title")}</h2>
-      <p className="mt-1 text-small text-muted">{t("onboarding.world.intro")}</p>
+    <div className="mt-8 grid gap-4">
+      <form onSubmit={props.onSubmit} className="rounded-lg border border-edge bg-surface-raised p-6">
+        <h2 className="font-heading text-h4 text-primary">{t("onboarding.world.title")}</h2>
+        <p className="mt-1 text-small text-muted">{t("onboarding.world.intro")}</p>
 
-      <div className="mt-5 grid gap-4">
-        <label htmlFor="onboarding-world-name" className="flex flex-col gap-1 text-small text-primary">
-          {t("onboarding.world.name")}
-          <input
-            id="onboarding-world-name"
-            value={props.worldName}
-            onChange={(e) => props.onWorldName(e.target.value)}
-            required
-            className="rounded-lg border border-edge bg-surface px-3 py-2 text-body text-primary"
-            placeholder={t("onboarding.world.namePlaceholder")}
-          />
-        </label>
+        <div className="mt-5 grid gap-4">
+          <label htmlFor="onboarding-world-name" className="flex flex-col gap-1 text-small text-primary">
+            {t("onboarding.world.name")}
+            <input
+              id="onboarding-world-name"
+              value={props.worldName}
+              onChange={(e) => props.onWorldName(e.target.value)}
+              required
+              className="rounded-lg border border-edge bg-surface px-3 py-2 text-body text-primary"
+              placeholder={t("onboarding.world.namePlaceholder")}
+            />
+          </label>
 
-        <label className="flex items-center gap-2 text-small text-primary">
-          <input
-            type="checkbox"
-            checked={props.loreSkeleton}
-            onChange={(e) => props.onLoreSkeleton(e.target.checked)}
-            className="h-4 w-4"
-          />
-          {t("onboarding.world.loreSkeleton")}
-        </label>
-      </div>
+          <label className="flex items-center gap-2 text-small text-primary">
+            <input
+              type="checkbox"
+              checked={props.loreSkeleton}
+              onChange={(e) => props.onLoreSkeleton(e.target.checked)}
+              className="h-4 w-4"
+            />
+            {t("onboarding.world.loreSkeleton")}
+          </label>
+        </div>
 
-      {!!props.error && (
-        <p className="mt-4 text-small text-status-error" role="alert">
-          {props.error instanceof Error
-            ? props.error.message
-            : t("onboarding.world.createError")}
+        {!!props.error && (
+          <p className="mt-4 text-small text-status-error" role="alert">
+            {props.error instanceof Error
+              ? props.error.message
+              : t("onboarding.world.createError")}
+          </p>
+        )}
+
+        <div className="mt-6 flex items-center justify-end">
+          <Button type="submit" disabled={props.busy || !props.worldName.trim()}>
+            {props.busy ? t("common.creating") : t("onboarding.world.create")}
+          </Button>
+        </div>
+      </form>
+
+      <section className="rounded-lg border border-edge bg-surface-raised p-6">
+        <h2 className="font-heading text-h4 text-primary">
+          {t("onboarding.world.importTitle")}
+        </h2>
+        <p className="mt-1 text-small text-muted">
+          {t("onboarding.world.importIntro")}
         </p>
-      )}
-
-      <div className="mt-6 flex items-center justify-end">
-        <Button type="submit" disabled={props.busy || !props.worldName.trim()}>
-          {props.busy ? t("common.creating") : t("onboarding.world.create")}
-        </Button>
-      </div>
-    </form>
+        <div className="mt-4">
+          <PackageImportPanel
+            existingWorldNames={[]}
+            currentWorld={null}
+            triggerLabel={t("onboarding.world.importPackage")}
+            onOpenImported={props.onOpenImported}
+            autoOpenOnSuccess
+          />
+        </div>
+      </section>
+    </div>
   );
 }
 

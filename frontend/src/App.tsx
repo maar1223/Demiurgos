@@ -14,6 +14,7 @@ import ProfilePage from "@/pages/ProfilePage";
 import ToolWorkshop from "@/pages/ToolWorkshop";
 import WorldWorkshop from "@/pages/WorldWorkshop";
 import WorldImporter from "@/pages/WorldImporter";
+import WorldImportExport from "@/pages/WorldImportExport";
 import RelacionesCanon from "@/pages/RelacionesCanon";
 import Onboarding from "@/pages/Onboarding";
 import LoginScreen from "@/pages/LoginScreen";
@@ -98,13 +99,14 @@ function FirstRunGate() {
  *   Mundos incl. migración de carpetas legacy)
  * - `/wiki/:mundo/entity/*path` → EntityPage (entity detail with connections)
  * - `/wiki/:mundo` → WikiWorld (section cards for one world)
+ * - `/wiki/:mundo/import-export` → WorldImportExport (world import/export hub)
  * - `/wiki/:mundo/importer` → WorldImporter (world-level import workflow)
  * - `/wiki/:mundo/:section/*` → WikiEditor (file tree + markdown viewer + split diff preview)
  * - `*` → 404 NotFound
  *
  * Route ordering is CRITICAL: `entity` MUST come before `:section` wildcard,
- * and `importer` must be listed before the `:section/*` wildcard so the
- * fixed segment wins over the dynamic section match.
+ * and `import-export` + `importer` must be listed before the `:section/*`
+ * wildcard so the fixed segments win over the dynamic section match.
  * React Router matches top-down — `:section` would capture `entity` if defined first.
  * `/wiki/:mundo` (exact match) is ranked more specific than the wildcard routes
  * by React Router, but is listed before `:section/*` for clarity.
@@ -170,6 +172,10 @@ export default function App() {
               <Route
                 path="/taller-mundo/:mundo/relaciones-canon/:tab?"
                 element={<RelacionesCanon />}
+              />
+              <Route
+                path="/wiki/:mundo/import-export"
+                element={<WorldImportExport />}
               />
               <Route path="/wiki/:mundo/importer" element={<WorldImporter />} />
               <Route path="/wiki/:mundo/:section/*" element={<WikiEditor />} />

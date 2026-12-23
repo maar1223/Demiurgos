@@ -2318,6 +2318,49 @@ export interface RelationQualityReport {
   tags: string[];
 }
 
+// ---------------------------------------------------------------------------
+// World package — export/import a complete world as a .zip
+// ---------------------------------------------------------------------------
+
+/** Where an inspected world package came from. `legacy` marks a simple zip
+ *  without a `manifest.json` (located via its canonical world folder). */
+export type WorldPackageSource = "package" | "legacy";
+
+/** Content counts reported by inspect/import for a world package. */
+export interface WorldPackageCounts {
+  lore: number;
+  personajes: number;
+  referencias: number;
+  media: number;
+  total: number;
+}
+
+/** POST /api/worlds/package/inspect response — read-only preview of an
+ *  uploaded world package. The server owns validation and collision hints. */
+export interface WorldPackageInspectResponse {
+  package_id: string;
+  source: WorldPackageSource;
+  world_name: string;
+  /** Sanitized package name already fit for the destination-name field. */
+  suggested_name: string;
+  app_version: string | null;
+  created_at: string | null;
+  layers: string[];
+  counts: WorldPackageCounts;
+  files_count: number;
+  bytes: number;
+  /** True when `suggested_name` collides with an existing world/file. */
+  collides: boolean;
+}
+
+/** POST /api/worlds/package/import success response (HTTP 201). Importing
+ *  always creates a NEW world; never overwrites or merges. */
+export interface WorldPackageImportResponse {
+  status: "created";
+  name: string;
+  counts: WorldPackageCounts;
+}
+
 /** Structured API error. `code` (when present) is a stable machine-readable
  *  remediation key from the backend (e.g. `webhook_conflict` for the
  *  Telegram webhook/getUpdates conflict, or `import.job_not_found` for the

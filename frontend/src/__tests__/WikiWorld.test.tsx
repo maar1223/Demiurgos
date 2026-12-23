@@ -35,9 +35,9 @@ function RelacionesProbe() {
   return <div data-testid="relaciones-page">relaciones</div>;
 }
 
-/** Probe for the world-scoped importer route. */
-function ImporterProbe() {
-  return <div data-testid="importer-page">importer</div>;
+/** Probe for the world-scoped import/export hub route. */
+function ImportExportProbe() {
+  return <div data-testid="import-export-page">import-export</div>;
 }
 
 /** Probe for the profile page, echoing the `tab` query param. */
@@ -52,7 +52,10 @@ function renderWikiWorld(initialEntry = "/wiki/Vibrantes") {
       <Routes>
         <Route path="/wiki/:mundo" element={<WikiWorld />} />
         <Route path="/wiki/:mundo/:section" element={<SectionProbe />} />
-        <Route path="/wiki/:mundo/importer" element={<ImporterProbe />} />
+        <Route
+          path="/wiki/:mundo/import-export"
+          element={<ImportExportProbe />}
+        />
         <Route path="/perfil" element={<PerfilProbe />} />
         <Route
           path="/taller-mundo/:mundo/relaciones-canon"
@@ -212,7 +215,7 @@ describe("WikiWorld", () => {
       ).not.toBeInTheDocument();
     });
 
-    it("import → completes and navigates to /wiki/Vibrantes/importer", async () => {
+    it("import → completes and navigates to /wiki/Vibrantes/import-export", async () => {
       localStorage.setItem(FIRST_VALUE_HANDOFF_PENDING_KEY, PENDING);
       const user = userEvent.setup();
       renderWikiWorld();
@@ -221,7 +224,7 @@ describe("WikiWorld", () => {
         screen.getByRole("button", { name: "Importar documentos" }),
       );
 
-      expect(screen.getByTestId("importer-page")).toBeInTheDocument();
+      expect(screen.getByTestId("import-export-page")).toBeInTheDocument();
       expect(
         localStorage.getItem(FIRST_VALUE_HANDOFF_PENDING_KEY),
       ).toBe("[]");
