@@ -505,7 +505,9 @@ export default function WorldImporter() {
   // diagnosis and approve + execute run as one explicitly confirmed action.
   const [confirmImportOpen, setConfirmImportOpen] = useState(false);
   const [reviewStageChoice, setReviewStageChoice] = useState<ReviewStage | null>(null);
-  const [selectedGroups, setSelectedGroups] = useState<Set<string>>(new Set());
+  const [excludedReviewIds, setExcludedReviewIds] = useState<Set<string>>(
+    new Set(),
+  );
   const [outcomes, setOutcomes] = useState<ImportExecutionOutcome[]>([]);
   const [error, setError] = useState<string | null>(null);
   // A 401 means the local session is missing/expired (e.g., server restart):
@@ -925,7 +927,7 @@ export default function WorldImporter() {
     setJobId(null);
     setCandidates([]);
     setConfirmImportOpen(false);
-    setSelectedGroups(new Set());
+    setExcludedReviewIds(new Set());
     setOutcomes([]);
     setError(null);
     setResumeNotice(null);
@@ -978,7 +980,7 @@ export default function WorldImporter() {
     setExcludedCount(excluded);
     setSources(selected);
     setConfirmImportOpen(false);
-    setSelectedGroups(new Set());
+    setExcludedReviewIds(new Set());
     // Mirror the server bounds for honest pre-flight; the server enforces.
     const aggregate = selected.reduce((sum, s) => sum + s.size, 0);
     const oversized = selected.find((s) => s.size > IMPORT_MAX_FILE_BYTES);
@@ -1263,82 +1265,96 @@ export default function WorldImporter() {
     return { groups: result, rejected };
   }, [candidates, t]);
 
-  const selectedGroupIds = [...selectedGroups];
-  const groupCount = (id: string) =>
-    groups.groups.find((group) => group.id === id)?.count ?? 0;
-  const selectedFichaCount =
-    (selectedGroups.has("fichas") ? groupCount("fichas") : 0) +
-    (selectedGroups.has("revisar") ? groupCount("revisar") : 0);
-  const selectedImageCount = selectedGroups.has("imagenes")
-    ? groupCount("imagenes")
-    : 0;
+  const reviewCandidates = candidates.filter(
+    (candidate) =>
+      candidate.status !== "rejected" && candidateNeedsReview(candidate),
+  );
+  const isExcludedReview = (candidate: ImportCandidate): boolean =>
+    candidateNeedsReview(candidate) &&
+    excludedReviewIds.has(candidate.candidate_id);
+  const includedCandidates = candidates.filter(
+    (candidate) =>
+      candidate.status !== "rejected" && !isExcludedReview(candidate),
+  );
+  const includedCandidateIds = includedCandidates.map((c) => c.candidate_id);
+  const includedReadyCount = includedCandidates.filter(
+    (candidate) => !candidateNeedsReview(candidate),
+  ).length;
+  const includedDraftCount = includedCandidates.filter((candidate) =>
+    candidateNeedsReview(candidate),
+  ).length;
+  const includedFichaCount = includedReadyCount + includedDraftCount;
+  const excludedReviewCount = reviewCandidates.filter((candidate) =>
+    excludedReviewIds.has(candidate.candidate_id),
+  ).length;
+  const includedImageCount = includedCandidates
+    .flatMap((candidate) => candidate.images)
+    .filter(
+      (image) =>
+        image.placement_status !== "ambiguous" &&
+        image.placement_status !== "skip",
+    ).length;
+  const selectedGroupIds = [
+    ...(includedReadyCount > 0 ? ["fichas"] : []),
+    ...(includedImageCount > 0 ? ["imagenes"] : []),
+    ...(includedDraftCount > 0 ? ["revisar"] : []),
+  ];
   const canImport =
-    selectedGroupIds.length > 0 && !importing && sectionUpdatingId === null;
+    includedCandidateIds.length > 0 &&
+    !importing &&
+    sectionUpdatingId === null;
   const importButtonLabel =
-    selectedFichaCount > 0
+    includedFichaCount > 0
       ? t(
-          selectedFichaCount === 1
+          includedFichaCount === 1
             ? "importer.approval.importFichas.one"
             : "importer.approval.importFichas.many",
-          { count: selectedFichaCount },
+          { count: includedFichaCount },
         )
-      : selectedImageCount > 0
+      : includedImageCount > 0
         ? t(
-            selectedImageCount === 1
+            includedImageCount === 1
               ? "importer.approval.importImages.one"
               : "importer.approval.importImages.many",
-            { count: selectedImageCount },
+            { count: includedImageCount },
           )
-        : t("importer.approval.import");
+        : t("importer.approval.nothingToImport");
   const confirmSummary =
     [
-      ...(selectedFichaCount > 0
+      ...(includedFichaCount > 0
         ? [
             t(
-              selectedFichaCount === 1
+              includedFichaCount === 1
                 ? "importer.approval.confirm.fichas.one"
                 : "importer.approval.confirm.fichas.many",
-              { count: selectedFichaCount },
+              { count: includedFichaCount },
             ),
           ]
         : []),
-      ...(selectedImageCount > 0
+      ...(includedImageCount > 0
         ? [
             t(
-              selectedImageCount === 1
+              includedImageCount === 1
                 ? "importer.approval.confirm.images.one"
                 : "importer.approval.confirm.images.many",
-              { count: selectedImageCount },
+              { count: includedImageCount },
             ),
           ]
         : []),
     ].join(", ") || t("importer.approval.confirm.selected");
 
-  // Safe groups are selected by default; anything that needs an explicit
-  // decision (the review group) stays unchecked. Re-run when the job or its
-  // revision changes (open, re-analyze, destination change), never on a
-  // suggestion decision that only refreshes candidate rows.
+  // Stage choices and per-ficha exclusions reset when the job changes; they
+  // survive suggestion decisions and destination edits.
   useEffect(() => {
     setReviewStageChoice(null);
+    setExcludedReviewIds(new Set());
   }, [jobId]);
 
-  useEffect(() => {
-    if (step !== "review" || !jobId) return;
-    setSelectedGroups(
-      new Set(
-        groups.groups
-          .filter((group) => !group.requiresReview && group.count > 0)
-          .map((group) => group.id),
-      ),
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [jobId, job?.revision, step, candidates.length]);
-
-  const toggleGroup = (id: string) => {
-    setSelectedGroups((prev) => {
+  const toggleReviewExclusion = (candidateId: string, excluded: boolean) => {
+    setExcludedReviewIds((prev) => {
       const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+      if (excluded) next.add(candidateId);
+      else next.delete(candidateId);
       return next;
     });
   };
@@ -1459,7 +1475,7 @@ export default function WorldImporter() {
   };
 
   const handleConfirmImport = async () => {
-    if (!mundo || !jobId || selectedGroupIds.length === 0) return;
+    if (!mundo || !jobId || includedCandidateIds.length === 0) return;
     if (sectionUpdatingId !== null || importing) return;
     setConfirmImportOpen(false);
     setImporting(true);
@@ -1476,6 +1492,7 @@ export default function WorldImporter() {
         jobId,
         selectedGroupIds,
         approvedSuggestionIds,
+        includedCandidateIds,
       );
       // PR3+: approvedSuggestionIds carries BOTH text and vision suggestion
       // IDs, so approved vision images are bound to the token and reach
@@ -1639,10 +1656,6 @@ export default function WorldImporter() {
       new Set(group.items.map((item) => item.section || "")),
     ),
   }));
-  const reviewCandidates = candidates.filter(
-    (candidate) =>
-      candidate.status !== "rejected" && candidateNeedsReview(candidate),
-  );
   type DestinationBranch = {
     key: string;
     title: string;
@@ -2412,13 +2425,8 @@ export default function WorldImporter() {
                 {t("importer.candidates.title")}
               </h2>
               {reviewCandidates.length > 0 && (
-                <p className="mt-1 text-small text-action">
-                  {t(
-                    reviewCandidates.length === 1
-                      ? "importer.review.step.review.pending.one"
-                      : "importer.review.step.review.pending.many",
-                    { count: reviewCandidates.length },
-                  )}
+                <p className="mt-1 text-small text-muted">
+                  {t("importer.review.decision.intro")}
                 </p>
               )}
               <div className="mt-2 flex flex-col gap-3">
@@ -2452,6 +2460,10 @@ export default function WorldImporter() {
                       );
                     }}
                     sectionUpdating={sectionUpdatingId !== null}
+                    excluded={excludedReviewIds.has(candidate.candidate_id)}
+                    onExcludedChange={(excluded) =>
+                      toggleReviewExclusion(candidate.candidate_id, excluded)
+                    }
                   />
                 ))}
               </div>
@@ -2629,94 +2641,101 @@ export default function WorldImporter() {
 
               {activeStage === "import" && (
                 <>
-              {/* Stage 3 — what to import. */}
-              <h2 className="mt-4 font-heading text-h4 text-primary">
-                {t("importer.selection.title")}
-              </h2>
-              <fieldset className="mt-2 rounded-lg border border-edge bg-surface-raised p-4">
-                <legend className="px-2 text-small font-medium text-muted">
-                  {t("importer.groups.legend")}
-                </legend>
-                <div className="flex flex-col gap-3">
-                  {groups.groups.map((group) => (
-                    <label
-                      key={group.id}
-                      className={cn(
-                        "flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors focus-within:ring-2 focus-within:ring-action/50",
-                        group.requiresReview
-                          ? "border-action/40 bg-action/5"
-                          : "border-edge bg-surface",
-                      )}
-                    >
-                      <input
-                        type="checkbox"
-                        className="mt-0.5 h-4 w-4 accent-action"
-                        checked={selectedGroups.has(group.id)}
-                        onChange={() => toggleGroup(group.id)}
-                        aria-describedby={`group-${group.id}-desc`}
-                      />
-                      <span>
-                        <span className="block text-small font-medium text-primary">
-                          {group.label} ({group.count})
-                          {group.requiresReview && (
-                            <Badge variant="warning" className="ml-2">
-                              {t("importer.group.reviewBadge")}
-                            </Badge>
+                  <h2 className="mt-4 font-heading text-h4 text-primary">
+                    {t("importer.selection.title")}
+                  </h2>
+                  <div
+                    className="mt-2 rounded-lg border border-edge bg-surface-raised p-4"
+                    data-testid="import-summary"
+                  >
+                    <ul className="flex flex-col gap-1 text-small text-primary">
+                      {includedReadyCount > 0 && (
+                        <li>
+                          {t(
+                            includedReadyCount === 1
+                              ? "importer.approval.summary.ready.one"
+                              : "importer.approval.summary.ready.many",
+                            { count: includedReadyCount },
                           )}
-                        </span>
-                        <span
-                          id={`group-${group.id}-desc`}
-                          className="block text-xs text-muted"
-                        >
-                          {group.description}
-                        </span>
-                      </span>
-                    </label>
-                  ))}
-                  {groups.rejected.length > 0 && (
-                    <p className="text-small text-muted">
-                      {t(groups.rejected.length === 1 ? "importer.group.rejected.one" : "importer.group.rejected.many", { count: groups.rejected.length })}
-                    </p>
-                  )}
-                </div>
-              </fieldset>
+                        </li>
+                      )}
+                      {includedDraftCount > 0 && (
+                        <li>
+                          {t(
+                            includedDraftCount === 1
+                              ? "importer.approval.summary.draft.one"
+                              : "importer.approval.summary.draft.many",
+                            { count: includedDraftCount },
+                          )}
+                        </li>
+                      )}
+                      {includedImageCount > 0 && (
+                        <li>
+                          {t(
+                            includedImageCount === 1
+                              ? "importer.approval.summary.images.one"
+                              : "importer.approval.summary.images.many",
+                            { count: includedImageCount },
+                          )}
+                        </li>
+                      )}
+                      {excludedReviewCount > 0 && (
+                        <li className="text-muted">
+                          {t(
+                            excludedReviewCount === 1
+                              ? "importer.approval.summary.excluded.one"
+                              : "importer.approval.summary.excluded.many",
+                            { count: excludedReviewCount },
+                          )}
+                        </li>
+                      )}
+                    </ul>
+                    {includedFichaCount === 0 && includedImageCount === 0 && (
+                      <p className="mt-2 text-small text-action">
+                        {t("importer.approval.summary.empty")}
+                      </p>
+                    )}
+                    {groups.rejected.length > 0 && (
+                      <p className="mt-2 text-small text-muted">
+                        {t(groups.rejected.length === 1 ? "importer.group.rejected.one" : "importer.group.rejected.many", { count: groups.rejected.length })}
+                      </p>
+                    )}
+                  </div>
 
-              {/* Step 3 — what to import. One explicit confirmation gates
-                  the server-owned approve + execute sequence. */}
-              <div className="mt-4 rounded-lg border border-edge bg-surface-raised p-4">
-                <p className="text-small text-muted">
-                  {t("importer.approval.bound")}
-                </p>
-                {approvedSuggestionIds.length > 0 && (
-                  <p
-                    className="mt-2 text-small text-primary"
-                    data-testid="approved-suggestions-summary"
-                  >
-                    <Icon name="lightbulb" size={14} />
-                    <span className="ml-2">
-                      {t(approvedSuggestionIds.length === 1 ? "importer.approval.suggestions.one" : "importer.approval.suggestions.many", { count: approvedSuggestionIds.length })}
-                    </span>
-                  </p>
-                )}
-                <div className="mt-3">
-                  <Button
-                    variant="primary"
-                    data-testid="import-cta"
-                    onClick={() => setConfirmImportOpen(true)}
-                    disabled={!canImport}
-                    aria-describedby="import-write-warning"
-                  >
-                    <Icon name="save" size={16} />
-                    {importButtonLabel}
-                  </Button>
-                </div>
-                <p
-                  id="import-write-warning"
-                  className="mt-2 text-xs text-muted"
-                >
-                  {t("importer.approval.permanent")}
-                </p>
-              </div>
+                  <div className="mt-4 rounded-lg border border-edge bg-surface-raised p-4">
+                    <p className="text-small text-muted">
+                      {t("importer.approval.bound")}
+                    </p>
+                    {approvedSuggestionIds.length > 0 && (
+                      <p
+                        className="mt-2 text-small text-primary"
+                        data-testid="approved-suggestions-summary"
+                      >
+                        <Icon name="lightbulb" size={14} />
+                        <span className="ml-2">
+                          {t(approvedSuggestionIds.length === 1 ? "importer.approval.suggestions.one" : "importer.approval.suggestions.many", { count: approvedSuggestionIds.length })}
+                        </span>
+                      </p>
+                    )}
+                    <div className="mt-3">
+                      <Button
+                        variant="primary"
+                        data-testid="import-cta"
+                        onClick={() => setConfirmImportOpen(true)}
+                        disabled={!canImport}
+                        aria-describedby="import-write-warning"
+                      >
+                        <Icon name="save" size={16} />
+                        {importButtonLabel}
+                      </Button>
+                    </div>
+                    <p
+                      id="import-write-warning"
+                      className="mt-2 text-xs text-muted"
+                    >
+                      {t("importer.approval.permanent")}
+                    </p>
+                  </div>
                 </>
               )}
 
@@ -2845,6 +2864,11 @@ export default function WorldImporter() {
           <p className="text-xs text-muted">
             {t("importer.approval.writeWarning")}
           </p>
+          {includedDraftCount > 0 && (
+            <p className="mt-1 text-xs text-muted">
+              {t(includedDraftCount === 1 ? "importer.approval.confirm.draft.one" : "importer.approval.confirm.draft.many", { count: includedDraftCount })}
+            </p>
+          )}
         </ConfirmDialog>
       )}
 
@@ -2876,6 +2900,8 @@ function CandidateCard({
   decidingSuggestionId,
   onSectionChange,
   sectionUpdating,
+  excluded,
+  onExcludedChange,
 }: {
   candidate: ImportCandidate;
   mundo: string;
@@ -2888,6 +2914,8 @@ function CandidateCard({
   decidingSuggestionId: string | null;
   onSectionChange: (section: string) => void;
   sectionUpdating: boolean;
+  excluded: boolean;
+  onExcludedChange: (excluded: boolean) => void;
 }) {
   const { t } = useAppLanguage();
   const hasIssues = blockingIssues(candidate).length > 0;
@@ -2895,6 +2923,9 @@ function CandidateCard({
   const reviewReason = needsReview
     ? candidateReviewReason(candidate, t)
     : "";
+  // Flagged fichas open by default so their decision is visible right away;
+  // ready fichas stay collapsed to keep the module quiet.
+  const [expanded, setExpanded] = useState(needsReview);
   const suggestions = candidate.enrichment_json ?? [];
   // PR3+ — vision suggestions ride in the same enrichment payload with
   // ``__type__: "vision"``. They render in their own card family (verdict +
@@ -2922,9 +2953,11 @@ function CandidateCard({
 
   return (
     <details
+      open={expanded}
+      onToggle={(event) => setExpanded(event.currentTarget.open)}
       className={cn(
         "group rounded-lg border bg-surface-raised",
-        needsReview ? "border-action/40" : "border-edge",
+        needsReview && !excluded ? "border-action/40" : "border-edge",
       )}
     >
       <summary
@@ -2939,7 +2972,12 @@ function CandidateCard({
             </span>
           </span>
           {needsReview && (
-            <span className="block text-xs font-normal text-action">
+            <span
+              className={cn(
+                "block text-xs font-normal",
+                excluded ? "text-muted" : "text-action",
+              )}
+            >
               {reviewReason}
             </span>
           )}
@@ -2951,9 +2989,18 @@ function CandidateCard({
               : t("importer.sections.unassigned")}
           </Badge>
           {needsReview ? (
-            <Badge variant="warning">
-              {t("importer.candidate.needsReview")}
-            </Badge>
+            excluded ? (
+              <span
+                data-testid={`candidate-state-${candidate.candidate_id}`}
+                className="text-xs font-normal text-muted"
+              >
+                {t("importer.candidate.leftOut")}
+              </span>
+            ) : (
+              <Badge variant="warning">
+                {t("importer.candidate.needsReview")}
+              </Badge>
+            )
           ) : (
             <span className="text-xs font-normal text-status-success">
               {t("importer.candidate.ready")}
@@ -2976,6 +3023,57 @@ function CandidateCard({
         </span>
       </summary>
       <div className="border-t border-edge px-4 py-3">
+        {needsReview && (
+          <div
+            data-testid={`review-decision-${candidate.candidate_id}`}
+            className="mb-3 rounded-md border border-action/40 bg-action/5 p-3 text-small"
+          >
+            <p className="font-medium text-primary">
+              {t("importer.review.decision.title")}
+            </p>
+            <div
+              role="group"
+              aria-label={t("importer.review.decision.aria", {
+                title: fichaTitle,
+              })}
+              className="mt-2 flex flex-wrap gap-2"
+            >
+              <button
+                type="button"
+                aria-pressed={!excluded}
+                onClick={() => onExcludedChange(false)}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50",
+                  !excluded
+                    ? "border-action bg-action text-action-text"
+                    : "border-edge bg-surface text-primary hover:border-action/40",
+                )}
+              >
+                {!excluded && <Icon name="check" size={12} />}
+                {t("importer.review.decision.include")}
+              </button>
+              <button
+                type="button"
+                aria-pressed={excluded}
+                onClick={() => onExcludedChange(true)}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50",
+                  excluded
+                    ? "border-action bg-action text-action-text"
+                    : "border-edge bg-surface text-primary hover:border-action/40",
+                )}
+              >
+                {excluded && <Icon name="check" size={12} />}
+                {t("importer.review.decision.exclude")}
+              </button>
+            </div>
+            <p className="mt-2 text-xs text-muted">
+              {excluded
+                ? t("importer.review.decision.excludeHint")
+                : t("importer.review.decision.includeHint")}
+            </p>
+          </div>
+        )}
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-edge bg-surface px-3 py-2 text-small">
           <label className="flex items-center gap-2 text-xs text-muted">
             {t("importer.candidate.sectionLabel")}
@@ -3035,9 +3133,6 @@ function CandidateCard({
                 );
               })}
             </ul>
-            <p className="mt-2 text-xs text-muted">
-              {t("importer.issue.excludeHint")}
-            </p>
           </div>
         )}
 

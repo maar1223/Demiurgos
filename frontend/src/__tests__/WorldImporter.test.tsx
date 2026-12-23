@@ -198,22 +198,25 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     window.sessionStorage.clear();
   });
 
-  it("preselects safe groups and requires explicit confirmation before writing", async () => {
+  it("includes ready fichas by default and confirms with the included candidate ids", async () => {
     mockAnalyzeToReview([candidate()]);
     renderImporter();
 
-    // Select step: read-only action is labeled as such.
     const analyze = screen.getByRole("button", { name: /Analizar \(solo lectura\)/ });
     expect(analyze).toBeDisabled();
 
     await selectFileAndAnalyze();
-    goToImportStage();
 
-    // Review step: the safe group is preselected, but nothing is written
-    // until the reviewer opens and confirms the import dialog.
-    expect(
-      screen.getByRole("checkbox", { name: /Fichas \(1\)/ }),
-    ).toBeChecked();
+    // Review module: the ready ficha is included automatically.
+    expect(screen.getByTestId("candidate-summary-c1")).toHaveTextContent(
+      "lista para importar",
+    );
+    fireEvent.click(screen.getByTestId("review-continue"));
+    fireEvent.click(screen.getByTestId("review-continue"));
+
+    expect(screen.getByTestId("import-summary")).toHaveTextContent(
+      "1 ficha lista para importar.",
+    );
     const cta = screen.getByTestId("import-cta");
     expect(cta).toHaveTextContent("Importar 1 ficha");
     expect(cta).toBeEnabled();
@@ -248,6 +251,7 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
         expect.any(String),
         ["fichas"],
         [],
+        ["c1"],
       );
     });
     await waitFor(() => {
@@ -261,7 +265,7 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     });
   });
 
-  it("flags ambiguous image placements for review and excludes them from auto groups", async () => {
+  it("flags ambiguous image placements for review and includes them as drafts by default", async () => {
     mockAnalyzeToReview([
       candidate({
         images: [
@@ -281,23 +285,96 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
 
     // The candidate detail flags the ambiguous placement for review.
     expect(screen.getByText("requiere revisión")).toBeInTheDocument();
+    // Flagged ficha opens with an explicit decision, defaulting to draft.
+    const decision = screen.getByTestId("review-decision-c1");
+    expect(
+      within(decision).getByRole("button", { name: "Incluir como borrador" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      within(decision).getByRole("button", { name: "Dejar fuera" }),
+    ).toHaveAttribute("aria-pressed", "false");
 
-    // Ambiguous placements are never auto-approved: they belong to the
-    // explicit review group, not the contextual-images group.
     goToImportStage();
-    expect(
-      screen.getByText(/Imágenes \(0\)/),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/Fichas que necesitan tu revisión \(1\)/),
-    ).toBeInTheDocument();
+    expect(screen.getByTestId("import-summary")).toHaveTextContent(
+      "1 ficha se importará como borrador",
+    );
+    expect(screen.getByTestId("import-cta")).toHaveTextContent(
+      "Importar 1 ficha",
+    );
+  });
 
-    // The review group is not selected by default and nothing else is
-    // selected either (the only ficha is in review), so importing stays off.
-    expect(
-      screen.getByRole("checkbox", { name: /Fichas que necesitan tu revisión/ }),
-    ).not.toBeChecked();
-    expect(screen.getByTestId("import-cta")).toBeDisabled();
+  it("excludes a flagged ficha from approval and import when left out", async () => {
+    mockAnalyzeToReview([
+      candidate({
+        candidate_id: "c1",
+        display_title: "El Mercado de Arcilla",
+        status: "conflict",
+        frontmatter: {
+          title: "El Mercado de Arcilla",
+          type: "evento",
+          description: "",
+          relaciones: [],
+          state: "generated",
+        },
+        okf_issues: [
+          {
+            code: "missing-minimum",
+            message:
+              "Entity of type 'evento' is missing a required minimum; expected one of: date, fecha, orden, temporal.",
+            field: "date, fecha, orden, temporal",
+          },
+        ],
+      }),
+      candidate({
+        candidate_id: "c2",
+        display_title: "Vado Ceniza",
+        normalized_identity: "Vado Ceniza",
+      }),
+    ]);
+    renderImporter();
+    await selectFileAndAnalyze();
+
+    const decision = screen.getByTestId("review-decision-c1");
+    fireEvent.click(within(decision).getByRole("button", { name: "Dejar fuera" }));
+    expect(screen.getByTestId("candidate-state-c1")).toHaveTextContent(
+      "queda fuera",
+    );
+
+    goToImportStage();
+    const summary = screen.getByTestId("import-summary");
+    expect(summary).toHaveTextContent("1 ficha lista para importar.");
+    expect(summary).toHaveTextContent(
+      "1 ficha quedó fuera de esta importación.",
+    );
+    expect(screen.getByTestId("import-cta")).toHaveTextContent(
+      "Importar 1 ficha",
+    );
+
+    const approval: ImportApprovalResponse = {
+      approval_id: "a1",
+      token: "tok-1",
+      digest: "digest1",
+      expires_at: "2026-01-01T00:30:00",
+    };
+    (approveImportGroups as Mock).mockResolvedValue(approval);
+    (executeImport as Mock).mockResolvedValue({
+      job: job({ state: "completed" }),
+      outcomes: [],
+    });
+    fireEvent.click(screen.getByTestId("import-cta"));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Importar 1 ficha" }),
+    );
+    await waitFor(() => {
+      expect(approveImportGroups).toHaveBeenCalledWith(
+        "mundo",
+        expect.any(String),
+        ["fichas"],
+        [],
+        ["c2"],
+      );
+    });
   });
 
   it("surfaces DOCX position metadata and actionable warnings in image review (PR2)", async () => {
@@ -807,8 +884,12 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
       screen.queryByText(/diagnóstico completo revisado/),
     ).not.toBeInTheDocument();
 
-    // Fichas needing a decision surface their reason inline in the card.
-    expect(screen.getByTestId("review-continue")).toBeInTheDocument();
+    // Both flagged fichas are included as drafts by default; the import
+    // module explains exactly what will happen.
+    goToImportStage();
+    expect(screen.getByTestId("import-summary")).toHaveTextContent(
+      "2 fichas se importarán como borrador para completar sus datos después.",
+    );
   });
 
   it("summarizes validation state and tucks technical metadata into a collapsed block", async () => {
@@ -1461,6 +1542,7 @@ describe("WorldImporter — history + recovery (slice 2)", () => {
         expect.any(String),
         ["fichas"],
         ["cls-1"],
+        ["c1"],
       );
     });
 
@@ -1623,24 +1705,18 @@ describe("WorldImporter — history + recovery (slice 2)", () => {
       outcomes: [],
     });
 
-    // Swap the preselected fichas group for the images group, then confirm.
-    fireEvent.click(
-      screen.getByRole("checkbox", { name: /Fichas \(1\)/ }),
-    );
-    fireEvent.click(
-      screen.getByRole("checkbox", { name: /Imágenes/ }),
-    );
     fireEvent.click(screen.getByTestId("import-cta"));
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(
-      within(dialog).getByRole("button", { name: "Importar" }),
+      within(dialog).getByRole("button", { name: "Importar 1 ficha" }),
     );
     await waitFor(() => {
       expect(approveImportGroups).toHaveBeenCalledWith(
         "mundo",
         expect.any(String),
-        ["imagenes"],
+        ["fichas"],
         ["vision:abc"],
+        ["c1"],
       );
     });
 
