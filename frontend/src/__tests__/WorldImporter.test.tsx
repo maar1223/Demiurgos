@@ -988,6 +988,15 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     expect(screen.queryByTestId("review-back")).not.toBeInTheDocument();
     expect(screen.getByTestId("authoring-guide")).not.toHaveAttribute("open");
 
+    // The footer is step navigation only; changing sources lives in the
+    // header next to the hub link.
+    const footer = screen.getByTestId("review-footer");
+    expect(within(footer).getByTestId("review-continue")).toBeInTheDocument();
+    expect(
+      within(footer).queryByRole("button", { name: /Cambiar fuentes/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("review-change-sources")).toBeInTheDocument();
+
     // Continue stays blocked until every flagged ficha has an explicit choice.
     expect(screen.getByTestId("review-continue")).toBeDisabled();
     expect(screen.getByTestId("review-pending-hint")).toBeInTheDocument();
@@ -1022,6 +1031,30 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     fireEvent.click(screen.getByTestId("review-back"));
     expect(screen.getByTestId("candidate-summary-c2")).toBeInTheDocument();
     expect(currentStep()).toContain("Revisar fichas");
+  });
+
+  it("asks before discarding the analysis when changing sources", async () => {
+    (cancelImportJob as Mock).mockClear();
+    mockAnalyzeToReview([candidate()]);
+    renderImporter();
+    await selectFileAndAnalyze();
+
+    fireEvent.click(screen.getByTestId("review-change-sources"));
+    let dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(
+      "Se descarta este análisis y vuelves a elegir las fuentes.",
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    expect(cancelImportJob).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("review-change-sources"));
+    dialog = await screen.findByRole("dialog");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Cambiar fuentes" }),
+    );
+    await waitFor(() => {
+      expect(cancelImportJob).toHaveBeenCalledWith("mundo", "job1");
+    });
   });
 
   it("starts at the review module even when no ficha needs a decision", async () => {

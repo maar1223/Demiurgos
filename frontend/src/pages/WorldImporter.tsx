@@ -504,6 +504,8 @@ export default function WorldImporter() {
   // The review digest is never displayed; confirm closes the reviewed
   // diagnosis and approve + execute run as one explicitly confirmed action.
   const [confirmImportOpen, setConfirmImportOpen] = useState(false);
+  const [confirmChangeSourcesOpen, setConfirmChangeSourcesOpen] =
+    useState(false);
   const [reviewStageChoice, setReviewStageChoice] = useState<ReviewStage | null>(null);
   const [reviewDecisions, setReviewDecisions] = useState<
     Map<string, "include" | "exclude">
@@ -1772,15 +1774,29 @@ export default function WorldImporter() {
     <WikiHomeLayout>
       <div className="col-span-full mx-auto flex w-full max-w-5xl flex-col">
       <header>
-        {mundo && (
-          <Link
-            to={`/wiki/${encodeURIComponent(mundo)}/import-export`}
-            className="inline-flex items-center gap-1 text-small text-muted transition-colors hover:text-action"
-          >
-            <Icon name="chevron-left" size={16} />
-            {t("importer.backToHub")}
-          </Link>
-        )}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {mundo ? (
+            <Link
+              to={`/wiki/${encodeURIComponent(mundo)}/import-export`}
+              className="inline-flex items-center gap-1 text-small text-muted transition-colors hover:text-action"
+            >
+              <Icon name="chevron-left" size={16} />
+              {t("importer.backToHub")}
+            </Link>
+          ) : (
+            <span />
+          )}
+          {step === "review" && candidates.length > 0 && (
+            <Button
+              variant="ghost"
+              size="sm"
+              data-testid="review-change-sources"
+              onClick={() => setConfirmChangeSourcesOpen(true)}
+            >
+              {t("importer.changeSources")}
+            </Button>
+          )}
+        </div>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
           <h1
             ref={headingRef}
@@ -2768,9 +2784,48 @@ export default function WorldImporter() {
                 </>
               )}
 
+              {/* Advanced reference — collapsed by default. */}
+              <details
+                className="mt-6 rounded-lg border border-edge bg-surface-raised"
+                data-testid="authoring-guide"
+              >
+                <summary className="flex cursor-pointer items-center justify-between gap-2 px-4 py-3 text-small font-medium text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50 [&::-webkit-details-marker]:hidden">
+                  <span>{t("importer.guide.summary")}</span>
+                  <Icon
+                    name="chevron-down"
+                    size={14}
+                    className="transition-transform group-open:rotate-180"
+                  />
+                </summary>
+                <div className="border-t border-edge px-4 py-3 text-xs text-muted">
+                  <p className="text-primary">
+                    {t("importer.guide.intro")}
+                  </p>
+                  <ul className="mt-2 list-disc space-y-1 pl-4">
+                    <li>
+                      <span className="text-primary">H1</span> {t("importer.guide.h1Body")}
+                    </li>
+                    <li>
+                      <span className="text-primary">H2–H5</span> {t("importer.guide.h2Body")}
+                    </li>
+                    <li>
+                      <span className="text-primary">{t("importer.guide.plainLabel")}</span>{" "}
+                      {t("importer.guide.plainBody")}
+                    </li>
+                    <li>
+                      <span className="text-primary">{t("importer.guide.noHeadingsLabel")}</span>{" "}
+                      {t("importer.guide.noHeadingsBody")}
+                    </li>
+                  </ul>
+                </div>
+              </details>
+
+              {/* Step navigation only; leaving the flow (Cambiar fuentes)
+                  lives in the header next to the hub link. */}
               <nav
+                data-testid="review-footer"
                 aria-label={t("importer.review.stage.navAria")}
-                className="mt-4 flex flex-wrap items-center justify-between gap-2"
+                className="mt-4 flex flex-wrap items-center justify-between gap-3"
               >
                 <div>
                   {activeStageIndex > 0 && (
@@ -2813,49 +2868,6 @@ export default function WorldImporter() {
                   </div>
                 )}
               </nav>
-
-              {/* Advanced reference — collapsed by default. */}
-              <details
-                className="mt-6 rounded-lg border border-edge bg-surface-raised"
-                data-testid="authoring-guide"
-              >
-                <summary className="flex cursor-pointer items-center justify-between gap-2 px-4 py-3 text-small font-medium text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50 [&::-webkit-details-marker]:hidden">
-                  <span>{t("importer.guide.summary")}</span>
-                  <Icon
-                    name="chevron-down"
-                    size={14}
-                    className="transition-transform group-open:rotate-180"
-                  />
-                </summary>
-                <div className="border-t border-edge px-4 py-3 text-xs text-muted">
-                  <p className="text-primary">
-                    {t("importer.guide.intro")}
-                  </p>
-                  <ul className="mt-2 list-disc space-y-1 pl-4">
-                    <li>
-                      <span className="text-primary">H1</span> {t("importer.guide.h1Body")}
-                    </li>
-                    <li>
-                      <span className="text-primary">H2–H5</span> {t("importer.guide.h2Body")}
-                    </li>
-                    <li>
-                      <span className="text-primary">{t("importer.guide.plainLabel")}</span>{" "}
-                      {t("importer.guide.plainBody")}
-                    </li>
-                    <li>
-                      <span className="text-primary">{t("importer.guide.noHeadingsLabel")}</span>{" "}
-                      {t("importer.guide.noHeadingsBody")}
-                    </li>
-                  </ul>
-                </div>
-              </details>
-
-              <div className="mt-4">
-                <Button variant="ghost" onClick={handleChangeSources}>
-                  <Icon name="chevron-left" size={16} />
-                  {t("importer.changeSources")}
-                </Button>
-              </div>
             </>
           )}
 
@@ -2889,6 +2901,20 @@ export default function WorldImporter() {
           onNavigateEditor={(target) =>
             navigate(editorPathForTarget(mundo, target))
           }
+        />
+      )}
+
+      {confirmChangeSourcesOpen && (
+        <ConfirmDialog
+          title={t("importer.changeSources.confirmTitle")}
+          message={t("importer.changeSources.confirmMessage")}
+          confirmLabel={t("importer.changeSources")}
+          confirmVariant="danger"
+          onConfirm={() => {
+            setConfirmChangeSourcesOpen(false);
+            void handleChangeSources();
+          }}
+          onClose={() => setConfirmChangeSourcesOpen(false)}
         />
       )}
 
