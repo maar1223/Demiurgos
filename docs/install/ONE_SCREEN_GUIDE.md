@@ -142,5 +142,8 @@ corriendo, no arranca una segunda instancia.
   sistema puede mostrar una advertencia de seguridad la primera vez. Es el
   precio aceptado de no pagar certificados; el comando de consola es el techo
   real de esta etapa.
-- **No** hay actualización automática: se instala una versión fija
-  (`DEMIURGOS_VERSION`) y para cambiar de versión se vuelve a correr el comando.
+- **No** hay actualización automática: la búsqueda es manual. Para actualizar,
+  entra a **Perfil → Actualizaciones**, elige el canal (Recomendado o
+  Anticipado) y pulsa **Buscar actualizaciones** / **Instalar y reiniciar**.
+  Para reparar o reinstalar, volver a correr el comando de instalación también
+  es seguro e idempotente.

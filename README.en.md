@@ -102,7 +102,7 @@ Demiurgos runs on your computer and opens at `http://127.0.0.1:8000`. There is n
 - **Local vault.** A local account protects the installation. The password is optional; the recovery words (EFF-style) are shown only once. The application, wiki, graph, workshops and vault work offline.
 - **Trash and history.** Deleted items go to a 30-day trash per file and per world; history keeps previous versions and lets you restore them. Importing and syncing save backups before writing.
 - **Backup and restore.** You choose a local backup folder (synced providers such as Google Drive, OneDrive or iCloud are detected) and run copies whenever you want; restores are previewed before they are applied.
-- **No surprise updates.** There are no silent updates: you ask for them. The installed version never gets blocked, and running the installer again repairs or updates without duplicating anything.
+- **No surprise updates.** There are no silent updates: you ask for them from **Profile → Updates** (Recommended or Preview channel, manual check). The installed version never gets blocked; if you need to repair or reinstall, running the installer again also repairs or updates without duplicating anything.
 - **What leaves your computer.** Only what you decide: the updates you request, the error reports you send, the Telegram idea capture you enable with your own bot and the bounded context received by the AI provider you configure. Demiurgos has no cloud service that receives your world.
 - **Interface in Spanish and English**, with light and dark themes. The interface, conversation and content languages are configured independently.
 
@@ -197,7 +197,7 @@ On first launch, the **onboarding** guides you through choosing the language, th
 <details>
 <summary><b>Update, uninstall, change the data folder or troubleshoot</b></summary>
 
-**Update.** Run the same install command again. There are no silent updates or changes you did not ask for, and running it again repairs or updates without duplicating anything.
+**Update.** Go to **Profile → Updates**, choose the channel (Recommended or Preview) and press **Check for updates**; if a new version is available, **Install and restart**. There are no silent updates or changes you did not ask for. If you prefer to repair the installation or reinstall, running the same install command again also repairs or updates without duplicating anything.
 
 **Uninstall.** Stop the application first, then delete the program folder. Your worlds remain untouched in `Documents/Demiurgos`; delete them only if you want to.
 
