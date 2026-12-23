@@ -638,8 +638,9 @@ describe("WorldImporter — guided select step", () => {
     renderImporter();
     await screen.findByTestId("history-auth-required");
     expect(
-      screen.getByRole("button", { name: /Iniciar sesión local/ }),
-    ).toBeInTheDocument();
+      screen.getAllByRole("button", { name: /Iniciar sesión local/ }).length,
+    ).toBeGreaterThan(0);
+    expect(screen.getByTestId("session-expired-banner")).toBeInTheDocument();
     expect(screen.queryByTestId("history-outage")).not.toBeInTheDocument();
   });
 });

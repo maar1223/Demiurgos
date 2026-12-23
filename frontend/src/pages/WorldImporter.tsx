@@ -379,6 +379,15 @@ export default function WorldImporter() {
   const [selectedGroups, setSelectedGroups] = useState<Set<string>>(new Set());
   const [outcomes, setOutcomes] = useState<ImportExecutionOutcome[]>([]);
   const [error, setError] = useState<string | null>(null);
+  // A 401 means the local session is missing/expired (e.g., server restart):
+  // offer one-click local sign-in instead of a dead-end error.
+  const [sessionExpired, setSessionExpired] = useState(false);
+  function reportImportError(cause: unknown): void {
+    if (cause instanceof ApiError && cause.status === 401) {
+      setSessionExpired(true);
+    }
+    setError(importErrorMessage(cause, t));
+  }
   const [resumeNotice, setResumeNotice] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(true);
   // True when the recovered job is stuck in "intaking" — the file is already
@@ -490,7 +499,7 @@ export default function WorldImporter() {
         setResumeIntaking(false);
         setStep("review");
       } catch (monitorErr) {
-        setError(importErrorMessage(monitorErr, t));
+        reportImportError(monitorErr);
         setPhaseMessage("");
         setStep("result");
       } finally {
@@ -567,7 +576,7 @@ export default function WorldImporter() {
           setCandidates(review.candidates);
           setStep("review");
         } catch (err) {
-          setError(importErrorMessage(err, t));
+          reportImportError(err);
           setStep("result");
         }
       } else if (existing.state === "intaking") {
@@ -671,7 +680,9 @@ export default function WorldImporter() {
         // browse what they last saw — but flag it as stale so we never
         // pretend cached data is authoritative. A 401 is not an outage:
         // it means this origin needs a local session before listing history.
-        setHistoryNeedsAuth(err instanceof ApiError && err.status === 401);
+        const authError = err instanceof ApiError && err.status === 401;
+        setHistoryNeedsAuth(authError);
+        if (authError) setSessionExpired(true);
         setHistoryOutage(true);
       } finally {
         setHistoryLoading(false);
@@ -681,13 +692,26 @@ export default function WorldImporter() {
   );
 
   const handleStartLocalSession = useCallback(async () => {
+    let started = false;
     try {
       await startLocalDevSession();
+      started = true;
     } catch {
       // Keep the prompt visible: the author can retry or sign in from Profile.
     }
+    if (started) {
+      setSessionExpired(false);
+      setHistoryNeedsAuth(false);
+      setError(null);
+      // A failed initial create/analyze has no recoverable job: return to
+      // the selection step (sources are still selected) after signing in.
+      if (!jobId) {
+        setAnalyzing(false);
+        setStep("select");
+      }
+    }
     await loadHistory(null);
-  }, [loadHistory]);
+  }, [loadHistory, jobId]);
 
   useEffect(() => {
     if (!mundo || worldsLoading || !worldExists) return;
@@ -723,7 +747,7 @@ export default function WorldImporter() {
         }
         await loadHistory(null);
       } catch (err) {
-        setError(importErrorMessage(err, t));
+        reportImportError(err);
         setDeleteTarget(null);
       } finally {
         setDeleting(false);
@@ -947,7 +971,7 @@ export default function WorldImporter() {
           t("importer.error.connectionLostAnalyzing"),
         );
       } else {
-        setError(importErrorMessage(err, t));
+        reportImportError(err);
         setPhaseMessage("");
         setStep("result");
       }
@@ -977,7 +1001,7 @@ export default function WorldImporter() {
           );
         }
       } catch (err) {
-        setError(importErrorMessage(err, t));
+        reportImportError(err);
       }
       return;
     }
@@ -1013,7 +1037,7 @@ export default function WorldImporter() {
           setResumeIntaking(false);
           setStep("review");
         } catch (err) {
-          setError(importErrorMessage(err, t));
+          reportImportError(err);
           setPhaseMessage("");
           setStep("result");
         } finally {
@@ -1039,7 +1063,7 @@ export default function WorldImporter() {
       setJob(cancelled);
       setStep("result");
     } catch (err) {
-      setError(importErrorMessage(err, t));
+      reportImportError(err);
     }
   };
 
@@ -1139,7 +1163,7 @@ export default function WorldImporter() {
       setApproval(null);
       setSelectedGroups(new Set());
     } catch (err) {
-      setError(importErrorMessage(err, t));
+      reportImportError(err);
       // A failed/conflicting mutation may leave the server ahead of the UI:
       // drop any local approval and re-read the authoritative review.
       setApproval(null);
@@ -1172,7 +1196,7 @@ export default function WorldImporter() {
       );
       setApproval(granted);
     } catch (err) {
-      setError(importErrorMessage(err, t));
+      reportImportError(err);
       // The diagnosis may have changed: re-read the review so the user
       // decides on current facts.
       try {
@@ -1246,7 +1270,7 @@ export default function WorldImporter() {
         // because we only added an "approved" entry optimistically.
         return prev.filter((id) => id !== suggestionId);
       });
-      setError(importErrorMessage(err, t));
+      reportImportError(err);
     } finally {
       setDecidingSuggestionId(null);
     }
@@ -1295,7 +1319,7 @@ export default function WorldImporter() {
         return;
       }
       setApproval(null);
-      setError(importErrorMessage(err, t));
+      reportImportError(err);
       setStep("review");
       try {
         const review = await getImportReview(mundo, jobId);
@@ -1325,7 +1349,7 @@ export default function WorldImporter() {
         );
       }
     } catch (err) {
-      setError(importErrorMessage(err, t));
+      reportImportError(err);
     }
   };
 
@@ -1337,7 +1361,7 @@ export default function WorldImporter() {
       setJob(rolledBack);
       setStep("result");
     } catch (err) {
-      setError(importErrorMessage(err, t));
+      reportImportError(err);
     }
   };
 
@@ -1517,6 +1541,24 @@ export default function WorldImporter() {
           })}
         </ol>
       </header>
+
+      {sessionExpired && (
+        <div
+          className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-status-error/40 bg-status-error/10 px-4 py-3 text-small text-primary"
+          role="alert"
+          data-testid="session-expired-banner"
+        >
+          <span>{t("importer.error.sessionExpired")}</span>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => void handleStartLocalSession()}
+          >
+            <Icon name="corner-up-right" size={14} />
+            {t("importer.history.startSession")}
+          </Button>
+        </div>
+      )}
 
       {error && (
         <div className="mt-4">
@@ -2404,7 +2446,11 @@ export default function WorldImporter() {
           outcomes={outcomes}
           mundo={mundo}
           onResume={handleResume}
-          onRetryAnalyze={handleRetryAnalyze}
+          onRetryAnalyze={
+            sessionExpired
+              ? () => void handleStartLocalSession()
+              : handleRetryAnalyze
+          }
           onRollback={handleRollback}
           onNewImport={resetAll}
           onNavigateEditor={(target) =>
