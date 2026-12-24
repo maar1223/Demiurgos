@@ -15,6 +15,7 @@ import {
 } from "@/api/assistantRecovery";
 import type { GuidedCharacterSession } from "@/api/types";
 import { fetchPendingEdits } from "@/api/assistantEdits";
+import { fetchStructureProposals } from "@/api/structureProposals";
 
 vi.mock("@/hooks/useAIAssistantSessions", () => ({
   useAIAssistantSessions: vi.fn(),
@@ -27,6 +28,10 @@ vi.mock("@/hooks/useAppLanguage", () => ({
 
 vi.mock("@/api/assistantEdits", () => ({
   fetchPendingEdits: vi.fn(async () => ({ count: 0, items: [] })),
+}));
+
+vi.mock("@/api/structureProposals", () => ({
+  fetchStructureProposals: vi.fn(async () => ({ count: 0, items: [] })),
 }));
 
 vi.mock("@/api/methodologies", () => ({
@@ -83,6 +88,7 @@ vi.mock("@/hooks/useWhisper", () => ({
 
 const useSessionsMock = vi.mocked(useAIAssistantSessions);
 const fetchPendingEditsMock = vi.mocked(fetchPendingEdits);
+const fetchStructureProposalsMock = vi.mocked(fetchStructureProposals);
 const getAssistantSettingsMock = vi.mocked(getAssistantSettings);
 const getAssistantRecoveryStatusMock = vi.mocked(getAssistantRecoveryStatus);
 const restartAssistantMock = vi.mocked(restartAssistant);
@@ -151,6 +157,39 @@ describe("AIAssistantSidebar edit action", () => {
     await user.keyboard("h");
 
     expect(composer).toHaveFocus();
+  });
+
+  it("renders a pending structural proposal card and opens it", async () => {
+    const user = userEvent.setup();
+    const proposal = {
+      proposal_id: "org-1",
+      world: "Vibrantes",
+      operations: [
+        { kind: "create_folder" as const, path: "lore/geografia" },
+        { kind: "move" as const, from: "lore/a.md", to: "lore/geografia/a.md" },
+      ],
+      rationale: "Organize",
+      created_at_ms: 1,
+      digest: "digest",
+      affected_files: 1,
+      counts: { create_folders: 1, moves: 1 },
+    };
+    fetchStructureProposalsMock.mockResolvedValueOnce({
+      count: 1,
+      items: [proposal],
+    });
+    const onStructureProposal = vi.fn();
+    render(
+      <AIAssistantSidebar
+        mundo="Vibrantes"
+        onStructureProposal={onStructureProposal}
+      />,
+    );
+
+    const open = await screen.findByRole("button", { name: "Ver propuesta" });
+    await user.click(open);
+
+    expect(onStructureProposal).toHaveBeenCalledWith(proposal);
   });
 
   it("hides the paused voice-input button from the composer", () => {

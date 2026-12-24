@@ -53,6 +53,7 @@ from wiki.graph_indexer import EntityGraphIndex   # noqa: E402
 from wiki.mcp_adapter import GraphMCPAdapter      # noqa: E402
 from wiki.ideas_bank import IdeaNotFound, IdeasBank, InvalidIdea  # noqa: E402
 from wiki import state_paths                      # noqa: E402
+from wiki import structure_proposals as _structure  # noqa: E402
 
 from mcp.server.fastmcp import FastMCP             # noqa: E402
 
@@ -169,6 +170,58 @@ def graph_status(mundo: str = "") -> dict:
     """
     assert _adapter is not None, "graph_mcp_server.init() must be called before tools"
     return _adapter.tool_status(mundo)
+
+
+@mcp.tool()
+def propose_structure_change(
+    create_folders: list[str] | None = None,
+    moves: list[dict] | None = None,
+    rationale: str = "",
+    mundo: str = "",
+) -> dict:
+    """Propose a pending folder-creation / file-move plan for the author to approve.
+
+    NEVER writes or moves anything: validates the plan, stores a pending
+    proposal and returns ``{"status": "pending", ...}``. The author reviews a
+    structural preview in the app and approves it. Call this only when the
+    author explicitly asks to create folders or move/rename files.
+    ``create_folders`` are world-relative paths like ``"lore/geografia"``;
+    ``moves`` are objects ``{"from": "lore/a.md", "to": "lore/geografia/a.md"}``.
+    Only ``.md`` files and folders containing only ``.md`` are allowed, inside
+    ``lore``, ``personajes`` or ``referencias``; each move stays in its section.
+    ``mundo`` defaults to the configured world.
+    """
+    if _MUNDOS_PATH is None:
+        return {"error": "graph not initialised"}
+    world = (mundo or _DEFAULT_WORLD).strip()
+    if not world:
+        return {"error": "no world selected"}
+    try:
+        world_dir = _structure.resolve_world_dir(_MUNDOS_PATH, world)
+        proposal = _structure.propose(
+            world_dir,
+            world,
+            moves=moves or [],
+            create_folders=create_folders or [],
+            rationale=rationale,
+        )
+    except _structure.StructureError as exc:
+        return {"error": str(exc)}
+    except Exception as exc:  # fail-open: a tool never breaks the chat turn
+        return {"error": f"cannot store proposal: {exc}"}
+    return {
+        "status": "pending",
+        "proposal_id": proposal.proposal_id,
+        "world": world,
+        "rationale": proposal.rationale,
+        "affected_files": proposal.affected_files,
+        "counts": {
+            "create_folders": sum(
+                1 for op in proposal.operations if op.kind == "create_folder"
+            ),
+            "moves": sum(1 for op in proposal.operations if op.kind == "move"),
+        },
+    }
 
 
 @mcp.tool()

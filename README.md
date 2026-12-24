@@ -72,6 +72,8 @@ La captura por Telegram es opcional y necesita conexión a internet. Cuando una 
 
 El **Asistente de Demiurgos** puede buscar entidades, leer fichas, proponer ediciones, sugerir relaciones y trabajar con documentos `.docx`, `.pdf` e imágenes que le adjuntes. Cuando algo implica escribir, te muestra exactamente qué cambiaría (un **diff**) y no se guarda hasta que lo apruebas.
 
+También puede proponer **crear carpetas y mover o renombrar archivos `.md`** dentro de un mundo: revisas una vista previa de la estructura resultante y nada se mueve hasta que la apruebas. El cambio se aplica de forma atómica, actualiza el orden de la sección y el grafo, y puedes deshacerlo desde la misma revisión.
+
 **Un ejemplo concreto.** Pides un cambio en una ficha: el asistente propone el texto, ves el diff y, al aprobar, Demiurgos calcula una huella SHA-256 del contenido exacto. Si el archivo cambia aunque sea una coma antes de guardar, la huella ya no coincide y la escritura se rechaza. La confirmación es de un solo uso; el servidor local es el único que escribe.
 
 **Así viaja un cambio:**

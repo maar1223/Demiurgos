@@ -478,6 +478,26 @@ class EntityGraphIndex:
         except ValueError:
             return None
 
+    def _handle_moved(
+        self, src_path: str, dest_path: str, mundo: str, is_directory: bool
+    ) -> None:
+        """Refresh the cache after a file or directory move event.
+
+        A file move is a delete at the source path plus a create at the
+        destination. A directory move changes every child path, so a full
+        rebuild is the safe refresh; if the rebuild fails the cache is flagged
+        dirty so the next explicit rebuild recovers it.
+        """
+        if is_directory:
+            try:
+                self.build(mundo)
+            except Exception:
+                with self._lock:
+                    self._cache["dirty"] = True
+            return
+        self._watch_callback(src_path, mundo, "deleted")
+        self._watch_callback(dest_path, mundo, "created")
+
     def _watch_callback(self, abs_path: str, mundo: str, event_type: str) -> None:
         """Called by watchdog on file events. Debounced with simple time check.
 
@@ -680,6 +700,14 @@ class EntityGraphIndex:
                     indexer_ref._watch_callback(
                         event.src_path, mundo, "deleted"
                     )
+
+            def on_moved(inner_self, event):  # noqa: N805
+                indexer_ref._handle_moved(
+                    event.src_path,
+                    event.dest_path,
+                    mundo,
+                    bool(getattr(event, "is_directory", False)),
+                )
 
         observer = Observer()
         watched = False

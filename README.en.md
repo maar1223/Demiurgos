@@ -72,6 +72,8 @@ Telegram capture is optional and requires an internet connection. When an idea i
 
 The **Demiurgos Assistant** can search entities, read entries, propose edits, suggest relationships and work with `.docx` and `.pdf` documents and images you attach. When something involves writing, it shows you exactly what would change (a **diff**) and nothing is saved until you approve it.
 
+It can also propose **creating folders and moving or renaming `.md` files** inside a world: you review a preview of the resulting structure and nothing moves until you approve it. The change is applied atomically, updates the section order and the graph, and can be undone from the same review.
+
 **A concrete example.** You ask for a change to an entry: the assistant proposes the text, you see the diff and, when you approve, Demiurgos computes a SHA-256 fingerprint of the exact content. If the file changes even by a single comma before saving, the fingerprint no longer matches and the write is rejected. The confirmation is single-use; the local server is the only writer.
 
 **How a change travels:**
