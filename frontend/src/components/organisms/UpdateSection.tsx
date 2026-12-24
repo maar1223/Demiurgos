@@ -1,21 +1,23 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/atoms/Button";
 import { Icon } from "@/components/atoms/Icon";
 import { Spinner } from "@/components/atoms/Spinner";
-import { ConfirmDialog } from "@/components/organisms/ConfirmDialog";
 import { getAppConfig } from "@/api/config";
-import { getUpdateStatus, setUpdateChannel, applyUpdate } from "@/api/updates";
+import { getUpdateStatus, setUpdateChannel } from "@/api/updates";
 import { getBugReportReleases } from "@/api/bugReports";
-import { reloadPage } from "@/lib/reloadPage";
-import { ApiError, type UpdateChannel, type UpdateStatus } from "@/api/types";
+import { UpdateApplyLayer } from "@/components/organisms/UpdateApplyLayer";
+import type { UpdateChannel, UpdateStatus } from "@/api/types";
 import { useAppLanguage } from "@/hooks/useAppLanguage";
-import { cn, getErrorMessage } from "@/lib/utils";
+import { useUpdateApply } from "@/hooks/useUpdateApply";
+import { describeUpdateError } from "@/lib/updateApply";
+import { cn } from "@/lib/utils";
 import {
   matchReleasedReports,
   readSubmittedReports,
   type FixedReport,
 } from "@/lib/bugReportHistory";
+
+export { shouldReloadAfterApply } from "@/lib/updateApply";
 
 /** Selectable channels in display order. The wire value doubles as the label
  *  key suffix: it is the server-owned contract (`"Estable"` is the fresh-install
@@ -27,51 +29,6 @@ const CHANNEL_LABEL_KEY = {
   Estable: "profile.updates.channel.estable",
   Beta: "profile.updates.channel.beta",
 } as const;
-
-/**
- * The installer clears the session and restarts the stack, so the page reloads
- * (login) BEFORE the new version is served. That reload would lose the
- * in-memory apply state and strand the page on the old version. Persist the
- * baseline so the panel resumes the post-apply poll after the reload and
- * reloads again only once the served version actually changed.
- */
-const APPLY_PENDING_KEY = "demiurgos.applyPendingVersion";
-
-function readPendingBaseline(): { pending: boolean; baseline: string | null } {
-  try {
-    const raw = sessionStorage.getItem(APPLY_PENDING_KEY);
-    if (raw === null) return { pending: false, baseline: null };
-    const parsed: unknown = JSON.parse(raw);
-    return { pending: true, baseline: typeof parsed === "string" ? parsed : null };
-  } catch {
-    return { pending: false, baseline: null };
-  }
-}
-
-function writePendingBaseline(baseline: string | null): void {
-  try {
-    sessionStorage.setItem(APPLY_PENDING_KEY, JSON.stringify(baseline));
-  } catch {
-    /* storage unavailable: the in-memory state still drives this page */
-  }
-}
-
-function clearPendingBaseline(): void {
-  try {
-    sessionStorage.removeItem(APPLY_PENDING_KEY);
-  } catch {
-    /* ignore */
-  }
-}
-
-/** Resolve a localized message for a caught error, falling back when the
- *  thrown value is not an `ApiError`. */
-function describeError(cause: unknown, fallback: string): string {
-  if (cause instanceof ApiError) {
-    return getErrorMessage(cause.status, cause.detail, cause.code, cause.params);
-  }
-  return fallback;
-}
 
 /**
  * Perfil → Actualizaciones — update panel (v1).
@@ -88,13 +45,6 @@ function describeError(cause: unknown, fallback: string): string {
  */
 /** The post-apply reload is version-gated: the old backend stays up while the
  *  installer runs, so a 200 from the same version is not success. */
-export function shouldReloadAfterApply(
-  baseline: string | null,
-  served: string,
-): boolean {
-  return baseline === null || served !== baseline;
-}
-
 export function UpdateSection() {
   const { t } = useAppLanguage();
 
@@ -116,22 +66,10 @@ export function UpdateSection() {
   const [channelError, setChannelError] = useState<string | null>(null);
 
   // Apply flow (mirrors Navbar restart): dialog -> logout -> POST -> overlay.
-  const [applyOpen, setApplyOpen] = useState(false);
-  const [applyBusy, setApplyBusy] = useState(false);
-  const [applyError, setApplyError] = useState<string | null>(null);
-  // Resume the post-apply poll after a reload forced by the session/login
-  // reset (the installer clears the session before restarting the stack).
-  const [applying, setApplying] = useState<boolean>(
-    () => readPendingBaseline().pending,
-  );
-  const [applyNotice, setApplyNotice] = useState<string | null>(null);
-  const applyTimerRef = useRef<number | null>(null);
-  // Version the stack served when the apply was confirmed. The post-apply
-  // poll reloads only when the served version actually changes; the old
-  // backend answering with the same version must never look like success.
-  const applyBaselineRef = useRef<string | null>(
-    readPendingBaseline().baseline,
-  );
+  const updateApply = useUpdateApply({
+    onServedVersion: (version) => setAppVersion(version),
+  });
+  const { applyNotice, requestApply } = updateApply;
 
   // Released fixes: one read on mount, matching the ids this install kept.
   useEffect(() => {
@@ -201,7 +139,9 @@ export function UpdateSection() {
         setChannel(next.channel);
       })
       .catch((cause: unknown) => {
-        setCheckError(describeError(cause, t("profile.updates.checkError")));
+        setCheckError(
+          describeUpdateError(cause, t("profile.updates.checkError")),
+        );
       })
       .finally(() => setChecking(false));
   }, [t]);
@@ -218,103 +158,14 @@ export function UpdateSection() {
         .then((result) => setChannel(result.channel))
         .catch((cause: unknown) => {
           setChannel(previous);
-          setChannelError(describeError(cause, t("profile.updates.channelError")));
+          setChannelError(
+            describeUpdateError(cause, t("profile.updates.channelError")),
+          );
         })
         .finally(() => setSavingChannel(false));
     },
     [channel, savingChannel, t],
   );
-
-  /** Open the apply confirmation dialog with a fresh error state. */
-  const requestApply = useCallback(() => {
-    setApplyError(null);
-    setApplyNotice(null);
-    setApplyOpen(true);
-  }, []);
-
-  /** Cancel/close must stop the busy state — never leave the dialog stuck. */
-  const closeApply = useCallback(() => {
-    setApplyOpen(false);
-    setApplyBusy(false);
-    setApplyError(null);
-  }, []);
-
-  /** Confirmed apply: dispatch while authenticated, then show the overlay. */
-  const confirmApply = useCallback(async () => {
-    setApplyBusy(true);
-    setApplyError(null);
-    applyBaselineRef.current = appVersion ?? status?.current_version ?? null;
-    // Persist BEFORE dispatch: the accepted apply clears the session and the
-    // page can reload (login) before this task resumes; the panel must still
-    // know which served version to wait past.
-    writePendingBaseline(applyBaselineRef.current);
-    try {
-      // Session safety (spec 'Local session is logged out before apply'): the
-      // installer restarts the whole stack, so no session may survive it. The
-      // server clears it as part of the accepted apply — the request that
-      // authorizes the install must still carry its session, so the client
-      // must NOT log out first (that request would fail closed with 401).
-      try {
-        await applyUpdate();
-      } catch (cause: unknown) {
-        // A dropped connection (status 0) means the installer killed the
-        // backend mid-dispatch — the EXPECTED outcome once the apply starts.
-        if (!(cause instanceof ApiError && cause.status === 0)) {
-          clearPendingBaseline();
-          setApplyError(describeError(cause, t("profile.updates.applyError")));
-          return;
-        }
-      }
-      // Accepted (or connection dropped mid-install): close the dialog and
-      // show a blocking screen until the stack comes back.
-      setApplyOpen(false);
-      setApplying(true);
-    } catch (cause: unknown) {
-      clearPendingBaseline();
-      setApplyError(describeError(cause, t("profile.updates.applyError")));
-    } finally {
-      setApplyBusy(false);
-    }
-  }, [appVersion, status, t]);
-
-  // After an accepted apply the backend goes down (install) and comes back
-  // (restart) with the new version. Poll a lightweight endpoint until it
-  // responds, then reload the page automatically (mirrors Navbar restart).
-  useEffect(() => {
-    if (!applying) return;
-    let attempts = 0;
-    applyTimerRef.current = window.setInterval(async () => {
-      attempts += 1;
-      try {
-        const config = await getAppConfig();
-        // Reflect the served version even if this wrapper cannot reload: the
-        // panel must never claim the previous install is still running.
-        setAppVersion(config.app_version);
-        const baseline = applyBaselineRef.current;
-        // Reload only when the served version changed. The backend stays up
-        // during the install (same version) and restarts at the end; a reload
-        // on the old version would report a false success.
-        if (shouldReloadAfterApply(baseline, config.app_version)) {
-          if (applyTimerRef.current) window.clearInterval(applyTimerRef.current);
-          clearPendingBaseline();
-          reloadPage();
-          return;
-        }
-      } catch {
-        // The backend is down for the restart: keep polling.
-      }
-      // An install can legitimately take minutes; wait before giving up.
-      if (attempts > 150) {
-        if (applyTimerRef.current) window.clearInterval(applyTimerRef.current);
-        clearPendingBaseline();
-        setApplying(false);
-        setApplyNotice(t("profile.updates.applyServerDown"));
-      }
-    }, 2000);
-    return () => {
-      if (applyTimerRef.current) window.clearInterval(applyTimerRef.current);
-    };
-  }, [applying, t]);
 
   return (
     <section
@@ -448,40 +299,13 @@ export function UpdateSection() {
         </p>
       )}
 
-      {/* Apply confirmation (mirrors Navbar restart): the install closes the
-          local session and restarts the stack, so it requires an explicit
-          confirm before logout + dispatch. */}
-      {applyOpen && (
-        <ConfirmDialog
-          title={t("profile.updates.confirmTitle")}
-          message={t("profile.updates.confirmMessage", {
-            version: status?.latest ?? "",
-          })}
-          confirmLabel={t("profile.updates.apply")}
-          isBusy={applyBusy}
-          error={applyError}
-          onConfirm={() => void confirmApply()}
-          onClose={closeApply}
-        />
-      )}
-
-      {/* Full-screen transition overlay while the installer runs and the
-          backend restarts (mirrors Navbar's restarting overlay). */}
-      {applying &&
-        createPortal(
-          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-surface/90 backdrop-blur-sm">
-            <div className="flex flex-col items-center gap-3 px-6 text-center">
-              <Spinner size="lg" />
-              <p className="text-body text-primary">
-                {t("profile.updates.applying")}
-              </p>
-              <p className="max-w-sm text-small text-muted">
-                {t("profile.updates.transitionApplying")}
-              </p>
-            </div>
-          </div>,
-          document.body,
-        )}
+      {/* Apply confirmation + full-screen transition overlay while the
+          installer runs and the backend restarts. */}
+      <UpdateApplyLayer
+        flow={updateApply}
+        currentVersion={appVersion ?? status?.current_version ?? null}
+        targetVersion={status?.latest ?? null}
+      />
     </section>
   );
 }

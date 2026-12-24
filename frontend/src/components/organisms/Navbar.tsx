@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { Icon, type IconName } from "@/components/atoms/Icon";
 import { Spinner } from "@/components/atoms/Spinner";
 import { WorldSelector } from "@/components/molecules/WorldSelector";
+import { UpdateChip } from "@/components/organisms/UpdateChip";
 import { CreateWorldModal } from "@/components/organisms/CreateWorldModal";
 import { ConfirmDialog } from "@/components/organisms/ConfirmDialog";
 import { getAuthStatus, logoutSession, systemControlAction } from "@/api/wiki";
@@ -610,6 +611,7 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
             onWorldChange={onWorldChange}
             onRequestCreate={() => setCreatingWorld(true)}
           />
+          <UpdateChip />
 
           {/* Theme toggle — 2-state: Light ↔ Dark. The icon reflects the
               effective theme; clicking persists the opposite one. The system
