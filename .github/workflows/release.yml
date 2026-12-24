@@ -598,6 +598,14 @@ jobs:
         with:
           pattern: package-*
           merge-multiple: true
+      - name: Guard bilingual release trailers on the tag range
+        run: |
+          set -euo pipefail
+          previous="$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || true)"
+          if [ -n "$previous" ]; then
+            python3 .github/scripts/check_release_trailers.py \
+              --repo . --base "$previous" --head "${GITHUB_REF_NAME}"
+          fi
       - name: Build bilingual release notes
         run: |
           set -euo pipefail

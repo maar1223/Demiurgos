@@ -281,3 +281,10 @@ Protocolo completo: skill `skills/release-protocol/SKILL.md` y `docs/RELEASING.m
   Los commits solo de docs, tests, CI o refactors internos no llevan trailers.
   Si un commit trae un trailer sin su par, el release falla en el paso de notas;
   si ningún commit del rango trae notas, se publica una línea genérica bilingüe.
+  Un chequeo de CI (`release-trailers`, `.github/scripts/check_release_trailers.py`)
+  falla si un commit que toca superficies visibles (app, instaladores, launcher)
+  no trae el par o si el par está incompleto; la guardia del job `publish` corre
+  el mismo chequeo sobre el rango del tag antes de armar las notas. Un refactor interno
+  que toque esas superficies declara `Release-Note-Bypass: <motivo>` en el mismo
+  bloque final. Para probar en local:
+  `python3 .github/scripts/check_release_trailers.py --base origin/master --head HEAD`.

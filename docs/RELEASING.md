@@ -183,9 +183,18 @@ Release-Note-EN: Short English summary.
 Los commits solo de documentación, tests, CI o refactors internos no llevan
 trailers. El workflow publica las secciones `## Notas de la versión` y
 `## Release notes`; la web pública las lee para `/cambios/` y `/en/changes/`.
-Si un commit trae un trailer sin su par, el paso de notas falla y el release no
-se publica; si no hay ninguna nota en el rango, se usa una línea genérica en
-ambos idiomas.
+
+Un commit que toca superficies visibles (la aplicación en `frontend/src/`,
+`frontend/public/`, `frontend/index.html` y `src/`, los instaladores, los
+lanzadores y `desktop/`) sin el par hace fallar el chequeo
+`release-trailers` de CI y la guardia del job `publish` antes de publicar. Un
+refactor interno que toque esas superficies declara
+`Release-Note-Bypass: <motivo>` en el mismo bloque final. También cuenta un
+merge que resuelve un conflicto reescribiendo código visible. Si un commit trae un
+trailer sin su par, CI y el paso de notas fallan y el release no se publica; si
+no hay ninguna nota en el rango (por ejemplo, solo docs), se usa una línea
+genérica en ambos idiomas. Para probar en local:
+`python3 .github/scripts/check_release_trailers.py --base origin/master --head HEAD`.
 
 ## Avisos de terceros
 

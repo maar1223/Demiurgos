@@ -581,3 +581,26 @@ jobs:
           "${{ matrix.venv_python }}" -m pytest \
             src/tools/demiurgos-suite/wiki/tests/test_payload_audit.py \
             -q -k "PayloadAuditPortParity"
+
+  release-trailers:
+    # Release-note guard: the public website shows the bilingual
+    # Release-Note-ES/EN pairs taken from the commits between tags. Fail here,
+    # before a user-visible commit (app, installers, launcher) ships without
+    # the pair or with an unpaired trailer, instead of discovering it when the
+    # release falls back to the generic line.
+    name: Release trailers
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+
+      - name: Check bilingual release trailers on the commit range
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/check_release_trailers.py --repo . --base "$BASE_SHA" --head "$HEAD_SHA"
