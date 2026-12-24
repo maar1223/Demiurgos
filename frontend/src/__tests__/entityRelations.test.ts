@@ -126,6 +126,35 @@ describe("entity relation derivation", () => {
     ]);
   });
 
+  it("resolves a bare relation id that contains a pipe", () => {
+    const species = entity({
+      id: "Áyagars | Reptiles Vibrantes",
+      name: "Áyagars | Reptiles Vibrantes",
+      type: "especie",
+      path: "lore/ayagars-reptiles-vibrantes/ayagars-reptiles-vibrantes.md",
+    });
+    const child = entity({
+      id: "Áyagars | Reptiles Vibrantes::Áyagar del 5to Stal – Aislador",
+      name: "Áyagar del 5to Stal – Aislador",
+      path: "lore/ayagars-reptiles-vibrantes/ayagar-del-5to-stal-aislador.md",
+      relaciones: ["Áyagars | Reptiles Vibrantes"],
+    });
+    const current = findCurrentEntity([species, child], {
+      path: child.path,
+    });
+    const relations = deriveEntityRelations([species, child], current);
+
+    expect(relations).toEqual([
+      {
+        key: "Áyagars | Reptiles Vibrantes",
+        name: "Áyagars | Reptiles Vibrantes",
+        type: "especie",
+        path: "lore/ayagars-reptiles-vibrantes/ayagars-reptiles-vibrantes.md",
+        resolved: true,
+      },
+    ]);
+  });
+
   it("finds the current entity by name when no path is supplied", () => {
     const found = findCurrentEntity([alfa, beta], { name: "b" });
     expect(found).toBeUndefined();

@@ -396,7 +396,7 @@ def test_skeleton_canonical_emits_parent_qualified_id_and_wikilinks(tmp_path: Pa
     assert fm["type"] == "concepto"
     assert fm["status"] == "stable"
     assert fm["based_on"] == "ideas/arquero-ciego"
-    assert fm["relaciones"] == ["[[Política | Distribución Y Territorios::Ekkor]]"]
+    assert fm["relaciones"] == ["Política | Distribución Y Territorios::Ekkor"]
 
 
 def test_skeleton_canonical_single_index_ficha_uses_title_as_id(tmp_path: Path) -> None:
