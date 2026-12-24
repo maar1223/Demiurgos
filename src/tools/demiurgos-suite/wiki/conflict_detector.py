@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Iterable
 
 from import_relations import relaciones_entry_key
+from okf_contract import wikilink_target
 
 ERROR = "error"
 WARNING = "warning"
@@ -211,7 +212,7 @@ def detect_conflicts(
             )
 
         for link in _unique(_RE_BODY_WIKILINK.findall(str(entity.get("content") or ""))):
-            key = link.strip()
+            key = wikilink_target(link)
             if not key or key in seen_references:
                 continue
             seen_references.add(key)

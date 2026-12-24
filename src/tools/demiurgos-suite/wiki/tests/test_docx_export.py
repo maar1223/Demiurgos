@@ -232,6 +232,18 @@ def test_convert_degrades_wikilinks_and_wiki_urls(monkeypatch) -> None:
     assert "wiki://" not in text
 
 
+def test_convert_degrades_alias_wikilink_to_its_label(monkeypatch) -> None:
+    run = _stub_pandoc(monkeypatch)
+    docx_export._convert_markdown_to_docx(
+        "Ver [[el-muelle-alto|El Muelle Alto]].\n",
+        resolve_image=lambda _src: None,
+    )
+    text = _pandoc_input(run)
+    assert "El Muelle Alto" in text
+    assert "el-muelle-alto" not in text
+    assert "[[" not in text
+
+
 def test_convert_missing_pandoc_raises_runtime_error(monkeypatch) -> None:
     monkeypatch.setattr(docx_export, "shutil", _FakeShutil(None))
     with pytest.raises(RuntimeError, match="pandoc not installed"):

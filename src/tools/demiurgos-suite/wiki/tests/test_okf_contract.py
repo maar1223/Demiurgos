@@ -127,6 +127,27 @@ class TestOkfRelationships(unittest.TestCase):
         if doc is not None:
             self.assertEqual(doc.forward_links, ())
 
+    def test_alias_wikilink_uses_target_not_label(self) -> None:
+        content = (
+            "---\ntype: Personaje\ntitle: X\n---\n"
+            "Conoce a [[el-muelle-alto|El Muelle Alto]].\n"
+        )
+        doc = parse_document(content)
+        self.assertIsNotNone(doc)
+        if doc is not None:
+            self.assertEqual(doc.forward_links, ("el-muelle-alto",))
+
+    def test_alias_wikilink_in_relaciones_uses_target(self) -> None:
+        content = (
+            "---\ntype: Personaje\ntitle: X\n"
+            "relaciones:\n  - '[[el-muelle-alto|El Muelle Alto]]'\n---\n"
+            "Cuerpo.\n"
+        )
+        doc = parse_document(content)
+        self.assertIsNotNone(doc)
+        if doc is not None:
+            self.assertEqual(doc.forward_links, ("el-muelle-alto",))
+
 
 class TestOkfMinimums(unittest.TestCase):
     """Extensible per-entity minimums, characters first."""
@@ -229,6 +250,15 @@ class TestOkfReferences(unittest.TestCase):
     def test_resolvable_reference_is_clean(self) -> None:
         resolver = self._resolver({"Bira": ["personajes/Bira.md"]})
         validation = validate(_personaje_complete(), resolve=resolver)
+        self.assertTrue(validation.ok, validation.issues)
+
+    def test_alias_wikilink_resolves_by_target(self) -> None:
+        content = (
+            "---\ntype: Personaje\ntitle: X\ndesire: algo\n---\n"
+            "Conoce a [[el-muelle-alto|El Muelle Alto]].\n"
+        )
+        resolver = self._resolver({"el-muelle-alto": ["lore/el-muelle-alto.md"]})
+        validation = validate(content, resolve=resolver)
         self.assertTrue(validation.ok, validation.issues)
 
 

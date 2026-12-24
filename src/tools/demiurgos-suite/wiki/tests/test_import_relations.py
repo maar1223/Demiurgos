@@ -34,6 +34,7 @@ from import_relations import (
     build_relation_targets,
     grounded_relations,
     relation_quality,
+    relaciones_entry_key,
 )
 from import_service import ImportService
 from import_store import ImportJobStore
@@ -634,3 +635,7 @@ def test_an_unreviewed_ficha_stays_a_sweep_candidate(tmp_path):
     service._execute_candidate(job, beta)
 
     assert "lore/Alpha.md" in _sweep_paths(tmp_path)
+
+
+def test_relaciones_entry_key_strips_alias_label():
+    assert relaciones_entry_key("[[el-muelle-alto|El Muelle Alto]]") == "el-muelle-alto"

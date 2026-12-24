@@ -38,6 +38,23 @@ CANONICAL_ID_SEPARATOR = "::"
 _RE_FRONTMATTER_START = re.compile(r"^---\s*$")
 _RE_WIKILINK = re.compile(r"\[\[([^\]]+)\]\]")
 
+
+def wikilink_target(inner: str) -> str:
+    """Return the target of a wikilink body, ignoring an optional alias.
+
+    Portable wikilinks are ``[[<stem>|<Title>]]`` (Obsidian resolves the
+    target filename and displays the label); the graph identity is always the
+    target before the first ``|``. Legacy ``[[Name]]`` has no pipe and is
+    returned unchanged.
+    """
+    return inner.split("|", 1)[0].strip()
+
+
+def wikilink_label(inner: str) -> str:
+    """Return the display label of a wikilink body (target when no alias)."""
+    target, sep, label = inner.partition("|")
+    return label.strip() if sep else target.strip()
+
 # Server-owned minimum identity anchors, aligned with the guided character
 # contract (guided_character_domain.MINIMUM_IDENTITY_FIELDS /
 # MINIMUM_DESIRE_FIELDS).  A group is satisfied when at least one of its
@@ -543,7 +560,7 @@ def _parse_frontmatter(content: str) -> tuple[dict[str, Any], str] | None:
 
 def _extract_wikilinks(text: str) -> list[str]:
     """Extract [[Name]] links from body text, in document order."""
-    return [m.group(1).strip() for m in _RE_WIKILINK.finditer(text)]
+    return [wikilink_target(m.group(1)) for m in _RE_WIKILINK.finditer(text)]
 
 
 def _frontmatter_links(frontmatter: dict[str, Any]) -> list[str]:
@@ -555,7 +572,7 @@ def _frontmatter_links(frontmatter: dict[str, Any]) -> list[str]:
             if isinstance(rel, str):
                 m = _RE_WIKILINK.search(rel)
                 if m:
-                    links.append(m.group(1).strip())
+                    links.append(wikilink_target(m.group(1)))
     return links
 
 

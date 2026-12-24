@@ -304,6 +304,75 @@ class TestCanonicalIdParsing(unittest.TestCase):
             self.assertEqual(ent["id"], "")
 
 
+class TestAliasWikilinks(unittest.TestCase):
+    """Portable ``[[stem|Title]]`` wikilinks index and resolve by target."""
+
+    def _world(self, tmpdir: str) -> tuple[Path, Path]:
+        mundos_path = Path(tmpdir) / "mundos"
+        mundo_dir = mundos_path / "aliasworld"
+        (mundo_dir / "lore").mkdir(parents=True, exist_ok=True)
+        return mundos_path, mundo_dir
+
+    def _write(self, mundo_dir: Path, rel: str, content: str) -> Path:
+        target = mundo_dir / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+        return target
+
+    def test_body_alias_wikilink_indexes_target_and_backlinks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            mundos_path, mundo_dir = self._world(tmpdir)
+            self._write(
+                mundo_dir, "lore/el-muelle-alto.md",
+                "---\ntype: lugar\ntitle: El Muelle Alto\n---\n# El Muelle Alto\n")
+            self._write(
+                mundo_dir, "lore/plaza.md",
+                "---\ntype: lugar\ntitle: La Plaza\n---\n# La Plaza\n\n"
+                "Ver [[el-muelle-alto|El Muelle Alto]].\n")
+            index = EntityGraphIndex(mundos_path)
+            index.build("aliasworld")
+            plaza = index.get_entity("lore/plaza.md")
+            self.assertIn("el-muelle-alto", plaza.forward_links)
+            forward = index.get_links("lore/plaza.md", kind="forward")
+            self.assertTrue(
+                any(l["path"] == "lore/el-muelle-alto.md" for l in forward))
+            muelle = index.get_entity("lore/el-muelle-alto.md")
+            self.assertIn("lore/plaza.md", muelle.backlinks)
+
+    def test_relaciones_alias_wikilink_indexes_target(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            mundos_path, mundo_dir = self._world(tmpdir)
+            self._write(
+                mundo_dir, "lore/el-muelle-alto.md",
+                "---\ntype: lugar\ntitle: El Muelle Alto\n---\n# El Muelle Alto\n")
+            self._write(
+                mundo_dir, "lore/plaza.md",
+                "---\ntype: lugar\ntitle: La Plaza\n"
+                "relaciones: [\"[[el-muelle-alto|El Muelle Alto]]\"]\n---\n"
+                "# La Plaza\n")
+            index = EntityGraphIndex(mundos_path)
+            index.build("aliasworld")
+            plaza = index.get_entity("lore/plaza.md")
+            self.assertIn("el-muelle-alto", plaza.forward_links)
+            muelle = index.get_entity("lore/el-muelle-alto.md")
+            self.assertIn("lore/plaza.md", muelle.backlinks)
+
+    def test_search_resolves_underscore_stem_target(self) -> None:
+        """A portable wikilink target is the raw file stem; an underscore
+        stem must resolve even though the display name uses spaces."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            mundos_path, mundo_dir = self._world(tmpdir)
+            self._write(
+                mundo_dir, "lore/archivo_01_director.md",
+                "---\ntype: personaje\ntitle: Archivo 01 Director\n---\n"
+                "# Archivo 01 Director\n")
+            index = EntityGraphIndex(mundos_path)
+            index.build("aliasworld")
+            hits = index.search("archivo_01_director")
+            self.assertTrue(
+                any(h.path == "lore/archivo_01_director.md" for h in hits))
+
+
 class TestEntityStatus(unittest.TestCase):
     """Entity dict carries the OKF ``status`` (BLOQUE 4, D4)."""
 

@@ -89,10 +89,14 @@ def _strip_image_suffixes(src: str) -> str:
 
 
 def _degrade_wikilinks(markdown: str) -> str:
-    """Degrade ``[[text]]`` and ``wiki://`` links to plain link text."""
+    """Degrade ``[[text]]`` / ``[[target|label]]`` and ``wiki://`` to text.
+
+    An aliased wikilink keeps its display label; the portable target stem is
+    never shown in the exported document.
+    """
     out = _LINKED_WIKI_RE.sub(lambda m: m.group(1), markdown)
     out = _BARE_WIKI_RE.sub(lambda m: m.group(1), out)
-    out = _WIKILINK_RE.sub(lambda m: m.group(1), out)
+    out = _WIKILINK_RE.sub(lambda m: m.group(1).split("|", 1)[-1].strip(), out)
     return out
 
 

@@ -8479,6 +8479,10 @@ class _GuidedGraphReader:
 
 def _resolve_entity_path(idx: "EntityGraphIndex", name: str) -> str | None:
     """Resolve an entity display name to its graph path. Returns None if not found."""
+    with idx._lock:
+        resolved = idx._resolve_link(name)
+    if resolved is not None:
+        return resolved
     hits = idx.search(name)
     for hit in hits:
         if hit.name.lower() == name.lower():

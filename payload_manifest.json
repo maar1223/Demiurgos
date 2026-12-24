@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated_by": "scripts/derive_payload_manifest.py",
-  "source_commit": "a31c579",
+  "source_commit": "41bf053",
   "entrypoints": [
     "src/tools/demiurgos-suite/wiki/api_server.py",
     "src/tools/demiurgos-suite/wiki/idea_capture_ui.py",
@@ -411,7 +411,7 @@
       },
       {
         "file": "src/tools/demiurgos-suite/wiki/import_enrichment.py",
-        "line": 122
+        "line": 123
       },
       {
         "file": "src/tools/demiurgos-suite/wiki/import_vision.py",

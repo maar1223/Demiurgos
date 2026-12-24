@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from import_enrichment import _REL_VOCAB_DEFAULT
+from okf_contract import wikilink_target
 
 logger = logging.getLogger("demiurgos-inter-doc-relationships")
 
@@ -446,7 +447,7 @@ def _extract_relaciones(frontmatter_block: str) -> list[str]:
                         part = part.strip().strip('"').strip("'").strip()
                         m = _RE_WIKILINK.search(part)
                         if m:
-                            links.append(m.group(1).strip())
+                            links.append(wikilink_target(m.group(1)))
                         else:
                             bare = part.strip("[]").strip()
                             if bare:
@@ -455,7 +456,7 @@ def _extract_relaciones(frontmatter_block: str) -> list[str]:
         if stripped.startswith("-"):
             m = _RE_WIKILINK.search(stripped)
             if m:
-                links.append(m.group(1).strip())
+                links.append(wikilink_target(m.group(1)))
             else:
                 bare = stripped.lstrip("-").strip().strip('"').strip("'").strip()
                 if bare:
@@ -507,8 +508,9 @@ def _append_relaciones(frontmatter_block: str, targets: list[str]) -> str:
     rest = lines[rel_idx].split(":", 1)[1].strip()
     if rest:
         for m in _RE_WIKILINK.finditer(rest):
-            if f'  - "[[{m.group(1).strip()}]]"' not in block_lines:
-                block_lines.append(f'  - "[[{m.group(1).strip()}]]"')
+            target = wikilink_target(m.group(1))
+            if f'  - "[[{target}]]"' not in block_lines:
+                block_lines.append(f'  - "[[{target}]]"')
     for line in lines[rel_idx + 1:section_end]:
         if line.strip().startswith("-"):
             block_lines.append(line)

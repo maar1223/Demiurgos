@@ -203,6 +203,24 @@ def test_relation_wikilink_to_itself_is_self_relation() -> None:
     assert _codes(conflicts) == ["self-relation"]
 
 
+def test_body_wikilink_alias_resolves_by_target() -> None:
+    entities = [
+        _entity("lore/beta.md", "Beta", entity_id="B", content="Aliada de [[alfa|Alfa]]."),
+        _entity("lore/alfa.md", "Alfa", entity_id="A"),
+    ]
+
+    assert _detect(entities) == []
+
+
+def test_relation_wikilink_alias_resolves_by_target() -> None:
+    entities = [
+        _entity("lore/beta.md", "Beta", entity_id="B", relaciones=("[[alfa|Alfa]]",)),
+        _entity("lore/alfa.md", "Alfa", entity_id="A"),
+    ]
+
+    assert _detect(entities) == []
+
+
 def test_canon_state_mismatch_is_a_warning() -> None:
     entities = [
         _entity("lore/a.md", "Alfa", entity_id="A", status="draft", canon_state="canon"),

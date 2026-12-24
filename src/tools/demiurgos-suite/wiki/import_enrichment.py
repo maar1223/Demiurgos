@@ -39,6 +39,7 @@ import re
 from typing import Any, Callable, Iterable
 
 from import_relations import build_relation_targets, grounded_relations
+from okf_contract import wikilink_target
 from import_models import (
     Candidate,
     ClassificationSuggestion,
@@ -2198,12 +2199,17 @@ def apply_approved_suggestions(
     if new_links:
         raw_rel = fm.get("relaciones", [])
         if isinstance(raw_rel, str):
-            existing_links = _RE_WIKILINK_INSIDE.findall(raw_rel)
+            existing_links = [
+                wikilink_target(x) for x in _RE_WIKILINK_INSIDE.findall(raw_rel)
+            ]
         elif isinstance(raw_rel, list):
             existing_links = []
             for item in raw_rel:
                 if isinstance(item, str):
-                    existing_links.extend(_RE_WIKILINK_INSIDE.findall(item))
+                    existing_links.extend(
+                        wikilink_target(x)
+                        for x in _RE_WIKILINK_INSIDE.findall(item)
+                    )
         else:
             existing_links = []
         seen_links = set(existing_links)

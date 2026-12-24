@@ -26,6 +26,8 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Iterable, Sequence
 
+from okf_contract import wikilink_target
+
 #: Hard cap per ficha. Keeps an index page readable and the response small.
 MAX_RELATIONS = 12
 
@@ -442,7 +444,7 @@ def relaciones_entry_key(raw: str) -> str:
     cleaned = raw.strip().strip('"').strip("'").strip()
     match = _RE_WIKILINK_ENTRY.search(cleaned)
     if match:
-        return match.group(1).strip()
+        return wikilink_target(match.group(1))
     return cleaned.strip("[]").strip()
 
 

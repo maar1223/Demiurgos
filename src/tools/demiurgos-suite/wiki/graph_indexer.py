@@ -33,6 +33,7 @@ from .okf_contract import (
     normalize_canon_state,
     normalize_type,
     shape_for_type,
+    wikilink_target,
 )
 from .okf_contract import validate as okf_validate
 
@@ -225,8 +226,11 @@ class EntityGraphIndex:
 
     @staticmethod
     def _extract_wikilinks(body: str) -> list[str]:
-        """Extract [[Name]] links from body text."""
-        return [m.group(1).strip() for m in _RE_WIKILINK.finditer(body)]
+        """Extract [[Name]] / [[target|label]] link targets from body text."""
+        return [
+            wikilink_target(m.group(1))
+            for m in _RE_WIKILINK.finditer(body)
+        ]
 
     def _should_skip(self, filepath: Path, section_path: Path) -> bool:
         """Check if a file should be excluded from indexing."""
@@ -286,7 +290,7 @@ class EntityGraphIndex:
                 if isinstance(rel, str):
                     m = _RE_WIKILINK.search(rel)
                     if m:
-                        link = m.group(1).strip()
+                        link = wikilink_target(m.group(1))
                         if link not in forward_links:
                             forward_links.append(link)
                     else:
@@ -754,6 +758,10 @@ class EntityGraphIndex:
         filters = filters or {}
         tokens = _tokenize(query)
         has_tokens = bool(tokens)
+        # Exact identity lookup: portable wikilink targets are filename stems
+        # (which may contain underscores), so a raw stem query must match the
+        # entity even when its display name uses spaces/punctuation.
+        query_key = query.strip().lower().replace("_", " ")
 
         # Empty query with no filters â†’ fast return
         if not has_tokens and not filters:
@@ -812,7 +820,18 @@ class EntityGraphIndex:
                                 prefix_score += 10.0
                                 break
 
-                total_score = prefix_score + bm25_score
+                exact_score = 0.0
+                ent_id = ent.get("id") or ""
+                name_key = name_lower.replace("_", " ").strip()
+                stem_key = Path(ent["path"]).stem.lower().replace("_", " ").strip()
+                if query_key and (
+                    ent_id == query.strip()
+                    or name_key == query_key
+                    or stem_key == query_key
+                ):
+                    exact_score = 100.0
+
+                total_score = prefix_score + bm25_score + exact_score
 
                 # Skip entities with zero relevance when there are search tokens
                 if has_tokens and total_score <= 0:
