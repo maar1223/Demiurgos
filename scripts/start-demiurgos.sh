@@ -1010,6 +1010,24 @@ resolve_entrypoint() {
     printf '%s\n' "$APP_ROOT/scripts/demiurgos"
 }
 
+# Legacy pre-2026-12-10 installs left a lowercase `demiurgos.desktop` next to
+# the new `Demiurgos.desktop`. On case-sensitive filesystems that is a second
+# icon; remove ONLY that exact legacy product entry (never an unrelated file
+# whose name merely matches on a case-insensitive filesystem).
+remove_legacy_desktop_entry() {
+    local dir="$1" entry base
+    [ -d "$dir" ] || return 0
+    for entry in "$dir"/*; do
+        [ -e "$entry" ] || continue
+        base="$(basename "$entry")"
+        [ "$base" = "demiurgos.desktop" ] || continue
+        if grep -q '^Name=Demiurgos$' "$entry" 2>/dev/null \
+            && grep -q 'start-demiurgos\.sh\|/bin/demiurgos\|scripts/demiurgos' "$entry" 2>/dev/null; then
+            rm -f "$entry" 2>/dev/null || true
+        fi
+    done
+}
+
 install_desktop() {
     local with_icon="$1" menu_dir="" icon_dir="" entry=""
     [ -f "$DESKTOP_SOURCE" ] || { printf 'Desktop file missing: %s\n' "$DESKTOP_SOURCE" >&2; return 1; }
@@ -1021,6 +1039,7 @@ install_desktop() {
     sed -e "s|@PROJECT_ROOT@|$APP_ROOT|g" -e "s|@LAUNCHER_ENTRY@|$entry|g" \
         "$DESKTOP_SOURCE" > "$menu_dir/Demiurgos.desktop"
     chmod 0644 "$menu_dir/Demiurgos.desktop"
+    remove_legacy_desktop_entry "$menu_dir"
     printf 'Installed: %s/Demiurgos.desktop\n' "$menu_dir"
     [ "$with_icon" = "1" ] || return 0
     icon_dir="$(desktop_dir)"
@@ -1034,6 +1053,7 @@ install_desktop() {
         "$DESKTOP_SOURCE" 2>/dev/null > "$icon_dir/Demiurgos.desktop" \
         || { printf 'Cannot write %s/Demiurgos.desktop; skipped the desktop icon.\n' "$icon_dir" >&2; return 0; }
     chmod 0755 "$icon_dir/Demiurgos.desktop"
+    remove_legacy_desktop_entry "$icon_dir"
     # Best effort: without the trust flag GNOME/Nautilus shows the entry as an
     # untrusted launcher that the user must allow once.
     if command -v gio >/dev/null 2>&1; then
@@ -1070,13 +1090,15 @@ main() {
         # gateway is optional and warms in the background; waiting for it (a
         # 20 s TCP timeout on a runtime that serves through a socket) made
         # every start feel like a slow cold boot.
+        # Explicit `start` (desktop shortcut / manual run) is the user's
+        # "open the app" action: it must open the browser even when the stack
+        # is already running (2026-12-23 desktop report: closing the tab while
+        # services stayed up turned the shortcut into a silent no-op). The
+        # keep-alive timer sets DEMIURGOS_NO_BROWSER=1 so periodic starts stay
+        # headless, and `restart` never opens a tab (the open tab reloads).
         start)
-            # One window per boot: a stack that is already listening must not
-            # open another tab/window when the user runs `start` again.
-            was_up=0
-            port_is_listening "$API_PORT" && was_up=1
             start_services
-            [ "$was_up" = "0" ] && open_browser "http://127.0.0.1:$API_PORT"
+            open_browser "http://127.0.0.1:$API_PORT"
             show_status ;;
         # Restart does NOT reopen the browser: the already-open tab detects the
         # backend is back and reloads itself (auto-reload in the Navbar), so

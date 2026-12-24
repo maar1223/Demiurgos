@@ -620,6 +620,25 @@ install_entrypoint() {
     printf '%s\n' "$bin/demiurgos"
 }
 
+# Legacy pre-2026-12-10 installs left a lowercase `demiurgos.desktop` next to
+# the new `Demiurgos.desktop`: on case-sensitive filesystems that is a second
+# desktop icon. Remove ONLY that exact legacy product entry (never an unrelated
+# file, and never on a case-insensitive filesystem where the glob returns the
+# canonical `Demiurgos.desktop` name).
+remove_legacy_desktop_entry() {
+    local dir="$1" entry base
+    [ -d "$dir" ] || return 0
+    for entry in "$dir"/*; do
+        [ -e "$entry" ] || continue
+        base="$(basename "$entry")"
+        [ "$base" = "demiurgos.desktop" ] || continue
+        if grep -q '^Name=Demiurgos$' "$entry" 2>/dev/null \
+            && grep -q 'start-demiurgos\.sh\|/bin/demiurgos\|scripts/demiurgos' "$entry" 2>/dev/null; then
+            rm -f "$entry" 2>/dev/null || true
+        fi
+    done
+}
+
 install_desktop_entry() {
     local app_root="$INSTALL_ROOT/current" template menu_dir entry
     [ "$OS" = "Linux" ] || return 0
@@ -636,6 +655,7 @@ install_desktop_entry() {
         "$template" > "$menu_dir/Demiurgos.desktop" 2>/dev/null \
         || { warn "cannot write the applications menu entry; skipped"; return 0; }
     chmod 0644 "$menu_dir/Demiurgos.desktop" 2>/dev/null || true
+    remove_legacy_desktop_entry "$menu_dir"
     printf 'install-demiurgos: applications menu entry at %s/Demiurgos.desktop\n' "$menu_dir" >&2
 }
 
@@ -673,6 +693,7 @@ install_desktop_icon() {
         "$template" > "$target" 2>/dev/null \
         || { warn "cannot write the desktop icon; skipped"; return 0; }
     chmod 0755 "$target" 2>/dev/null || true
+    remove_legacy_desktop_entry "$desktop_dir"
     if command -v gio >/dev/null 2>&1; then
         gio set "$target" metadata::trusted true 2>/dev/null \
             || warn "gio could not mark the desktop icon trusted; the file manager may ask once"

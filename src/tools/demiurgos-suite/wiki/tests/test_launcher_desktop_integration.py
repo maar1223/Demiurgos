@@ -188,6 +188,83 @@ def test_install_writes_both_entries(tmp_path):
 
 
 @_POSIX_BASH
+def test_install_removes_the_legacy_lowercase_desktop_entry(tmp_path):
+    """2026-12-23: a pre-2026-12-10 install left a second lowercase icon."""
+    desktop = tmp_path / "home" / "Escritorio"
+    desktop.mkdir(parents=True, exist_ok=True)
+    _write_user_dirs(tmp_path, 'XDG_DESKTOP_DIR="$HOME/Escritorio"')
+    legacy = desktop / "demiurgos.desktop"
+    legacy.write_text(
+        "[Desktop Entry]\nName=Demiurgos\n"
+        "Exec=/home/x/.demiurgos/current/scripts/start-demiurgos.sh start\n",
+        encoding="utf-8",
+    )
+    unrelated = desktop / "otro.desktop"
+    unrelated.write_text("[Desktop Entry]\nName=Otro\n", encoding="utf-8")
+
+    result = _run_cli(tmp_path, "install")
+    assert result.returncode == 0, result.stderr
+
+    assert not legacy.exists()
+    assert unrelated.is_file()
+    assert (desktop / MENU_NAME).is_file()
+
+
+@_POSIX_BASH
+def test_install_keeps_an_unrelated_lowercase_file(tmp_path):
+    """Never delete a file that is not the legacy Demiurgos product entry."""
+    desktop = tmp_path / "home" / "Escritorio"
+    desktop.mkdir(parents=True, exist_ok=True)
+    _write_user_dirs(tmp_path, 'XDG_DESKTOP_DIR="$HOME/Escritorio"')
+    unrelated = desktop / "demiurgos.desktop"
+    unrelated.write_text("[Desktop Entry]\nName=Other\nExec=/bin/true\n", encoding="utf-8")
+
+    result = _run_cli(tmp_path, "install")
+    assert result.returncode == 0, result.stderr
+    assert unrelated.is_file()
+    assert (desktop / MENU_NAME).is_file()
+
+
+@_POSIX_BASH
+def test_installer_removes_the_legacy_lowercase_desktop_icon(tmp_path):
+    root = tmp_path / "install"
+    (root / "current" / "desktop").mkdir(parents=True)
+    (root / "current" / "desktop" / MENU_NAME).write_text(
+        "[Desktop Entry]\nExec=@LAUNCHER_ENTRY@ start\nIcon=@PROJECT_ROOT@/icon.svg\n",
+        encoding="utf-8",
+    )
+    scripts = root / "current" / "scripts"
+    scripts.mkdir(parents=True)
+    wrapper = scripts / "demiurgos"
+    wrapper.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    wrapper.chmod(0o755)
+    desktop = tmp_path / "home" / "Desktop"
+    desktop.mkdir(parents=True, exist_ok=True)
+    legacy = desktop / "demiurgos.desktop"
+    legacy.write_text(
+        "[Desktop Entry]\nName=Demiurgos\n"
+        "Exec=/home/x/.demiurgos/current/scripts/start-demiurgos.sh start\n",
+        encoding="utf-8",
+    )
+
+    harness = (
+        'set -u\nwarn() { printf "WARN: %s\\n" "$*" >&2; }\n'
+        + _installer_icon_harness()
+    )
+    env = _env(tmp_path)
+    env["INSTALL_ROOT"] = str(root)
+    env["OS"] = "Linux"
+    result = subprocess.run(
+        ["bash", "-c", harness],
+        env=env, capture_output=True, text=True, timeout=30, cwd=str(tmp_path),
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert (desktop / MENU_NAME).is_file()
+    assert not legacy.exists()
+
+
+@_POSIX_BASH
 def test_install_desktop_writes_the_icon_into_the_localized_folder(tmp_path):
     desktop = tmp_path / "home" / "Escritorio"
     desktop.mkdir(parents=True, exist_ok=True)
@@ -373,6 +450,8 @@ def _installer_entry_harness() -> str:
         + "\n"
         + grab("install_entrypoint")
         + "\n"
+        + grab("remove_legacy_desktop_entry")
+        + "\n"
         + grab("install_desktop_entry")
         + "\ninstall_desktop_entry\n"
     )
@@ -495,6 +574,8 @@ def _installer_icon_harness() -> str:
         + grab("install_entrypoint")
         + "\n"
         + grab("desktop_icon_dir")
+        + "\n"
+        + grab("remove_legacy_desktop_entry")
         + "\n"
         + grab("install_desktop_icon")
         + "\ninstall_desktop_icon\n"

@@ -525,10 +525,10 @@ function Show-Startup {
     # soon as the API is ready; the gateway warms in parallel and never gates
     # the boot (S2-2).
     #
-    # -OpenBrowser is opt-in on purpose: `start` on a stack that is already
-    # running must NOT open a second window (the user is already looking at
-    # one), and `restart` never opens one (the open tab reloads itself). Only
-    # the invocation that actually boots the API opens the browser.
+    # -OpenBrowser is passed by the explicit `start` action: the shortcut must
+    # enter the app even when the stack is already running. The keep-alive task
+    # sets DEMIURGOS_NO_BROWSER=1 so periodic starts stay headless, and
+    # `restart` never opens a tab (the open tab reloads itself).
     param([switch]$OpenBrowser)
     Start-Gateway
     Start-Api
@@ -552,8 +552,10 @@ function Show-Startup {
 
 switch ($Action) {
     "start" {
-        # One window per boot: an already-running stack must not open another.
-        Show-Startup -OpenBrowser:(-not (Test-PortListening $apiPort))
+        # The desktop shortcut / manual start is the user's explicit "open the
+        # app" action: request the browser even when services are already up
+        # (Open-Browser honors DEMIURGOS_NO_BROWSER=1 for the keep-alive task).
+        Show-Startup -OpenBrowser
     }
     "restart" {
         Stop-Gateway
