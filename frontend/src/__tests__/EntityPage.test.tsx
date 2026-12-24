@@ -168,7 +168,7 @@ describe("EntityPage conflict indicator", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Beta/ })).toHaveAttribute(
       "href",
-      "/wiki/vibrantes/entity/Beta",
+      "/wiki/vibrantes/lore/beta.md",
     );
   });
 });

@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { searchEntities } from "@/api/graph";
 import type { SearchResult } from "@/api/types";
 import { Icon } from "@/components/atoms/Icon";
-import { cn } from "@/lib/utils";
+import { cn, encodePathSegment } from "@/lib/utils";
 
 // ---------------------------------------------------------------------------
 // Module-level cache — survives across re-renders within the same page load.
@@ -15,6 +15,8 @@ interface ResolvedEntry {
   alive: boolean;
   /** Resolved entity name when alive; the raw target when dead. */
   name: string;
+  /** World-relative ficha path when alive (e.g. `personajes/ilse-farera.md`). */
+  path: string | null;
 }
 
 const resolveCache = new Map<string, ResolvedEntry>();
@@ -66,8 +68,9 @@ interface WikiLinkProps {
 /**
  * Renders a wikilink with dead/alive detection.
  *
- * **Alive** (entity exists): blue, clickable Link to `/wiki/:mundo/entity/:name`
- * (the resolved entity's name, not the raw stem) showing the label.
+ * **Alive** (entity exists): blue, clickable Link to
+ * `/wiki/:mundo/<resolved ficha path>` (the central editor, not the legacy
+ * entity page) showing the label.
  * **Dead** (entity not found): grey strikethrough label + "Crear" button
  * navigating to the entity page for the target.
  * **Resolving**: plain text while the search API call is in flight.
@@ -104,14 +107,14 @@ export function WikiLink({ name, label, mundo }: WikiLinkProps) {
         .then((results) => {
           const hit = pickResult(results, name);
           const entry: ResolvedEntry = hit
-            ? { alive: true, name: hit.name }
-            : { alive: false, name };
+            ? { alive: true, name: hit.name, path: hit.path || null }
+            : { alive: false, name, path: null };
           resolveCache.set(key, entry);
           if (mountedRef.current) setResolved({ key, entry });
         })
         .catch(() => {
           // On error, treat as dead (graceful degradation)
-          const entry: ResolvedEntry = { alive: false, name };
+          const entry: ResolvedEntry = { alive: false, name, path: null };
           resolveCache.set(key, entry);
           if (mountedRef.current) setResolved({ key, entry });
         })
@@ -136,15 +139,19 @@ export function WikiLink({ name, label, mundo }: WikiLinkProps) {
   const entry =
     resolved && resolved.key === key ? resolved.entry : cached;
 
-  // Encode the entity path for the URL (handles names with slashes). Alive
-  // links navigate by the resolved entity name; dead links target the raw
-  // wikilink target so "Crear" creates the ficha the link expects.
-  const navigationName = entry?.alive ? entry.name : name;
-  const encodedName = navigationName
+  // Alive links open the resolved ficha in the central editor by its
+  // world-relative path, staying on the same file-tree + viewer surface.
+  // Dead links keep the raw wikilink target on the entity route so "Crear"
+  // creates the ficha the link expects.
+  const encodedTarget = name
     .split("/")
     .map((s) => encodeURIComponent(s))
     .join("/");
-  const entityUrl = `/wiki/${encodeURIComponent(mundo)}/entity/${encodedName}`;
+  const entityUrl = `/wiki/${encodeURIComponent(mundo)}/entity/${encodedTarget}`;
+  const editorUrl =
+    entry?.alive && entry.path
+      ? `/wiki/${encodeURIComponent(mundo)}/${encodePathSegment(entry.path)}`
+      : entityUrl;
 
   // --- Resolving state ---
   if (entry === null) {
@@ -159,7 +166,7 @@ export function WikiLink({ name, label, mundo }: WikiLinkProps) {
   if (entry.alive) {
     return (
       <Link
-        to={entityUrl}
+        to={editorUrl}
         className={cn(
           "text-action hover:text-action-hover",
           "underline underline-offset-2 decoration-action/40 hover:decoration-action-hover",

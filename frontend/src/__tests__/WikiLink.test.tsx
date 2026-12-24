@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useParams } from "react-router-dom";
 import { MarkdownBody } from "@/components/organisms/MarkdownViewer";
 
 vi.mock("@/api/graph", () => ({
@@ -12,8 +12,13 @@ vi.mock("@/api/graph", () => ({
   ),
 }));
 
+function EditorProbe() {
+  const { section, "*": splat } = useParams();
+  return <div data-testid="editor-route">{`${section}/${splat}`}</div>;
+}
+
 describe("wikilinks in MarkdownBody", () => {
-  it("navigates to the target entity page instead of reloading", async () => {
+  it("navigates to the target ficha in the central editor instead of reloading", async () => {
     const user = userEvent.setup();
     render(
       <MemoryRouter
@@ -21,7 +26,7 @@ describe("wikilinks in MarkdownBody", () => {
       >
         <Routes>
           <Route
-            path="/wiki/:mundo/lore/*"
+            path="/wiki/:mundo/lore/ciudad/la-plaza.md"
             element={
               <MarkdownBody
                 content={"Ver [[El Muelle Alto]]."}
@@ -29,10 +34,7 @@ describe("wikilinks in MarkdownBody", () => {
               />
             }
           />
-          <Route
-            path="/wiki/:mundo/entity/*"
-            element={<div data-testid="entity-route" />}
-          />
+          <Route path="/wiki/:mundo/:section/*" element={<EditorProbe />} />
         </Routes>
       </MemoryRouter>,
     );
@@ -42,12 +44,14 @@ describe("wikilinks in MarkdownBody", () => {
     });
     expect(link).toHaveAttribute(
       "href",
-      "/wiki/Marescalia/entity/El%20Muelle%20Alto",
+      "/wiki/Marescalia/lore/ciudad/el-muelle-alto.md",
     );
 
     await user.click(link);
 
-    expect(screen.getByTestId("entity-route")).toBeInTheDocument();
+    expect(screen.getByTestId("editor-route")).toHaveTextContent(
+      "lore/ciudad/el-muelle-alto.md",
+    );
   });
 
   it("renders an alias wikilink by label and resolves it by target", async () => {
@@ -74,7 +78,7 @@ describe("wikilinks in MarkdownBody", () => {
     });
     expect(link).toHaveAttribute(
       "href",
-      "/wiki/Marescalia/entity/El%20Muelle%20Alto",
+      "/wiki/Marescalia/lore/ciudad/el-muelle-alto.md",
     );
     expect(screen.queryByText(/el-muelle-alto/)).not.toBeInTheDocument();
   });
