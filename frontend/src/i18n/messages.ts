@@ -212,7 +212,7 @@ export const messages = {
 
     "profile.updates.panelTitle": "Actualizaciones",
     "profile.updates.manualHint":
-      "La búsqueda es manual: no se consulta en segundo plano.",
+      "La búsqueda es manual; además la app consulta al abrir y al recuperar el foco.",
     "profile.updates.currentVersion": "Versión instalada",
     "profile.updates.versionUnknown": "Sin verificar",
     "profile.updates.channelLabel": "Canal",
@@ -240,6 +240,12 @@ export const messages = {
     "profile.updates.applyError": "No se pudo iniciar la instalación.",
     "profile.updates.applyServerDown":
       "La instalación tardó más de lo esperado. Si la versión no cambió, reiniciá Demiurgos para aplicarla.",
+    "update.chip.available": "v{version} disponible",
+    "update.chip.versionAria": "Versión instalada: {version}",
+    "update.chip.availableAria":
+      "Actualización disponible: v{latest}. Versión instalada: {installed}",
+    "update.popover.available": "Nueva versión",
+    "update.popover.seeInProfile": "Ver en Perfil",
 
     "profile.bugreport.panelTitle": "Reporte de errores",
     "profile.bugreport.intro":
@@ -675,6 +681,7 @@ export const messages = {
     "assistant.turn.contextSegmentMany": " · Contexto: {sources} fichas inyectadas",
     "assistant.header.ideasTitle": "Ideas para esta sección",
     "assistant.header.title": "Asistente IA",
+    "assistant.header.guidedContext": "Creación guiada",
     "assistant.header.globalContext": "Banco global de ideas",
     "assistant.header.newChat": "Nueva conversación",
     "assistant.header.history": "Historial de sesiones",
@@ -1482,6 +1489,10 @@ export const messages = {
       "Carga una entidad para ver sus conexiones.",
     "entityPage.noConnections": "Sin conexiones registradas.",
     "relations.title": "Relaciones de esta ficha",
+    "relations.back": "Ficha anterior",
+    "relations.backShort": "Anterior",
+    "relations.forward": "Ficha siguiente",
+    "relations.forwardShort": "Siguiente",
     "relations.empty": "Esta ficha no tiene relaciones todavía.",
     "relations.error": "Error al cargar las relaciones.",
     "relations.unresolved": "Sin resolver",
@@ -2219,7 +2230,7 @@ export const messages = {
     "lens.miMundo": "Mi mundo",
     "lens.catalogoTotal": "Catálogo total",
     "lens.aria": "Lente de la biblioteca",
-    "tab.asistente": "Asistente",
+    "tab.asistente": "Asistente de IA",
     "tab.relaciones": "Relaciones",
     "tab.aria": "Panel lateral",
     "tab.autoWiden.aria": "Ensanchado automático del asistente",
@@ -2890,7 +2901,7 @@ export const messages = {
 
     "profile.updates.panelTitle": "Updates",
     "profile.updates.manualHint":
-      "Checks are manual: nothing runs in the background.",
+      "The check is manual; the app also checks on launch and when it regains focus.",
     "profile.updates.currentVersion": "Installed version",
     "profile.updates.versionUnknown": "Not checked",
     "profile.updates.channelLabel": "Channel",
@@ -2918,6 +2929,12 @@ export const messages = {
     "profile.updates.applyError": "Could not start the installation.",
     "profile.updates.applyServerDown":
       "The install took longer than expected. If the version did not change, restart Demiurgos to apply it.",
+    "update.chip.available": "v{version} available",
+    "update.chip.versionAria": "Installed version: {version}",
+    "update.chip.availableAria":
+      "Update available: v{latest}. Installed version: {installed}",
+    "update.popover.available": "New version",
+    "update.popover.seeInProfile": "View in Profile",
 
     "profile.bugreport.panelTitle": "Bug report",
     "profile.bugreport.intro":
@@ -3350,6 +3367,7 @@ export const messages = {
     "assistant.turn.contextSegmentMany": " · Context: {sources} injected files",
     "assistant.header.ideasTitle": "Ideas for this section",
     "assistant.header.title": "AI Assistant",
+    "assistant.header.guidedContext": "Guided creation",
     "assistant.header.globalContext": "Global idea bank",
     "assistant.header.newChat": "New conversation",
     "assistant.header.history": "Session history",
@@ -4144,6 +4162,10 @@ export const messages = {
     "entityPage.noEntityConnections": "Load an entity to view its connections.",
     "entityPage.noConnections": "No registered connections.",
     "relations.title": "Relations of this ficha",
+    "relations.back": "Previous ficha",
+    "relations.backShort": "Previous",
+    "relations.forward": "Next ficha",
+    "relations.forwardShort": "Next",
     "relations.empty": "This ficha has no relations yet.",
     "relations.error": "Error loading relations.",
     "relations.unresolved": "Unresolved",
@@ -4880,7 +4902,7 @@ export const messages = {
     "lens.miMundo": "My world",
     "lens.catalogoTotal": "Full catalogue",
     "lens.aria": "Library lens",
-    "tab.asistente": "Assistant",
+    "tab.asistente": "AI Assistant",
     "tab.relaciones": "Relations",
     "tab.aria": "Side panel",
     "tab.autoWiden.aria": "Assistant auto-widen",
