@@ -90,6 +90,7 @@ El tag `v*` es la **única autoridad**. La mecánica verificada:
 
 - **Disparo por tag**: el workflow escucha `push` a `master` **y** tags `v*`. En un push a `master` es un *dry run* (solo empaqueta); el job `publish` está **guardado por tag** (`startsWith(github.ref, 'refs/tags/v')`).
 - **La versión sale del tag**: el número se deriva del nombre del tag (se quita el `v`).
+- **Notas bilingües**: el Release publica las notas extraídas de los trailers `Release-Note-ES:` / `Release-Note-EN:` de los commits entre el tag anterior y el nuevo (`## Notas de la versión` y `## Release notes`). Los commits visibles para el usuario deben llevar el par; si falta una mitad, el release falla en el paso de notas; si el rango no trae notas, se publica la línea genérica en ambos idiomas.
 - **Clasificación Beta**: un tag es *prerelease* **si y solo si** el núcleo de versión lleva un `-` (por ejemplo `v0.3.0-beta.1` → prerelease; `v0.3.0` → estable). `beta` en las notas no importa: **el `-` en el nombre es lo que decide**.
 - **Canal por puntero**: el canal Recomendado (`Estable`) mueve el puntero **`latest`**; el canal Anticipado (`Beta`) mueve el puntero **separado `latest-beta`** y **nunca** toca `latest`.
 - **Fallar es seguro** (fail-closed): si el smoke anónimo (firma + checksums + instalación + arranque) no pasa, el puntero **no se mueve**. Además, una **aserción final** comprueba que una beta no movió `latest`; si lo movió, el release **falla**.
