@@ -27,6 +27,7 @@ read or written.
 from __future__ import annotations
 
 import os
+import shlex
 import shutil
 import stat
 import subprocess
@@ -559,10 +560,12 @@ def test_installer_entry_creates_the_macos_app_bundle(tmp_path):
     assert stat.S_IMODE(exe.stat().st_mode) == 0o755
     assert plist.is_file()
     installed = tmp_path / "install" / "bin" / "demiurgos"
-    assert f'exec "{installed}" start' in exe.read_text(encoding="utf-8")
-    assert "<key>CFBundleExecutable</key><string>Demiurgos</string>" in plist.read_text(
-        encoding="utf-8"
-    )
+    text = exe.read_text(encoding="utf-8")
+    plist_text = plist.read_text(encoding="utf-8")
+    assert str(installed) in text
+    assert text.rstrip().endswith(" start")
+    assert "<key>CFBundleExecutable</key><string>Demiurgos</string>" in plist_text
+    assert "<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>" in plist_text
     assert not (tmp_path / "data" / "applications" / MENU_NAME).exists()
 
 
@@ -750,3 +753,59 @@ def test_launcher_install_creates_the_macos_bundle_and_desktop_link(tmp_path):
     assert link.is_symlink()
     assert link.resolve() == bundle.resolve()
     assert not (home / "Desktop" / MENU_NAME).exists()
+
+
+@_POSIX_BASH
+@pytest.mark.parametrize(
+    "dir_name",
+    ["with space", "dollar$x", 'quote"x', "backtick`id`", "single'x"],
+)
+def test_macos_bundle_executable_escapes_the_entry_path(tmp_path, dir_name):
+    """The entry path comes from DEMIURGOS_HOME or a checkout path and can
+    contain shell metacharacters; the bundle's exec line must not expand them.
+    """
+    env = _env(tmp_path)
+    home = Path(env["HOME"])
+    entry_dir = tmp_path / dir_name
+    entry_dir.mkdir()
+    entry = entry_dir / "demiurgos"
+    entry.write_text("#!/bin/bash\nprintf '%s\\n' \"$@\"\n", encoding="utf-8")
+    entry.chmod(0o755)
+    script = (
+        f'source "{PORTABLE_LAUNCHER}" __probe__\n'
+        f"install_macos_app_bundle {shlex.quote(str(entry))}\n"
+    )
+    result = subprocess.run(
+        ["bash", "-c", script], env=env, capture_output=True, text=True, timeout=30
+    )
+    assert result.returncode == 0, result.stderr
+    exe = home / "Applications" / "Demiurgos.app" / "Contents" / "MacOS" / "Demiurgos"
+    assert exe.is_file()
+    syntax = subprocess.run(["bash", "-n", str(exe)], capture_output=True, text=True)
+    assert syntax.returncode == 0, syntax.stderr
+    ran = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30)
+    assert ran.returncode == 0, ran.stderr
+    assert ran.stdout.splitlines() == ["start"]
+
+
+@_POSIX_BASH
+def test_launcher_install_keeps_the_freedesktop_path_off_darwin(tmp_path):
+    """Non-Darwin POSIX systems keep the baseline freedesktop install path."""
+    home = tmp_path / "home"
+    (home / "Desktop").mkdir(parents=True)
+    _write_user_dirs(tmp_path, 'XDG_DESKTOP_DIR="$HOME/Desktop"')
+    fakebin = tmp_path / "fakebin"
+    fakebin.mkdir()
+    uname = fakebin / "uname"
+    uname.write_text("#!/bin/sh\necho FreeBSD\n", encoding="utf-8")
+    uname.chmod(0o755)
+    env = _env(tmp_path)
+    env["PATH"] = f"{fakebin}:{env['PATH']}"
+    result = subprocess.run(
+        ["bash", str(PORTABLE_LAUNCHER), "install"],
+        env=env, capture_output=True, text=True, timeout=30, cwd=str(tmp_path),
+    )
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "data" / "applications" / MENU_NAME).is_file()
+    assert (home / "Desktop" / MENU_NAME).is_file()
+    assert not (home / "Applications" / "Demiurgos.app").exists()

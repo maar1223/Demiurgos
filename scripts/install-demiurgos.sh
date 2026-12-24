@@ -650,7 +650,7 @@ macos_app_bundle_dir() {
 }
 
 install_macos_app_bundle() {
-    local entry="$1" bundle contents macos version
+    local entry="$1" bundle contents macos version entry_q
     bundle="$(macos_app_bundle_dir)"
     contents="$bundle/Contents"
     macos="$contents/MacOS"
@@ -667,6 +667,7 @@ install_macos_app_bundle() {
     <key>CFBundleIdentifier</key><string>dev.demiurgos.launcher</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleExecutable</key><string>Demiurgos</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundleVersion</key><string>1</string>
     <key>CFBundleShortVersionString</key><string>${version}</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
@@ -674,9 +675,10 @@ install_macos_app_bundle() {
 </dict>
 </plist>
 EOF
+    entry_q="$(printf '%q' "$entry")"
     {
         printf '%s\n' '#!/bin/bash'
-        printf 'exec "%s" start\n' "$entry"
+        printf 'exec %s start\n' "$entry_q"
     } > "$macos/Demiurgos" || return 1
     chmod 0755 "$macos/Demiurgos" 2>/dev/null || true
     return 0
