@@ -95,6 +95,20 @@ from relation_proposing import quote_in_body
 from relation_proposals import load_proposals, remove_proposal
 from edit_proposals import load_proposals as load_edit_proposals
 from edit_proposals import remove_proposal as remove_edit_proposal
+from structure_proposals import (
+    InvalidStructure,
+    StaleStructure,
+    StructureError as StructureProposalError,
+    StructureNotFound,
+    apply_proposal as apply_structure_proposal,
+    confirm_proposal as confirm_structure_proposal,
+    get_applied as get_structure_applied,
+    get_proposal as get_structure_proposal,
+    load_proposals as load_structure_proposals,
+    remove_proposal as remove_structure_proposal,
+    undo_applied as undo_structure_applied,
+    validate_undo as validate_structure_undo,
+)
 from relation_curation import pin as pin_curated_relation
 from relation_curation import unpin as unpin_curated_relation
 from relation_reconcile import build_global_plan, create_preimage_backup
@@ -6381,6 +6395,42 @@ def _target_key(mundo: str, section: str, path: str) -> str:
     return f"{mundo}::{section}::{path.replace(chr(92), '/')}"
 
 
+def _verify_confirmation(principal, target_key, kind, edit_id, proposed_digest,
+                         token) -> bool:
+    """Check a single-use token without consuming it (structure apply burns
+    the token only after the mutation succeeds)."""
+    if not token:
+        return False
+    record = _confirmation_store.get(_hash_token(token))
+    if record is None:
+        return False
+    if datetime.now(timezone.utc) > record["expires_at"]:
+        return False
+    return (
+        record["principal_id"] == principal.id
+        and record["target_key"] == target_key
+        and record["kind"] == kind
+        and record["edit_id"] == edit_id
+        and record["proposed_digest"] == proposed_digest
+        and record.get("history_id") is None
+    )
+
+
+def _burn_confirmation(token: str) -> None:
+    if token:
+        _confirmation_store.pop(_hash_token(token), None)
+
+
+def _structure_http_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, StructureNotFound):
+        return HTTPException(status_code=404, detail=str(exc))
+    if isinstance(exc, InvalidStructure):
+        return HTTPException(status_code=400, detail=str(exc))
+    if isinstance(exc, StaleStructure):
+        return HTTPException(status_code=409, detail=str(exc))
+    return HTTPException(status_code=500, detail=str(exc))
+
+
 def _digest_of(full: Path) -> str:
     return hashlib.sha256(full.read_bytes()).hexdigest()
 
@@ -12230,6 +12280,35 @@ _EDIT_PROPOSAL_GUIDANCE: dict[str, str] = {
 }
 
 
+_STRUCTURE_PROPOSAL_GUIDANCE: dict[str, str] = {
+    "es": (
+        "[Organización de archivos — solo cuando la persona autora te pida "
+        "explícitamente crear una carpeta o mover/renombrar archivos del mundo: "
+        "llamá a la herramienta `propose_structure_change` con `create_folders` "
+        "(lista de rutas como `lore/geografia`), `moves` (lista de objetos "
+        "`{\"from\": \"lore/a.md\", \"to\": \"lore/geografia/a.md\"}`) y "
+        "`rationale` (una frase). Solo se permiten archivos `.md` y carpetas que "
+        "contengan solo `.md`, dentro de `lore`, `personajes` o `referencias`, y "
+        "cada movimiento queda dentro de la misma sección. Nunca digas que ya "
+        "creaste la carpeta ni que moviste los archivos: vos proponés y la "
+        "persona autora aprueba una vista previa. Si el pedido no es organizar "
+        "archivos, respondé normal y no llames la herramienta.]"
+    ),
+    "en": (
+        "[File organization — only when the author explicitly asks you to create "
+        "a folder or move/rename files in the world: call the "
+        "`propose_structure_change` tool with `create_folders` (paths like "
+        "`lore/geography`), `moves` (objects `{\"from\": \"lore/a.md\", "
+        "\"to\": \"lore/geography/a.md\"}`) and `rationale` (one sentence). Only "
+        "`.md` files and folders containing only `.md` are allowed, under `lore`, "
+        "`personajes` or `referencias`, and each move stays inside its section. "
+        "Never claim you created the folder or moved the files: you propose and "
+        "the author approves a preview. If the request is not about organizing "
+        "files, answer normally and do not call the tool.]"
+    ),
+}
+
+
 def _build_ai_ask_prompt(
     mundo: str, body: AskRequest, ficha_context: str | None = None,
     reference_name: str | None = None,
@@ -12355,6 +12434,11 @@ def _build_ai_ask_prompt(
         )
         parts.append(
             _EDIT_PROPOSAL_GUIDANCE.get(conversation_language, _EDIT_PROPOSAL_GUIDANCE["es"])
+        )
+        parts.append(
+            _STRUCTURE_PROPOSAL_GUIDANCE.get(
+                conversation_language, _STRUCTURE_PROPOSAL_GUIDANCE["es"]
+            )
         )
     if parts:
         joined = "\n".join(parts)
@@ -13313,6 +13397,196 @@ def edits_dismiss(mundo: str, body: dict):
         raise HTTPException(status_code=400, detail="proposal_id requerido")
     removed = remove_edit_proposal(mundo_dir, proposal_id.strip())
     return {"removed": bool(removed)}
+
+
+# ---------------------------------------------------------------------------
+# Structural proposals — assistant proposes folder creation / file moves;
+# the author approves a structural preview; apply is revalidated under a
+# world lock with a single-use token bound to the stored proposal digest.
+# ---------------------------------------------------------------------------
+
+
+def _structure_public(proposal) -> dict:
+    return {
+        "proposal_id": proposal.proposal_id,
+        "world": proposal.world,
+        "operations": [op.to_dict() for op in proposal.operations],
+        "rationale": proposal.rationale,
+        "created_at_ms": proposal.created_at_ms,
+        "digest": proposal.digest,
+        "affected_files": proposal.affected_files,
+        "counts": {
+            "create_folders": sum(
+                1 for op in proposal.operations if op.kind == "create_folder"
+            ),
+            "moves": sum(1 for op in proposal.operations if op.kind == "move"),
+        },
+    }
+
+
+@app.get("/api/{mundo}/structure/proposals")
+def structure_pending(mundo: str):
+    """Pending structural proposals (folder creation / file moves), newest first."""
+    mundo_dir = _resolve_mundo_dir(mundo)
+    if mundo_dir is None:
+        raise problem("world.not_found")
+    items = [_structure_public(p) for p in load_structure_proposals(mundo_dir)]
+    return {"count": len(items), "items": items}
+
+
+@app.post("/api/{mundo}/structure/dismiss")
+def structure_dismiss(mundo: str, body: dict):
+    """Drop a pending structural proposal (reject); nothing on disk changes."""
+    mundo_dir = _resolve_mundo_dir(mundo)
+    if mundo_dir is None:
+        raise problem("world.not_found")
+    proposal_id = body.get("proposal_id") if isinstance(body, dict) else None
+    if not isinstance(proposal_id, str) or not proposal_id.strip():
+        raise HTTPException(status_code=400, detail="proposal_id requerido")
+    removed = remove_structure_proposal(mundo_dir, proposal_id.strip())
+    return {"removed": bool(removed)}
+
+
+@app.post("/api/{mundo}/structure/confirmation")
+def structure_confirmation(mundo: str, body: dict, request: Request):
+    """Issue a single-use token for a stored structural proposal after
+    revalidating that the world still matches its base digest."""
+    principal = _resolve_principal(request)
+    if principal is None:
+        raise HTTPException(status_code=401, detail="Autenticación requerida")
+    mundo_dir = _resolve_mundo_dir(mundo)
+    if mundo_dir is None:
+        raise problem("world.not_found")
+    proposal_id = body.get("proposal_id") if isinstance(body, dict) else None
+    if not isinstance(proposal_id, str) or not proposal_id.strip():
+        raise HTTPException(status_code=400, detail="proposal_id requerido")
+    proposal_id = proposal_id.strip()
+    try:
+        proposal = confirm_structure_proposal(mundo_dir, proposal_id)
+    except StructureProposalError as exc:
+        raise _structure_http_error(exc)
+    token, expires_at = _issue_confirmation(
+        principal,
+        _target_key(mundo, "structure", proposal_id),
+        "structure",
+        proposal_id,
+        proposal.base_digest,
+        proposal.digest,
+    )
+    return {
+        "token": token,
+        "expires_at": expires_at.isoformat(),
+        "digest": proposal.digest,
+    }
+
+
+@app.post("/api/{mundo}/structure/apply")
+def structure_apply(mundo: str, body: dict, request: Request):
+    """Apply a stored structural proposal through its single-use token."""
+    principal = _resolve_principal(request)
+    if principal is None:
+        raise HTTPException(status_code=401, detail="Autenticación requerida")
+    mundo_dir = _resolve_mundo_dir(mundo)
+    if mundo_dir is None:
+        raise problem("world.not_found")
+    body = body if isinstance(body, dict) else {}
+    proposal_id = body.get("proposal_id")
+    token = body.get("token")
+    if not isinstance(proposal_id, str) or not proposal_id.strip():
+        raise HTTPException(status_code=400, detail="proposal_id requerido")
+    if not isinstance(token, str) or not token.strip():
+        raise HTTPException(status_code=400, detail="token requerido")
+    proposal_id = proposal_id.strip()
+    proposal = get_structure_proposal(mundo_dir, proposal_id)
+    if proposal is None:
+        raise HTTPException(status_code=404, detail="Propuesta no encontrada")
+    if not _verify_confirmation(
+        principal,
+        _target_key(mundo, "structure", proposal_id),
+        "structure",
+        proposal_id,
+        proposal.digest,
+        token,
+    ):
+        raise HTTPException(status_code=403, detail="Confirmación inválida")
+    try:
+        result = apply_structure_proposal(mundo_dir, proposal_id)
+    except StructureProposalError as exc:
+        raise _structure_http_error(exc)
+    _burn_confirmation(token)
+    _graph_indices.pop(mundo, None)
+    return result
+
+
+@app.post("/api/{mundo}/structure/undo-confirmation")
+def structure_undo_confirmation(mundo: str, body: dict, request: Request):
+    """Issue a single-use token to undo an applied structural change."""
+    principal = _resolve_principal(request)
+    if principal is None:
+        raise HTTPException(status_code=401, detail="Autenticación requerida")
+    mundo_dir = _resolve_mundo_dir(mundo)
+    if mundo_dir is None:
+        raise problem("world.not_found")
+    applied_id = body.get("applied_id") if isinstance(body, dict) else None
+    if not isinstance(applied_id, str) or not applied_id.strip():
+        raise HTTPException(status_code=400, detail="applied_id requerido")
+    applied_id = applied_id.strip()
+    try:
+        record = validate_structure_undo(mundo_dir, applied_id)
+    except StructureProposalError as exc:
+        raise _structure_http_error(exc)
+    post_digest = str(record.get("post_digest") or "")
+    token, expires_at = _issue_confirmation(
+        principal,
+        _target_key(mundo, "structure-undo", applied_id),
+        "structure_undo",
+        applied_id,
+        "",
+        post_digest,
+    )
+    return {
+        "token": token,
+        "expires_at": expires_at.isoformat(),
+        "digest": post_digest,
+    }
+
+
+@app.post("/api/{mundo}/structure/undo")
+def structure_undo(mundo: str, body: dict, request: Request):
+    """Undo an applied structural change if the world still matches it."""
+    principal = _resolve_principal(request)
+    if principal is None:
+        raise HTTPException(status_code=401, detail="Autenticación requerida")
+    mundo_dir = _resolve_mundo_dir(mundo)
+    if mundo_dir is None:
+        raise problem("world.not_found")
+    body = body if isinstance(body, dict) else {}
+    applied_id = body.get("applied_id")
+    token = body.get("token")
+    if not isinstance(applied_id, str) or not applied_id.strip():
+        raise HTTPException(status_code=400, detail="applied_id requerido")
+    if not isinstance(token, str) or not token.strip():
+        raise HTTPException(status_code=400, detail="token requerido")
+    applied_id = applied_id.strip()
+    record = get_structure_applied(mundo_dir, applied_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Cambio aplicado no encontrado")
+    if not _verify_confirmation(
+        principal,
+        _target_key(mundo, "structure-undo", applied_id),
+        "structure_undo",
+        applied_id,
+        str(record.get("post_digest") or ""),
+        token,
+    ):
+        raise HTTPException(status_code=403, detail="Confirmación inválida")
+    try:
+        result = undo_structure_applied(mundo_dir, applied_id)
+    except StructureProposalError as exc:
+        raise _structure_http_error(exc)
+    _burn_confirmation(token)
+    _graph_indices.pop(mundo, None)
+    return result
 
 
 # ---------------------------------------------------------------------------
