@@ -104,8 +104,8 @@ Demiurgos corre en tu equipo y se abre en `http://127.0.0.1:8000`. No hay una cu
 - **Bóveda local.** Una cuenta local protege la instalación. La contraseña es opcional; las palabras clave de recuperación (estilo EFF) se muestran una sola vez. La aplicación, la wiki, el grafo, los talleres y la bóveda funcionan sin conexión.
 - **Papelera e historial.** Lo que borras va a una papelera de 30 días por archivo y por mundo; el historial guarda versiones anteriores y permite restaurarlas. Importar y sincronizar guardan respaldos antes de escribir.
 - **Respaldo y restauración.** Eliges una carpeta de respaldo local (detecta proveedores sincronizados como Google Drive, OneDrive o iCloud) y ejecutas copias cuando quieres; la restauración se previsualiza antes de aplicar.
-- **Actualizaciones sin sorpresas.** No hay actualizaciones silenciosas: las pides tú desde **Perfil → Actualizaciones** (canal Recomendado o Anticipado, búsqueda manual). La versión instalada nunca se bloquea; si necesitas reparar o reinstalar, volver a ejecutar el instalador también repara o actualiza sin duplicar nada.
-- **Qué sale de tu equipo.** Solo lo que tú decidas: las actualizaciones que pidas, los informes de error que envíes, la captura de ideas por Telegram que actives con tu propio bot y el contexto acotado que reciba el proveedor de IA que configures. Demiurgos no tiene un servicio en la nube que reciba tu mundo.
+- **Actualizaciones sin sorpresas.** La barra superior muestra la versión instalada y consulta el canal elegido al abrir y al recuperar el foco para avisarte si hay una actualización disponible; instalar siempre requiere tu confirmación. También puedes buscar actualizaciones a mano desde **Perfil → Actualizaciones** (canal Recomendado o Anticipado). La versión instalada nunca se bloquea; si necesitas reparar o reinstalar, volver a ejecutar el instalador también repara o actualiza sin duplicar nada.
+- **Qué sale de tu equipo.** Solo lo que tú decidas: la consulta de versión del canal de actualizaciones, la instalación que confirmes, los informes de error que envíes, la captura de ideas por Telegram que actives con tu propio bot y el contexto acotado que reciba el proveedor de IA que configures. Demiurgos no tiene un servicio en la nube que reciba tu mundo.
 - **Interfaz en español e inglés**, con tema claro y oscuro. El idioma de la interfaz, la conversación y el contenido se configuran por separado.
 
 ---
@@ -199,7 +199,7 @@ Al abrirla por primera vez, el **onboarding** te guía para elegir el idioma, la
 <details>
 <summary><b>Actualizar, desinstalar, cambiar la carpeta de datos o resolver problemas</b></summary>
 
-**Actualizar.** Entra a **Perfil → Actualizaciones**, elige el canal (Recomendado o Anticipado) y pulsa **Buscar actualizaciones**; si hay una versión nueva, **Instalar y reiniciar**. No hay actualizaciones silenciosas ni cambios sin que lo pidas. Si prefieres reparar la instalación o reinstalar, volver a ejecutar el mismo comando de instalación también repara o actualiza sin duplicar nada.
+**Actualizar.** La barra superior te avisa cuando hay una versión nueva en el canal que elegiste; ábrela y pulsa **Instalar y reiniciar**. También puedes buscar actualizaciones a mano en **Perfil → Actualizaciones** (canal Recomendado o Anticipado). Nada se instala sin tu confirmación. Si prefieres reparar la instalación o reinstalar, volver a ejecutar el mismo comando de instalación también repara o actualiza sin duplicar nada.
 
 **Desinstalar.** Primero detén la aplicación y luego borra la carpeta del programa. Tus mundos quedan intactos en `Documentos/Demiurgos`; bórralos solo si tú quieres.
 
