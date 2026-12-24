@@ -423,6 +423,31 @@ describe("WikiEditor", () => {
     expect(screen.getAllByText("capitulos").length).toBeGreaterThanOrEqual(2);
   });
 
+  it("navigates into a directory when its sidebar tree node is clicked", async () => {
+    const user = userEvent.setup();
+    renderWikiEditor();
+
+    const tree = within(
+      screen.getByRole("navigation", { name: tEs("fileTree.treeAria") }),
+    );
+    await user.click(tree.getByText("capitulos"));
+
+    // The central area now shows the directory's children as cards, same
+    // contract as clicking the folder card or its breadcrumb segment.
+    expect(
+      screen.getByRole("heading", { name: "cap1.md" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "cap2.md" }),
+    ).toBeInTheDocument();
+    const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+    expect(within(breadcrumb).getByText("capitulos")).toBeInTheDocument();
+    // The selected folder stays highlighted in the tree.
+    const nodeButton = tree.getByText("capitulos").closest("button");
+    expect(nodeButton?.className).toContain("border-action");
+    expect(nodeButton?.className).toContain("bg-surface-active");
+  });
+
   it("opens a file when its card is clicked", async () => {
     (useFileContent as Mock).mockReturnValue({
       file: mockFileContent,

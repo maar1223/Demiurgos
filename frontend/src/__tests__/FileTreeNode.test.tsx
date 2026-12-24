@@ -78,6 +78,73 @@ describe("FileTreeNode", () => {
     expect(onSelect).toHaveBeenCalledWith("notas.md");
   });
 
+  it("selects a directory and expands it when clicked", async () => {
+    const onSelect = vi.fn();
+    const node: FileNode = {
+      name: "capitulos",
+      path: "capitulos",
+      is_dir: true,
+      children: [
+        { name: "cap1.md", path: "capitulos/cap1.md", is_dir: false },
+      ],
+    };
+
+    const user = userEvent.setup();
+    render(<FileTreeNode node={node} onSelect={onSelect} />);
+
+    await user.click(screen.getByText("capitulos"));
+
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(onSelect).toHaveBeenCalledWith("capitulos");
+    expect(screen.getByText("cap1.md")).toBeInTheDocument();
+  });
+
+  it("applies selected styles to the selected directory", () => {
+    const node: FileNode = {
+      name: "capitulos",
+      path: "capitulos",
+      is_dir: true,
+      children: [],
+    };
+
+    render(<FileTreeNode node={node} selectedPath="capitulos" />);
+
+    const btn = screen.getByRole("button");
+    expect(btn.className).toContain("border-action");
+    expect(btn.className).toContain("bg-surface-active");
+  });
+
+  it("expands ancestors when selection arrives for a nested path", () => {
+    const node: FileNode = {
+      name: "docs",
+      path: "docs",
+      is_dir: true,
+      children: [
+        { name: "readme.md", path: "docs/readme.md", is_dir: false },
+      ],
+    };
+
+    const { rerender } = render(
+      <FileTreeNode node={node} selectedPath="other.md" />,
+    );
+    expect(screen.queryByText("readme.md")).not.toBeInTheDocument();
+
+    rerender(<FileTreeNode node={node} selectedPath="docs/readme.md" />);
+    expect(screen.getByText("readme.md")).toBeInTheDocument();
+  });
+
+  it("does not auto-expand a directory for a sibling-prefix path", () => {
+    const node: FileNode = {
+      name: "doc",
+      path: "doc",
+      is_dir: true,
+      children: [{ name: "x.md", path: "doc/x.md", is_dir: false }],
+    };
+
+    render(<FileTreeNode node={node} selectedPath="docs/x.md" />);
+    expect(screen.queryByText("x.md")).not.toBeInTheDocument();
+  });
+
   it("toggles expand/collapse when directory is clicked", async () => {
     const node: FileNode = {
       name: "src",

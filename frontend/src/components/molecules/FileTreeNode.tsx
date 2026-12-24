@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Icon } from "@/components/atoms/Icon";
 import type { FileNode } from "@/api/types";
 import { cn } from "@/lib/utils";
@@ -26,9 +26,11 @@ interface FileTreeNodeProps {
 /**
  * A single node in the file tree: renders a directory or file entry.
  *
- * - Directories: expand/collapse toggle on click, shows children recursively
+ * - Directories: click navigates to the folder (same onSelect contract as
+ *   files, so the central panel shows its cards) and toggles expand/collapse
  * - Files: click to select
- * - Selected file gets a `bg-surface-raised` background and `border-l-2 border-action`
+ * - Selected node (file or folder) gets a `bg-surface-active` background and
+ *   `border-l-2 border-action`
  * - Depth-based left padding for nesting visual
  *
  * Drag & drop (same section): every node is draggable; directories are drop
@@ -47,13 +49,28 @@ export function FileTreeNode({
   movedPath = null,
 }: FileTreeNodeProps) {
   const [expanded, setExpanded] = useState(
-    // Auto-expand the directory that contains the selected file
+    // Auto-expand the directory that contains (or is) the selected node.
     node.is_dir && selectedPath
-      ? selectedPath.startsWith(node.path)
+      ? selectedPath === node.path ||
+          selectedPath.startsWith(`${node.path}/`)
       : false,
   );
 
-  const isSelected = !node.is_dir && selectedPath === node.path;
+  // Keep ancestor folders open when navigation lands on a nested node
+  // (breadcrumb, card click, URL). Only descendants trigger it, so an
+  // explicit click on the folder itself still toggles collapse cleanly.
+  useEffect(() => {
+    if (
+      !node.is_dir ||
+      !selectedPath ||
+      !selectedPath.startsWith(`${node.path}/`)
+    ) {
+      return;
+    }
+    setExpanded(true);
+  }, [node.is_dir, node.path, selectedPath]);
+
+  const isSelected = selectedPath === node.path;
   const isDirectory = node.is_dir;
 
   const isDragSource = dnd?.drag?.path === node.path;
@@ -66,6 +83,10 @@ export function FileTreeNode({
 
   const handleClick = () => {
     if (isDirectory) {
+      // Same navigation contract as the central folder card and the
+      // breadcrumb: clicking a folder opens it in the central panel (its
+      // fichas as cards) and toggles the tree branch.
+      onSelect?.(node.path);
       setExpanded((prev) => !prev);
     } else {
       onSelect?.(node.path);
