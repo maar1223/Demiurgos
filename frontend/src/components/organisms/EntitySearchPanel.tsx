@@ -11,17 +11,24 @@ import { useAppLanguage } from "@/hooks/useAppLanguage";
 interface EntitySearchPanelProps {
   /** Current world name for scoping search and wikilinks */
   mundo: string;
-  /** Callback fired when a search result is clicked. Receives the entity name. */
-  onInsert?: (name: string) => void;
+  /** Callback fired when a search result is clicked (insert enabled). */
+  onInsert?: (result: SearchResult) => void;
+  /**
+   * Whether clicking a result inserts the wikilink. False in read mode:
+   * results remain searchable but insertion is disabled and clarified.
+   */
+  insertEnabled?: boolean;
 }
 
 /**
- * Entity search panel for the "Contexto" sidebar tab.
+ * Entity search panel for the "Relaciones" sidebar tab.
  *
  * Features:
  * - Debounced search input using `useEntitySearch` (300ms via the hook)
  * - Result list showing entity name, type badge, and description excerpt
- * - Click a result to insert `[[Name]]` wikilink via `onInsert` callback
+ * - Flow hint explaining: search destination → edit mode → cursor → click
+ * - Click a result to insert a portable wikilink via `onInsert` (blocked in
+ *   read mode, where the results are disabled and the hint is shown)
  * - Loading state: `Spinner` centered in results area
  * - Empty state: "Sin resultados" message with search icon
  * - Error state: `ErrorBanner` with "Reintentar" button
@@ -29,6 +36,7 @@ interface EntitySearchPanelProps {
 export function EntitySearchPanel({
   mundo,
   onInsert,
+  insertEnabled = true,
 }: EntitySearchPanelProps) {
   const { t } = useAppLanguage();
   const [query, setQuery] = useState("");
@@ -42,10 +50,11 @@ export function EntitySearchPanel({
   );
 
   const handleResultClick = useCallback(
-    (name: string) => {
-      onInsert?.(name);
+    (result: SearchResult) => {
+      if (!insertEnabled) return;
+      onInsert?.(result);
     },
-    [onInsert],
+    [insertEnabled, onInsert],
   );
 
   const hasQuery = query.trim().length > 0;
@@ -81,6 +90,15 @@ export function EntitySearchPanel({
             </div>
           )}
         </div>
+        {/* The real insert flow: search → edit mode → cursor → click. */}
+        <p className="mt-2 text-xs leading-snug text-muted">
+          {t("entitySearch.flowHint")}
+        </p>
+        {!insertEnabled && (
+          <p className="mt-1 text-xs leading-snug text-action">
+            {t("entitySearch.readOnlyHint")}
+          </p>
+        )}
       </div>
 
       {/* Results panel */}
@@ -125,7 +143,8 @@ export function EntitySearchPanel({
               <SearchResultItem
                 key={r.path}
                 result={r}
-                onClick={() => handleResultClick(r.name)}
+                disabled={!insertEnabled}
+                onClick={() => handleResultClick(r)}
               />
             ))}
           </ul>
@@ -142,20 +161,24 @@ export function EntitySearchPanel({
 interface SearchResultItemProps {
   result: SearchResult;
   onClick: () => void;
+  disabled?: boolean;
 }
 
-function SearchResultItem({ result, onClick }: SearchResultItemProps) {
+function SearchResultItem({ result, onClick, disabled = false }: SearchResultItemProps) {
   const { t } = useAppLanguage();
   return (
     <button
       type="button"
       role="option"
       aria-selected={false}
+      disabled={disabled}
+      title={disabled ? t("entitySearch.readOnlyHint") : undefined}
       onClick={onClick}
       className={cn(
         "flex flex-col gap-0.5 px-3 py-2 text-left",
         "border-b border-edge/50 last:border-b-0",
         "hover:bg-surface-hover transition-colors",
+        "disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-action/50",
       )}
     >

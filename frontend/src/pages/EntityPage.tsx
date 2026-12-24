@@ -3,30 +3,29 @@ import { useParams, useNavigate, Link } from "react-router-dom";
 import { useWorlds } from "@/hooks/useWorlds";
 import { WorldNotFound } from "@/components/organisms/WorldNotFound";
 import { getCurrentWorld, setCurrentWorld } from "@/lib/currentWorld";
-import { useBacklinks } from "@/hooks/useBacklinks";
 import { EditorLayout } from "@/components/templates/EditorLayout";
 import { EntityDetail } from "@/components/organisms/EntityDetail";
+import { EntityRelations } from "@/components/organisms/EntityRelations";
 import { AIAssistantSidebar } from "@/components/organisms/AIAssistantSidebar";
 import { TabBar } from "@/components/molecules/TabBar";
 import type { SidebarTab } from "@/components/molecules/TabBar";
 import { EmptyState } from "@/components/organisms/EmptyState";
 import { Spinner } from "@/components/atoms/Spinner";
-import { Icon } from "@/components/atoms/Icon";
 import { useAppLanguage } from "@/hooks/useAppLanguage";
-import { decodePathSegment, encodePathSegment } from "@/lib/utils";
+import { decodePathSegment } from "@/lib/utils";
 import { fetchConflicts } from "@/api/conflicts";
 
 /**
  * Entity detail page (`/wiki/:mundo/entity/*path`).
  *
  * Content-first layout: entity body rendered via `EntityDetail` in the main
- * area, sidebar with `TabBar` ([Asistente] | [Contexto]) for connections.
+ * area, sidebar with `TabBar` ([Asistente] | [Relaciones]) for relations.
  *
  * States:
  * - 🟡 Loading worlds: Spinner
  * - 🔴 Missing params / world not found: EmptyState or error
  * - 🟢 No entity path: EmptyState "Selecciona una entidad"
- * - 🟢 Ready: EntityDetail + sidebar connections
+ * - 🟢 Ready: EntityDetail + sidebar relations
  */
 export default function EntityPage() {
   const { t } = useAppLanguage();
@@ -62,9 +61,6 @@ export default function EntityPage() {
     }
   }, [mundo, worldExists]);
 
-  // Entity connections for Contexto tab
-  const { links, isLoading: linksLoading } = useBacklinks(mundo, entityName);
-
   // S4 — a ficha carries its own conflict indicator. The world scan is
   // deterministic and model-free; a failure simply shows no banner.
   const [conflictCount, setConflictCount] = useState(0);
@@ -99,12 +95,9 @@ export default function EntityPage() {
           onBusyChange={setAssistantBusy}
         />
       ) : (
-        <ConnectionsPanel
-          mundo={mundo!}
-          entityName={entityName}
-          links={links}
-          isLoading={linksLoading}
-        />
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <EntityRelations mundo={mundo!} entityName={entityName} />
+        </div>
       )}
     </div>
   );
@@ -188,97 +181,3 @@ export default function EntityPage() {
   );
 }
 
-// ---------------------------------------------------------------------------
-// Connections Panel (Contexto tab content)
-// ---------------------------------------------------------------------------
-
-interface ConnectionsPanelProps {
-  mundo: string;
-  entityName?: string;
-  links: { source: string; target: string; kind: string }[];
-  isLoading: boolean;
-}
-
-/**
- * Renders entity connections inside the Contexto sidebar tab.
- *
- * States:
- * - 🟡 Loading: Spinner
- * - 🟢 No entity selected: EmptyState
- * - 🟢 No connections: EmptyState "Sin conexiones"
- * - 🟢 Ready: list of links with kind badges
- */
-function ConnectionsPanel({
-  mundo,
-  entityName,
-  links,
-  isLoading,
-}: ConnectionsPanelProps) {
-  const { t } = useAppLanguage();
-  if (!entityName) {
-    return (
-      <div className="flex flex-1 items-center px-4">
-        <EmptyState
-          icon="search"
-          message={t("entityPage.noEntityConnections")}
-        />
-      </div>
-    );
-  }
-
-  if (isLoading) {
-    return (
-      <div className="flex flex-1 items-center justify-center">
-        <Spinner size="sm" />
-      </div>
-    );
-  }
-
-  if (links.length === 0) {
-    return (
-      <div className="flex flex-1 items-center px-4">
-        <EmptyState
-          icon="search"
-          message={t("entityPage.noConnections")}
-        />
-      </div>
-    );
-  }
-
-  return (
-    <div className="flex-1 overflow-y-auto px-3 py-2">
-      <p className="mb-2 text-xs font-medium uppercase tracking-wider text-muted">
-        {t("entityPage.connections", { count: links.length })}
-      </p>
-      <ul className="space-y-1">
-        {links.map((link, i) => {
-          const displayName =
-            link.target === entityName ? link.source : link.target;
-          const encoded = encodePathSegment(displayName);
-          const linkUrl = `/wiki/${encodeURIComponent(mundo)}/entity/${encoded}`;
-
-          return (
-            <li key={`${link.source}-${link.target}-${link.kind}-${i}`}>
-              <Link
-                to={linkUrl}
-                className="group flex items-center gap-2 rounded px-2 py-1.5 text-small text-primary hover:bg-surface-hover/50 transition-colors"
-              >
-                <Icon
-                  name="file"
-                  size={12}
-                  className="flex-shrink-0 text-muted group-hover:text-icon-muted"
-                />
-                <span className="flex-1 truncate">{displayName}</span>
-                {link.kind && (
-                  <span className="flex-shrink-0 rounded bg-surface-raised px-1.5 py-0.5 text-xs text-muted uppercase">
-                    {link.kind}
-                  </span>
-                )}
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
-    </div>
-  );
-}

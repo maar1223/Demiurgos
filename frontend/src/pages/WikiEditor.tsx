@@ -22,6 +22,7 @@ import { ExportPdfDialog } from "@/components/organisms/ExportPdfDialog";
 import { ConfirmDialog } from "@/components/organisms/ConfirmDialog";
 import { Toast } from "@/components/atoms/Toast";
 import { EntitySearchPanel } from "@/components/organisms/EntitySearchPanel";
+import { EntityRelations } from "@/components/organisms/EntityRelations";
 import {
   AIAssistantSidebar,
 } from "@/components/organisms/AIAssistantSidebar";
@@ -71,6 +72,7 @@ import type {
   FichaStatus,
   FileNode,
   FileContent,
+  SearchResult,
 } from "@/api/types";
 import { useEditReview } from "@/hooks/useEditReview";
 import type { MessageKey } from "@/i18n/messages";
@@ -102,7 +104,7 @@ import type { LiveDiffEditorHandle } from "@/components/organisms/LiveDiffEditor
  * [Cancelar] [Vista previa] [Guardar]. "Vista previa" swaps the textarea
  * for a live diff view — original on the left (red, read-only), editable
  * draft on the right (green): you click a line and type directly in the
- * diff, and it recomputes on every keystroke. Wikilinks from the Contexto
+ * diff, and it recomputes on every keystroke. Wikilinks from the Relaciones
  * panel insert at the caret of the focused diff line through the
  * imperative `insertText` handle (appended at the end when nothing is
  * focused). "Guardar" persists via POST /save and exits edit mode.
@@ -1078,13 +1080,22 @@ export default function WikiEditor() {
     setIsEditing((prev) => !prev);
   }, [currentContent, editedContent, file, handleRejectReview, isEditing, pendingNewFile]);
 
-  // Insert a wikilink at the cursor position. While the preview is open the
+  // Insert a portable wikilink `[[<stem>|<Title>]]` at the cursor position.
+  // The target is the destination file stem (Obsidian resolves by filename)
+  // and the label is the visible entity name. While the preview is open the
   // live diff's side B is the writing surface — the imperative handle
   // splices the wikilink into the focused diff line (or appends at the end).
-  // Otherwise insert into the textarea at its preserved caret.
+  // Otherwise insert into the textarea at its preserved caret. Read mode has
+  // no writing surface, so the call is a no-op there.
   const handleInsertWikilink = useCallback(
-    (name: string) => {
-      const wikilink = `[[${name}]]`;
+    (result: SearchResult) => {
+      const stem =
+        result.path.split("/").pop()?.replace(/\.md$/i, "") ?? "";
+      const target = stem || result.name;
+      const label = result.name || target;
+      const wikilink = label
+        ? `[[${target}|${label}]]`
+        : `[[${target}]]`;
       if (previewOpen) {
         liveDiffRef.current?.insertText(wikilink);
         return;
@@ -1175,7 +1186,20 @@ export default function WikiEditor() {
           onBusyChange={setAssistantBusy}
         />
       ) : (
-        <EntitySearchPanel mundo={mundo!} onInsert={handleInsertWikilink} />
+        <div className="flex min-h-0 flex-1 flex-col">
+          <EntityRelations
+            mundo={mundo!}
+            entityPath={filePath ? `${section}/${filePath}` : undefined}
+            refreshKey={revision ?? file?.revision ?? undefined}
+          />
+          <div className="flex min-h-0 flex-1 flex-col border-t border-edge">
+            <EntitySearchPanel
+              mundo={mundo!}
+              onInsert={handleInsertWikilink}
+              insertEnabled={isEditing}
+            />
+          </div>
+        </div>
       )}
     </div>
   );

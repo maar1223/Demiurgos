@@ -1,19 +1,64 @@
 import { useState, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import { searchEntities } from "@/api/graph";
+import type { SearchResult } from "@/api/types";
 import { Icon } from "@/components/atoms/Icon";
 import { cn } from "@/lib/utils";
 
 // ---------------------------------------------------------------------------
 // Module-level cache — survives across re-renders within the same page load.
-// Each unique entity name is resolved once via the search API and cached.
+// Each unique (world, target) pair is resolved once via the search API.
+// The resolved entry keeps the entity's visible name so a stem target
+// (`[[el-muelle-alto|El Muelle Alto]]`) still navigates to the entity page.
 // ---------------------------------------------------------------------------
-const aliveCache = new Map<string, boolean>();
+interface ResolvedEntry {
+  alive: boolean;
+  /** Resolved entity name when alive; the raw target when dead. */
+  name: string;
+}
+
+const resolveCache = new Map<string, ResolvedEntry>();
 const pendingCache = new Map<string, Promise<void>>();
 
+function cacheKey(mundo: string, target: string): string {
+  return `${mundo}\u0000${target}`;
+}
+
+function normalizeLookup(value: string): string {
+  return value.toLowerCase().replace(/_/g, " ").trim();
+}
+
+function entityStem(path: string): string {
+  return path.split("/").pop()?.replace(/\.md$/i, "") ?? "";
+}
+
+/**
+ * Pick the destination entity for a wikilink target. Prefers an exact match
+ * on the entity name or filename stem (the indexer resolution contract);
+ * falls back to the first search hit to keep legacy prefix matching working.
+ */
+function pickResult(
+  results: SearchResult[],
+  target: string,
+): SearchResult | undefined {
+  const wanted = normalizeLookup(target);
+  return (
+    results.find(
+      (result) =>
+        normalizeLookup(result.name) === wanted ||
+        normalizeLookup(entityStem(result.path)) === wanted,
+    ) ?? results[0]
+  );
+}
+
 interface WikiLinkProps {
-  /** The raw entity name from the wikilink (e.g. "Kaelen" from [[Kaelen]]) */
+  /**
+   * The wikilink target: an entity name (`[[Kaelen]]`) or a filename stem
+   * (`[[el-muelle-alto|El Muelle Alto]]`). Resolution and navigation use it.
+   */
   name: string;
+  /** Visible label (`label` of `[[target|label]]`); defaults to `name`. */
+  label?: string;
   /** Current world name for constructing entity URLs */
   mundo: string;
 }
@@ -21,67 +66,97 @@ interface WikiLinkProps {
 /**
  * Renders a wikilink with dead/alive detection.
  *
- * **Alive** (entity exists): blue, clickable Link to `/wiki/:mundo/entity/:name`.
- * **Dead** (entity not found): grey strikethrough name + "Crear" button
- * navigating to the entity page (which shows a creation prompt in PR 3).
+ * **Alive** (entity exists): blue, clickable Link to `/wiki/:mundo/entity/:name`
+ * (the resolved entity's name, not the raw stem) showing the label.
+ * **Dead** (entity not found): grey strikethrough label + "Crear" button
+ * navigating to the entity page for the target.
  * **Resolving**: plain text while the search API call is in flight.
  *
- * Resolution uses a per-page-load `Map<string, boolean>` cache. On cache
- * miss, a single `searchEntities()` call resolves the name asynchronously.
- * Concurrent requests for the same name are deduplicated via a pending map.
+ * Resolution uses a per-page-load cache keyed by world + target. On cache
+ * miss, a single `searchEntities()` call resolves the target asynchronously.
+ * Concurrent requests for the same target are deduplicated via a pending map.
  */
-export function WikiLink({ name, mundo }: WikiLinkProps) {
-  const cached = aliveCache.get(name);
-  const [alive, setAlive] = useState<boolean | null>(cached ?? null);
+export function WikiLink({ name, label, mundo }: WikiLinkProps) {
+  const display = label ?? name;
+  const key = cacheKey(mundo, name);
+  const cached = resolveCache.get(key) ?? null;
+  const [resolved, setResolved] = useState<{
+    key: string;
+    entry: ResolvedEntry;
+  } | null>(cached ? { key, entry: cached } : null);
   const mountedRef = useRef(true);
 
   useEffect(() => {
     mountedRef.current = true;
 
-    // Already resolved or in-flight — nothing to do
-    if (aliveCache.has(name)) return;
-    if (pendingCache.has(name)) return;
+    const stored = resolveCache.get(key);
+    if (stored) {
+      setResolved({ key, entry: stored });
+      return () => {
+        mountedRef.current = false;
+      };
+    }
 
-    const promise = searchEntities(mundo, name)
-      .then((results) => {
-        const exists = results.length > 0;
-        aliveCache.set(name, exists);
-        if (mountedRef.current) setAlive(exists);
-      })
-      .catch(() => {
-        // On error, treat as dead (graceful degradation)
-        aliveCache.set(name, false);
-        if (mountedRef.current) setAlive(false);
-      })
-      .finally(() => {
-        pendingCache.delete(name);
+    const pending = pendingCache.get(key);
+    const promise =
+      pending ??
+      searchEntities(mundo, name)
+        .then((results) => {
+          const hit = pickResult(results, name);
+          const entry: ResolvedEntry = hit
+            ? { alive: true, name: hit.name }
+            : { alive: false, name };
+          resolveCache.set(key, entry);
+          if (mountedRef.current) setResolved({ key, entry });
+        })
+        .catch(() => {
+          // On error, treat as dead (graceful degradation)
+          const entry: ResolvedEntry = { alive: false, name };
+          resolveCache.set(key, entry);
+          if (mountedRef.current) setResolved({ key, entry });
+        })
+        .finally(() => {
+          pendingCache.delete(key);
+        });
+
+    if (!pending) {
+      pendingCache.set(key, promise);
+    } else {
+      void promise.then(() => {
+        const entry = resolveCache.get(key);
+        if (mountedRef.current && entry) setResolved({ key, entry });
       });
-
-    pendingCache.set(name, promise);
+    }
 
     return () => {
       mountedRef.current = false;
     };
-  }, [name, mundo]);
+  }, [key, mundo, name]);
 
-  // Encode entity name for URLs (handles names with slashes)
-  const encodedName = name
+  const entry =
+    resolved && resolved.key === key ? resolved.entry : cached;
+
+  // Encode the entity path for the URL (handles names with slashes). Alive
+  // links navigate by the resolved entity name; dead links target the raw
+  // wikilink target so "Crear" creates the ficha the link expects.
+  const navigationName = entry?.alive ? entry.name : name;
+  const encodedName = navigationName
     .split("/")
     .map((s) => encodeURIComponent(s))
     .join("/");
   const entityUrl = `/wiki/${encodeURIComponent(mundo)}/entity/${encodedName}`;
 
   // --- Resolving state ---
-  if (alive === null) {
+  if (entry === null) {
     return (
-      <span className="text-muted" title={`Resolviendo "${name}"…`}>
-        {name}
+      <span className="text-muted" title={`Resolviendo "${display}"…`}>
+        {display}
       </span>
     );
   }
 
   // --- Alive state ---
-  if (alive) {
+  if (entry.alive) {
     return (
       <Link
         to={entityUrl}
@@ -91,7 +166,7 @@ export function WikiLink({ name, mundo }: WikiLinkProps) {
           "transition-colors",
         )}
       >
-        {name}
+        {display}
       </Link>
     );
   }
@@ -99,7 +174,7 @@ export function WikiLink({ name, mundo }: WikiLinkProps) {
   // --- Dead state ---
   return (
     <span className="inline-flex items-center gap-1">
-      <span className="text-muted line-through">{name}</span>
+      <span className="text-muted line-through">{display}</span>
       <Link
         to={entityUrl}
         className={cn(
@@ -108,7 +183,7 @@ export function WikiLink({ name, mundo }: WikiLinkProps) {
           "text-xs text-action no-underline",
           "hover:bg-surface-hover transition-colors",
         )}
-        title={`Crear entidad "${name}"`}
+        title={`Crear entidad "${display}"`}
       >
         <Icon name="plus" size={10} />
         Crear

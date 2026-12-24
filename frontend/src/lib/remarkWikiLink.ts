@@ -3,12 +3,14 @@ import type { Root, RootContent, Text } from "mdast";
 const WIKILINK_RE = /\[\[([^\]\:;]+)\]\]/g;
 
 /**
- * Custom remark plugin that parses `[[Name]]` wikilinks in Markdown body text.
+ * Custom remark plugin that parses `[[Name]]` and portable
+ * `[[target|Label]]` wikilinks in Markdown body text.
  *
  * Transforms matched wikilinks into standard `link` MDAST nodes with a
- * `wiki://` URL scheme. react-markdown renders these as `<a>` tags, and the
- * MarkdownViewer's custom `a` component handler intercepts `wiki://` hrefs
- * to render the WikiLink atom.
+ * `wiki://<target>` URL scheme and the display label as the link text.
+ * react-markdown renders these as `<a>` tags, and the MarkdownViewer's custom
+ * `a` component handler intercepts `wiki://` hrefs to render the WikiLink
+ * atom (resolving the target and displaying the label).
  *
  * Regex explicitly rejects colons (`:`) and semicolons (`;`) per spec WR4
  * to avoid false positives on frontmatter formats like `[[Ver ficha: X]]`.
@@ -20,6 +22,14 @@ export function remarkWikiLink() {
   return (tree: Root) => {
     transformNode(tree);
   };
+}
+
+/** Split a wikilink body into its target and display label. */
+function parseWikilink(inner: string): { target: string; label: string } {
+  const pipe = inner.indexOf("|");
+  const target = (pipe >= 0 ? inner.slice(0, pipe) : inner).trim();
+  const rawLabel = (pipe >= 0 ? inner.slice(pipe + 1) : inner).trim();
+  return { target, label: rawLabel || target };
 }
 
 function transformNode(node: { children?: unknown[] }): void {
@@ -57,16 +67,17 @@ function splitWikilinks(textNode: Text): RootContent[] {
       });
     }
 
-    // Wikilink becomes a standard link node with wiki:// URL scheme
-    const name = match[1];
+    // Wikilink becomes a standard link node with wiki:// URL scheme. The
+    // target travels in the URL; the visible label is the link text.
+    const { target, label } = parseWikilink(match[1]);
     result.push({
       type: "link",
-      url: `wiki://${name}`,
+      url: `wiki://${target}`,
       title: null,
       children: [
         {
           type: "text",
-          value: name,
+          value: label,
         },
       ],
     });

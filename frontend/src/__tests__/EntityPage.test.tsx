@@ -1,15 +1,17 @@
 import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import type { Mock } from "vitest";
 import EntityPage from "@/pages/EntityPage";
 import { useWorlds } from "@/hooks/useWorlds";
-import { useBacklinks } from "@/hooks/useBacklinks";
+import { useGraphEntities } from "@/hooks/useGraphEntities";
 import { fetchConflicts } from "@/api/conflicts";
 import type { ConflictsResponse, WorldConflict } from "@/api/conflicts";
+import { tEs } from "@/__tests__/i18nTestUtils";
 
 vi.mock("@/hooks/useWorlds", () => ({ useWorlds: vi.fn() }));
-vi.mock("@/hooks/useBacklinks", () => ({ useBacklinks: vi.fn() }));
+vi.mock("@/hooks/useGraphEntities", () => ({ useGraphEntities: vi.fn() }));
 vi.mock("@/components/organisms/EntityDetail", () => ({
   EntityDetail: () => <div data-testid="entity-detail" />,
 }));
@@ -72,6 +74,7 @@ function renderPage() {
 describe("EntityPage conflict indicator", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    sessionStorage.clear();
     (useWorlds as Mock).mockReturnValue({
       worlds: [{ name: "vibrantes" }],
       isLoading: false,
@@ -79,7 +82,8 @@ describe("EntityPage conflict indicator", () => {
       error: null,
       mutate: vi.fn(),
     });
-    (useBacklinks as Mock).mockReturnValue({
+    (useGraphEntities as Mock).mockReturnValue({
+      entities: [],
       links: [],
       isLoading: false,
       error: null,
@@ -121,5 +125,50 @@ describe("EntityPage conflict indicator", () => {
     expect(
       screen.queryByTestId("entity-conflict-banner"),
     ).not.toBeInTheDocument();
+  });
+
+  it("shows the Relaciones tab with the read-only relations block", async () => {
+    (useGraphEntities as Mock).mockReturnValue({
+      entities: [
+        {
+          id: "A",
+          name: "Alfa",
+          type: "lugar",
+          path: "lore/alfa.md",
+          status: "stable",
+          content: "",
+          forward_links: ["beta"],
+          backlinks: [],
+          relaciones: ["[[beta|Beta]]"],
+        },
+        {
+          id: "B",
+          name: "Beta",
+          type: "personaje",
+          path: "lore/beta.md",
+          status: "stable",
+          content: "",
+          forward_links: [],
+          backlinks: [],
+          relaciones: [],
+        },
+      ],
+      links: [],
+      isLoading: false,
+      error: null,
+      mutate: vi.fn(),
+    });
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByRole("tab", { name: tEs("tab.relaciones") }));
+
+    expect(
+      screen.getByText(tEs("relations.title")),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Beta/ })).toHaveAttribute(
+      "href",
+      "/wiki/vibrantes/entity/Beta",
+    );
   });
 });

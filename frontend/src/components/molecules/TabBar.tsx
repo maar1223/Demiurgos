@@ -15,7 +15,9 @@ export type SidebarTab = "asistente" | "contexto";
 
 const TABS: { id: SidebarTab; labelKey: MessageKey }[] = [
   { id: "asistente", labelKey: "tab.asistente" },
-  { id: "contexto", labelKey: "tab.contexto" },
+  // The internal id stays "contexto" so the persisted `sidebar-tab` value
+  // remains compatible; only the visible label is "Relaciones".
+  { id: "contexto", labelKey: "tab.relaciones" },
 ];
 
 interface TabBarProps {
@@ -26,14 +28,14 @@ interface TabBarProps {
 }
 
 /**
- * Two-button tab bar for sidebar panels: [Asistente] | [Contexto].
+ * Two-button tab bar for sidebar panels: [Asistente] | [Relaciones].
  *
  * Reads initial active state from `sessionStorage` key `sidebar-tab`,
  * falling back to `"asistente"`. Persists tab changes to sessionStorage
  * for cross-navigation persistence (spec EB3).
  *
  * Used in WikiEditor and EntityPage sidebars to switch between
- * the AI Assistant panel and the entity context panel.
+ * the AI Assistant panel and the entity relations panel.
  */
 export function TabBar({
   activeTab: controlledTab,

@@ -1481,6 +1481,10 @@ export const messages = {
     "entityPage.noEntityConnections":
       "Carga una entidad para ver sus conexiones.",
     "entityPage.noConnections": "Sin conexiones registradas.",
+    "relations.title": "Relaciones de esta ficha",
+    "relations.empty": "Esta ficha no tiene relaciones todavía.",
+    "relations.error": "Error al cargar las relaciones.",
+    "relations.unresolved": "Sin resolver",
     "worldworkshop.intro":
       "Construye tu mundo y mantenlo conectado: lore y personajes, con creación de personajes guiada y exportación de ficha a PDF.",
     "worldworkshop.import": "Importar contenido",
@@ -2194,6 +2198,10 @@ export const messages = {
     "entitySearch.noResults": "Sin resultados",
     "entitySearch.idle": "Escribe para buscar entidades del mundo.",
     "entitySearch.idleHint": "Haz clic en un resultado para insertar un wikilink.",
+    "entitySearch.flowHint":
+      "Busca la ficha destino, entra en modo edición, coloca el cursor en el cuerpo y haz clic en un resultado para insertar el wikilink.",
+    "entitySearch.readOnlyHint":
+      "Entra en modo edición para insertar wikilinks en el cuerpo de la ficha.",
     "entitySearch.resultsAria": "Resultados de búsqueda",
     "entitySearch.connectionSingular": "conexión",
     "entitySearch.connectionPlural": "conexiones",
@@ -2212,7 +2220,7 @@ export const messages = {
     "lens.catalogoTotal": "Catálogo total",
     "lens.aria": "Lente de la biblioteca",
     "tab.asistente": "Asistente",
-    "tab.contexto": "Contexto",
+    "tab.relaciones": "Relaciones",
     "tab.aria": "Panel lateral",
     "tab.autoWiden.aria": "Ensanchado automático del asistente",
     "tab.autoWiden.on":
@@ -4135,6 +4143,10 @@ export const messages = {
     "entityPage.connections": "Connections ({count})",
     "entityPage.noEntityConnections": "Load an entity to view its connections.",
     "entityPage.noConnections": "No registered connections.",
+    "relations.title": "Relations of this ficha",
+    "relations.empty": "This ficha has no relations yet.",
+    "relations.error": "Error loading relations.",
+    "relations.unresolved": "Unresolved",
     "worldworkshop.intro":
       "Build your world and keep it connected: lore and characters, with guided character creation and ficha export to PDF.",
     "worldworkshop.import": "Import content",
@@ -4847,6 +4859,10 @@ export const messages = {
     "entitySearch.noResults": "No results",
     "entitySearch.idle": "Type to search the world's entities.",
     "entitySearch.idleHint": "Click a result to insert a wikilink.",
+    "entitySearch.flowHint":
+      "Search for the destination ficha, enter edit mode, place the cursor in the body and click a result to insert the wikilink.",
+    "entitySearch.readOnlyHint":
+      "Enter edit mode to insert wikilinks into the ficha body.",
     "entitySearch.resultsAria": "Search results",
     "entitySearch.connectionSingular": "connection",
     "entitySearch.connectionPlural": "connections",
@@ -4865,7 +4881,7 @@ export const messages = {
     "lens.catalogoTotal": "Full catalogue",
     "lens.aria": "Library lens",
     "tab.asistente": "Assistant",
-    "tab.contexto": "Context",
+    "tab.relaciones": "Relations",
     "tab.aria": "Side panel",
     "tab.autoWiden.aria": "Assistant auto-widen",
     "tab.autoWiden.on":

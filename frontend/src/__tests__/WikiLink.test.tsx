@@ -6,7 +6,7 @@ import { MarkdownBody } from "@/components/organisms/MarkdownViewer";
 
 vi.mock("@/api/graph", () => ({
   searchEntities: vi.fn(async (_mundo: string, query: string) =>
-    query === "El Muelle Alto"
+    query === "El Muelle Alto" || query === "el-muelle-alto"
       ? [{ name: "El Muelle Alto", path: "lore/ciudad/el-muelle-alto.md" }]
       : [],
   ),
@@ -48,6 +48,65 @@ describe("wikilinks in MarkdownBody", () => {
     await user.click(link);
 
     expect(screen.getByTestId("entity-route")).toBeInTheDocument();
+  });
+
+  it("renders an alias wikilink by label and resolves it by target", async () => {
+    render(
+      <MemoryRouter
+        initialEntries={["/wiki/Marescalia/lore/ciudad/la-plaza.md"]}
+      >
+        <Routes>
+          <Route
+            path="/wiki/:mundo/lore/*"
+            element={
+              <MarkdownBody
+                content={"Ver [[el-muelle-alto|El Muelle Alto]]."}
+                mundo="Marescalia"
+              />
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const link = await screen.findByRole("link", {
+      name: "El Muelle Alto",
+    });
+    expect(link).toHaveAttribute(
+      "href",
+      "/wiki/Marescalia/entity/El%20Muelle%20Alto",
+    );
+    expect(screen.queryByText(/el-muelle-alto/)).not.toBeInTheDocument();
+  });
+
+  it("shows a dead alias wikilink with the label struck through and Crear", async () => {
+    render(
+      <MemoryRouter
+        initialEntries={["/wiki/Marescalia/lore/ciudad/la-plaza.md"]}
+      >
+        <Routes>
+          <Route
+            path="/wiki/:mundo/lore/*"
+            element={
+              <MarkdownBody
+                content={"Ver [[fantasma|El Fantasma]]."}
+                mundo="Marescalia"
+              />
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const label = await screen.findByText("El Fantasma", {
+      selector: "span.line-through",
+    });
+    expect(label).toBeInTheDocument();
+    const create = screen.getByRole("link", { name: /crear/i });
+    expect(create).toHaveAttribute(
+      "href",
+      "/wiki/Marescalia/entity/fantasma",
+    );
   });
 
   it("keeps sanitizing unsafe protocols in normal markdown links", () => {

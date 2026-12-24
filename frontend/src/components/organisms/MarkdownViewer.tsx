@@ -1,7 +1,7 @@
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Components } from "react-markdown";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { cn, encodePathSegment } from "@/lib/utils";
 import { remarkWikiLink } from "@/lib/remarkWikiLink";
@@ -25,6 +25,15 @@ export type ImageFit = "contain" | "cover";
  */
 function markdownUrlTransform(url: string): string {
   return url.startsWith("wiki://") ? url : defaultUrlTransform(url);
+}
+
+/** Flatten react-markdown link children (text nodes) into the visible label. */
+function textOf(node: ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") {
+    return String(node);
+  }
+  if (Array.isArray(node)) return node.map(textOf).join("");
+  return "";
 }
 
 // Ficha paths the assistant cites in a ``Fuentes:`` line. Only the content
@@ -189,8 +198,11 @@ export function MarkdownBody({
         } catch {
           /* keep the raw name when it is not valid percent-encoding */
         }
+        // The URL carries the resolution target; the link text is the visible
+        // label (`[[target|Label]]`), falling back to the target itself.
+        const label = textOf(children).trim() || name;
         return (
-          <WikiLink name={name} mundo={mundo ?? ""} />
+          <WikiLink name={name} label={label} mundo={mundo ?? ""} />
         );
       }
       // Standard external/internal link — render as normal anchor

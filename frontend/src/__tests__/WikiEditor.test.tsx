@@ -27,6 +27,12 @@ vi.mock("@/hooks/useEntitySearch", () => ({
   useEntitySearch: vi.fn(),
 }));
 
+// The Relaciones sidebar derives the read-only block from the graph; mock the
+// hook so these tests never hit the network.
+vi.mock("@/hooks/useGraphEntities", () => ({
+  useGraphEntities: vi.fn(),
+}));
+
 // Mock the image hooks — the editor mounts useImageUpload on every render
 // and the picker uses useImages; without mocks the real SWR fetches would
 // hit the network in tests.
@@ -187,6 +193,7 @@ import { useWorlds } from "@/hooks/useWorlds";
 import { useFileTree } from "@/hooks/useFileTree";
 import { useFileContent } from "@/hooks/useFileContent";
 import { useEntitySearch } from "@/hooks/useEntitySearch";
+import { useGraphEntities } from "@/hooks/useGraphEntities";
 import { useImages, useImageUpload } from "@/hooks/useImages";
 import {
   saveFile,
@@ -355,6 +362,14 @@ describe("WikiEditor", () => {
 
     (useEntitySearch as Mock).mockReturnValue({
       results: [],
+      isLoading: false,
+      error: null,
+      mutate: vi.fn(),
+    });
+
+    (useGraphEntities as Mock).mockReturnValue({
+      entities: [],
+      links: [],
       isLoading: false,
       error: null,
       mutate: vi.fn(),
@@ -1109,9 +1124,10 @@ describe("WikiEditor", () => {
     expect(screen.queryByTestId("live-diff-editor")).not.toBeInTheDocument();
   });
 
-  it("inserts a wikilink from the Contexto panel while the preview is open", async () => {
+  it("inserts a portable alias wikilink from the Relaciones panel while the preview is open", async () => {
     (useFileContent as Mock).mockReturnValue({
       file: mockFileContent,
+      revision: mockFileContent.revision,
       isLoading: false,
       error: null,
       mutate: vi.fn(),
@@ -1135,7 +1151,7 @@ describe("WikiEditor", () => {
     });
 
     // TabBar persists the active tab to sessionStorage under "sidebar-tab" —
-    // reset so the default tab is "asistente" and clicking "Contexto" is
+    // reset so the default tab is "asistente" and clicking "Relaciones" is
     // deterministic
     sessionStorage.clear();
 
@@ -1153,16 +1169,66 @@ describe("WikiEditor", () => {
       screen.queryByRole("textbox", { name: /editor de contenido/i }),
     ).not.toBeInTheDocument();
 
-    // Switch to the Contexto panel and search for an entity
-    await user.click(screen.getByRole("tab", { name: "Contexto" }));
+    // Switch to the Relaciones panel and search for an entity
+    await user.click(screen.getByRole("tab", { name: tEs("tab.relaciones") }));
     const searchInput = screen.getByRole("textbox", { name: /buscar entidad/i });
     await user.type(searchInput, "Kael");
 
-    // Click the result — the wikilink must go through the live diff's
-    // imperative handle (regression: it used to be a no-op while the
+    // Click the result — the portable wikilink must go through the live
+    // diff's imperative handle (regression: it used to be a no-op while the
     // preview replaced the textarea).
     await user.click(screen.getByRole("option", { name: /kael thornwood/i }));
-    expect(insertTextMock).toHaveBeenCalledWith("[[Kael Thornwood]]");
+    expect(insertTextMock).toHaveBeenCalledWith("[[kael|Kael Thornwood]]");
+  });
+
+  it("does not insert a wikilink in read mode but keeps the query for edit mode", async () => {
+    (useFileContent as Mock).mockReturnValue({
+      file: mockFileContent,
+      revision: mockFileContent.revision,
+      isLoading: false,
+      error: null,
+      mutate: vi.fn(),
+    });
+    (useEntitySearch as Mock).mockReturnValue({
+      results: [
+        {
+          name: "Kael Thornwood",
+          path: "personajes/kael.md",
+          type: "personaje",
+          title: "Kael Thornwood",
+          description: "",
+          tags: [],
+          link_count: 1,
+          score: 1,
+        },
+      ],
+      isLoading: false,
+      error: null,
+      mutate: vi.fn(),
+    });
+    sessionStorage.clear();
+
+    const user = userEvent.setup();
+    renderWikiEditor(["/wiki/Vibrantes/lore/capitulos/cap1.md"]);
+
+    await user.click(screen.getByRole("tab", { name: tEs("tab.relaciones") }));
+    const searchInput = screen.getByRole("textbox", { name: /buscar entidad/i });
+    await user.type(searchInput, "Kael");
+
+    const option = screen.getByRole("option", { name: /kael thornwood/i });
+    expect(option).toBeDisabled();
+    await user.click(option);
+    expect(insertTextMock).not.toHaveBeenCalled();
+
+    // Entering edit mode keeps the search query and enables insertion.
+    await user.click(screen.getByRole("button", { name: /editar/i }));
+    expect(searchInput).toHaveValue("Kael");
+    await user.click(screen.getByRole("option", { name: /kael thornwood/i }));
+
+    const textarea = screen.getByRole("textbox", {
+      name: /editor de contenido/i,
+    }) as HTMLTextAreaElement;
+    expect(textarea.value).toContain("[[kael|Kael Thornwood]]");
   });
 
   // ── Image gallery flow: picker only from the editing toolbar ──
