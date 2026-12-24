@@ -591,11 +591,19 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
       - name: Download every packaged artifact
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           pattern: package-*
           merge-multiple: true
+      - name: Build bilingual release notes
+        run: |
+          set -euo pipefail
+          notes_file="$RUNNER_TEMP/release-notes.md"
+          python3 .github/scripts/release_notes.py --tag "${GITHUB_REF_NAME}" --output "$notes_file"
+          printf 'RELEASE_NOTES_FILE=%s\n' "$notes_file" >> "$GITHUB_ENV"
       - name: Classify the release (Beta gate)
         run: |
           set -euo pipefail
@@ -753,7 +761,7 @@ jobs:
             install.sh install.ps1 \
             $prerelease_flag \
             --title "Demiurgos ${tag}" \
-            --notes "Versioned artifact release for the one-command install flow. The channel tree lives on the public branch (raw.githubusercontent.com/maar1223/demiurgos-releases/main); this release mirrors the same artifacts for traceability. SHA256SUMS is minisign-signed (SHA256SUMS.minisig) and covers uv-shas.env, the scripts and every payload. The anonymous post-publish smoke installs from the public branch and gates the channel pointer (stable: latest; beta: latest-beta; S5-5, S0)."
+            --notes-file "$RELEASE_NOTES_FILE"
 
   smoke:
     name: Post-publish anonymous smoke (public raw channel)

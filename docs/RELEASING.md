@@ -168,6 +168,25 @@ Al empujar el tag, el robot arma, firma y sube la versión, y acomoda el canal.
 Si el chequeo automático falla, **no se publica** (y una beta nunca pisa el canal
 **Recomendado**). El comportamiento vive en `.github/workflows/release.yml`.
 
+## Notas de la versión
+
+El cuerpo del Release lo arma el workflow con las notas bilingües de los commits
+incluidos entre el tag anterior y el nuevo. Cada commit que cambia algo visible
+para el usuario (aplicación, instaladores o lanzadores) lleva dos trailers al
+final del mensaje:
+
+```text
+Release-Note-ES: Resumen breve en español neutro.
+Release-Note-EN: Short English summary.
+```
+
+Los commits solo de documentación, tests, CI o refactors internos no llevan
+trailers. El workflow publica las secciones `## Notas de la versión` y
+`## Release notes`; la web pública las lee para `/cambios/` y `/en/changes/`.
+Si un commit trae un trailer sin su par, el paso de notas falla y el release no
+se publica; si no hay ninguna nota en el rango, se usa una línea genérica en
+ambos idiomas.
+
 ## Avisos de terceros
 
 Cada artefacto incluye `third-party/hermes/LICENSE` con el aviso MIT de Hermes

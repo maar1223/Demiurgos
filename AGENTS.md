@@ -267,3 +267,17 @@ Protocolo completo: skill `skills/release-protocol/SKILL.md` y `docs/RELEASING.m
 - Formato `v0.MINOR.PATCH` mientras Demiurgos esté en Alfa.
 - Canal automático por `beta` en el nombre; publicar = tag + push.
 - **Nunca publicar sin pedido explícito del Owner.**
+- Notas de versión bilingües: todo commit con un cambio visible para el usuario
+  (app, instaladores, launcher) termina con dos trailers en texto plano:
+
+  ```text
+  Release-Note-ES: Resumen breve en español neutro.
+  Release-Note-EN: Short English summary.
+  ```
+
+  El workflow de release junta esos pares entre el tag anterior y el nuevo y
+  publica un Release con las secciones `## Notas de la versión` y
+  `## Release notes`; la web las muestra en `/cambios/` y `/en/changes/`.
+  Los commits solo de docs, tests, CI o refactors internos no llevan trailers.
+  Si un commit trae un trailer sin su par, el release falla en el paso de notas;
+  si ningún commit del rango trae notas, se publica una línea genérica bilingüe.
