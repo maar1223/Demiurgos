@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -475,7 +476,8 @@ function ChatScreen({
   const [consentMethodTouched, setConsentMethodTouched] = useState(false);
   const [consentPath, setConsentPath] = useState<"explore" | "fields">("explore");
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
+  const lastUserMessageRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
 
   // Assistant health BEFORE the turn: the panel tells the Author that the
@@ -601,10 +603,24 @@ function ChatScreen({
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, []);
 
-  useEffect(() => {
-    try {
-      messagesEndRef.current?.scrollIntoView?.({ behavior: "smooth" });
-    } catch { /* jsdom */ }
+  // Reading a long answer starts at the question that prompted it: align the
+  // latest user bubble with the top of the transcript before paint instead of
+  // scrolling to the bottom of the assistant response (which hid its first
+  // paragraphs above the fold). Driving the scroll container directly is
+  // deterministic — scrollIntoView could be interrupted or clamped while the
+  // answer was still mounting. With no user message yet, show the end.
+  useLayoutEffect(() => {
+    const container = messagesContainerRef.current;
+    if (!container) return;
+    const anchor = lastUserMessageRef.current;
+    if (anchor) {
+      const containerTop = container.getBoundingClientRect().top;
+      const anchorTop = anchor.getBoundingClientRect().top;
+      const target = container.scrollTop + (anchorTop - containerTop) - 12;
+      container.scrollTop = Math.max(0, target);
+      return;
+    }
+    container.scrollTop = container.scrollHeight;
   }, [activeSession?.messages, isSending]);
 
   const { language: appLanguage, t } = useAppLanguage();
@@ -658,6 +674,14 @@ function ChatScreen({
             message.content.trim() !== guidedPendingQuestion,
         )
       : storedMessages;
+  // The bubble that anchors the transcript scroll: the latest user turn.
+  let lastUserMessageIndex = -1;
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    if (messages[i].role === "user") {
+      lastUserMessageIndex = i;
+      break;
+    }
+  }
   // Consent-accepted sessions carry their first question in
   // `guided.pending_question`; older stored sessions may not have it in the
   // top-level list. Render it as the assistant bubble unless it is already
@@ -911,6 +935,21 @@ function ChatScreen({
     if (proposal) await onGuidedReview(proposal);
   }, [isSending, onGuidedReview, requestGuidedReview]);
 
+  // Header: the conversation title (derived from the first message) names
+  // the chat; the subtitle carries the live context instead of repeating the
+  // product label the sidebar tab already shows.
+  const headerTitle =
+    activeSession?.title?.trim() || t("assistant.header.newChat");
+  const headerSubtitle = isSending
+    ? t("assistant.activity.queryingSources")
+    : activeSession?.guided
+      ? t("assistant.header.guidedContext")
+      : mundo
+        ? filePath
+          ? `${mundo} · ${filePath}`
+          : mundo
+        : t("assistant.header.globalContext");
+
   return (
     <>
       {/* Header */}
@@ -927,11 +966,14 @@ function ChatScreen({
             <Icon name="lightbulb" size={14} />
           </button>
           <div className="min-w-0">
-            <h2 className="text-body font-medium text-primary truncate">
-              {t("assistant.header.title")}
+            <h2
+              className="text-body font-medium text-primary truncate"
+              title={headerTitle}
+            >
+              {headerTitle}
             </h2>
-            <p className="text-xs text-muted truncate">
-              {mundo ?? t("assistant.header.globalContext")}
+            <p className="text-xs text-muted truncate" title={headerSubtitle}>
+              {headerSubtitle}
             </p>
           </div>
         </div>
@@ -996,7 +1038,10 @@ function ChatScreen({
       ) : null}
 
       {/* Messages area */}
-      <div className="flex-1 overflow-y-auto px-4 py-4">
+      <div
+        ref={messagesContainerRef}
+        className="flex-1 overflow-y-auto px-4 py-4"
+      >
         {messages.length === 0 && !isSending && (
           <div className="flex h-full flex-col items-center justify-center text-center">
             <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-action/10 text-action">
@@ -1040,6 +1085,7 @@ function ChatScreen({
            {messages.map((msg, i) => (
             <div
               key={i}
+              ref={i === lastUserMessageIndex ? lastUserMessageRef : undefined}
               className={cn(
                 "flex",
                 msg.role === "user" ? "justify-end" : "justify-start",
@@ -1474,8 +1520,6 @@ function ChatScreen({
           {ACTIVITY_EVIDENCE_UI_ENABLED && isSending && showActivityEvidence && (
             <ActivityEvidence activity={activity} evidence={evidence} isSending={isSending} />
           )}
-
-          <div ref={messagesEndRef} />
         </div>
       </div>
 

@@ -3640,3 +3640,142 @@ describe("AIAssistantSidebar citation links", () => {
     );
   });
 });
+
+describe("AIAssistantSidebar scroll anchoring", () => {
+  beforeEach(() => {
+    useAppLanguageMock.mockReturnValue(lang("es"));
+  });
+
+  it("aligns the latest user bubble to the top when the response arrives", () => {
+    const base = createSessionsState();
+    useSessionsMock.mockReturnValue(base);
+    const { rerender } = render(<AIAssistantSidebar mundo="Vibrantes" />);
+
+    const anchor =
+      (screen
+        .getAllByText("Revise the opening")
+        .map((el) => el.closest(".justify-end"))
+        .find(Boolean) as HTMLElement | null) ?? null;
+    const container = anchor?.closest(
+      ".overflow-y-auto",
+    ) as HTMLElement | null;
+    expect(anchor).not.toBeNull();
+    expect(container).not.toBeNull();
+    if (!anchor || !container) return;
+
+    // Simulate layout: the question bubble sits 500px below the viewport top.
+    vi.spyOn(container, "getBoundingClientRect").mockReturnValue({
+      top: 100,
+    } as DOMRect);
+    vi.spyOn(anchor, "getBoundingClientRect").mockReturnValue({
+      top: 600,
+    } as DOMRect);
+    container.scrollTop = 40;
+
+    useSessionsMock.mockReturnValue(
+      createSessionsState({
+        activeSession: {
+          ...base.activeSession!,
+          messages: [
+            ...base.activeSession!.messages,
+            {
+              role: "assistant",
+              content: "Una respuesta muy larga ".repeat(200),
+            },
+          ],
+        },
+        isSending: false,
+      }),
+    );
+    rerender(<AIAssistantSidebar mundo="Vibrantes" />);
+
+    // scrollTop (40) + delta (600 - 100) - 12px breathing margin.
+    expect(container.scrollTop).toBe(528);
+  });
+});
+
+describe("AIAssistantSidebar conversation header", () => {
+  beforeEach(() => {
+    useAppLanguageMock.mockReturnValue(lang("es"));
+  });
+
+  it("shows the conversation title and the current ficha context", () => {
+    useSessionsMock.mockReturnValue(createSessionsState());
+    render(
+      <AIAssistantSidebar
+        mundo="Vibrantes"
+        section="personajes"
+        filePath="ilse-farera.md"
+      />,
+    );
+
+    expect(
+      screen.getByRole("heading", { name: "Revise the opening" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Vibrantes · ilse-farera.md")).toBeInTheDocument();
+    expect(
+      screen.queryByText(tEs("assistant.header.title")),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows guided creation as the live context during a guided session", () => {
+    useSessionsMock.mockReturnValue(
+      createSessionsState({
+        activeSession: {
+          id: "session-42",
+          title: "Create a character",
+          messages: [],
+          createdAt: 1,
+          guided: {
+            protocol_version: "guided-character-v1",
+            session_id: "guided-42",
+            world: "Vibrantes",
+            phase: "conversation",
+            mode: "full",
+            depth: "standard",
+            revision: 7,
+            path: "fields",
+            pending_question: null,
+            messages: [],
+            candidate: {
+              accepted_canon: { identidad: { value: { nombre: "Hesia" } } },
+              proposals: { oficio: "repara Dvins" },
+              unresolved_references: [],
+              conflicts: [],
+            },
+            proposal: null,
+            can_save_partial: true,
+            field_progress: {
+              nivel: "2º",
+              index: 4,
+              total: 21,
+              key: "edad",
+              label: "Edad",
+              hint: "Los años que lleva viva.",
+              examples: [],
+              optional: false,
+              covered: ["nombre", "deseo"],
+              skipped: [],
+              complete: false,
+            },
+          },
+        },
+      }),
+    );
+
+    render(<AIAssistantSidebar mundo="Vibrantes" />);
+
+    expect(
+      screen.getByText(tEs("assistant.header.guidedContext")),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the live query status while a turn is in flight", () => {
+    useSessionsMock.mockReturnValue(createSessionsState({ isSending: true }));
+    render(<AIAssistantSidebar mundo="Vibrantes" />);
+
+    expect(
+      screen.getByText(tEs("assistant.activity.queryingSources")),
+    ).toBeInTheDocument();
+  });
+});
