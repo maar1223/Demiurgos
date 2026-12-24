@@ -633,7 +633,7 @@ remove_legacy_desktop_entry() {
         base="$(basename "$entry")"
         [ "$base" = "demiurgos.desktop" ] || continue
         if grep -q '^Name=Demiurgos$' "$entry" 2>/dev/null \
-            && grep -q 'start-demiurgos\.sh\|/bin/demiurgos\|scripts/demiurgos' "$entry" 2>/dev/null; then
+            && grep -q 'start-demiurgos\|/bin/demiurgos\|scripts/demiurgos' "$entry" 2>/dev/null; then
             rm -f "$entry" 2>/dev/null || true
         fi
     done
@@ -650,12 +650,16 @@ install_desktop_entry() {
     menu_dir="$(applications_dir)"
     mkdir -p "$menu_dir" 2>/dev/null \
         || { warn "cannot create $menu_dir; the applications menu entry is skipped"; return 0; }
+    # Remove the legacy lowercase entry BEFORE writing the new one: on a
+    # case-insensitive filesystem the redirect below would otherwise overwrite
+    # that same file (stored lowercase) and the cleanup would delete the fresh
+    # entry.
+    remove_legacy_desktop_entry "$menu_dir"
     entry="$(install_entrypoint || printf '%s' "$app_root/scripts/start-demiurgos.sh")"
     sed -e "s|@PROJECT_ROOT@|$app_root|g" -e "s|@LAUNCHER_ENTRY@|$entry|g" \
         "$template" > "$menu_dir/Demiurgos.desktop" 2>/dev/null \
         || { warn "cannot write the applications menu entry; skipped"; return 0; }
     chmod 0644 "$menu_dir/Demiurgos.desktop" 2>/dev/null || true
-    remove_legacy_desktop_entry "$menu_dir"
     printf 'install-demiurgos: applications menu entry at %s/Demiurgos.desktop\n' "$menu_dir" >&2
 }
 
@@ -689,11 +693,14 @@ install_desktop_icon() {
         || { warn "no Desktop folder ($desktop_dir); the desktop icon is skipped"; return 0; }
     entry="$(install_entrypoint || printf '%s' "$app_root/scripts/start-demiurgos.sh")"
     target="$desktop_dir/Demiurgos.desktop"
+    # Remove the legacy lowercase entry BEFORE writing the new one (the write
+    # below is a redirect; on a case-insensitive FS it would reuse the legacy
+    # file's lowercase name and the cleanup would delete the fresh entry).
+    remove_legacy_desktop_entry "$desktop_dir"
     sed -e "s|@PROJECT_ROOT@|$app_root|g" -e "s|@LAUNCHER_ENTRY@|$entry|g" \
         "$template" > "$target" 2>/dev/null \
         || { warn "cannot write the desktop icon; skipped"; return 0; }
     chmod 0755 "$target" 2>/dev/null || true
-    remove_legacy_desktop_entry "$desktop_dir"
     if command -v gio >/dev/null 2>&1; then
         gio set "$target" metadata::trusted true 2>/dev/null \
             || warn "gio could not mark the desktop icon trusted; the file manager may ask once"

@@ -196,7 +196,7 @@ def test_install_removes_the_legacy_lowercase_desktop_entry(tmp_path):
     legacy = desktop / "demiurgos.desktop"
     legacy.write_text(
         "[Desktop Entry]\nName=Demiurgos\n"
-        "Exec=/home/x/.demiurgos/current/scripts/start-demiurgos.sh start\n",
+        "Exec=/home/x/.demiurgos/current/scripts/start-demiurgos-linux.sh start\n",
         encoding="utf-8",
     )
     unrelated = desktop / "otro.desktop"
@@ -208,6 +208,26 @@ def test_install_removes_the_legacy_lowercase_desktop_entry(tmp_path):
     assert not legacy.exists()
     assert unrelated.is_file()
     assert (desktop / MENU_NAME).is_file()
+
+
+def test_legacy_cleanup_runs_before_writing_the_new_entries():
+    """On a case-insensitive FS the redirect would reuse the legacy lowercase
+    file; the cleanup must run BEFORE the new entry is written or it deletes
+    the fresh entry (independent verifier blocker, 2026-12-23)."""
+    launcher = _text(PORTABLE_LAUNCHER)
+    assert launcher.index('remove_legacy_desktop_entry "$menu_dir"') < launcher.index(
+        '> "$menu_dir/Demiurgos.desktop"'
+    )
+    assert launcher.index('remove_legacy_desktop_entry "$icon_dir"') < launcher.index(
+        '> "$icon_dir/Demiurgos.desktop"'
+    )
+    installer = _text(INSTALLER)
+    assert installer.index('remove_legacy_desktop_entry "$menu_dir"') < installer.index(
+        '> "$menu_dir/Demiurgos.desktop"'
+    )
+    assert installer.index('remove_legacy_desktop_entry "$desktop_dir"') < installer.index(
+        '> "$target"'
+    )
 
 
 @_POSIX_BASH

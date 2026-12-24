@@ -1022,7 +1022,7 @@ remove_legacy_desktop_entry() {
         base="$(basename "$entry")"
         [ "$base" = "demiurgos.desktop" ] || continue
         if grep -q '^Name=Demiurgos$' "$entry" 2>/dev/null \
-            && grep -q 'start-demiurgos\.sh\|/bin/demiurgos\|scripts/demiurgos' "$entry" 2>/dev/null; then
+            && grep -q 'start-demiurgos\|/bin/demiurgos\|scripts/demiurgos' "$entry" 2>/dev/null; then
             rm -f "$entry" 2>/dev/null || true
         fi
     done
@@ -1035,11 +1035,15 @@ install_desktop() {
     mkdir -p "$menu_dir"
     # Substitute the app-root placeholder so the entry survives moves and
     # upgrades: APP_ROOT is the logical `current` path, not a version dir.
+    # Remove the legacy lowercase entry BEFORE writing the new one: on a
+    # case-insensitive filesystem the redirect would otherwise overwrite that
+    # same file (keeping the lowercase name) and the cleanup would delete the
+    # fresh entry.
+    remove_legacy_desktop_entry "$menu_dir"
     entry="$(resolve_entrypoint)"
     sed -e "s|@PROJECT_ROOT@|$APP_ROOT|g" -e "s|@LAUNCHER_ENTRY@|$entry|g" \
         "$DESKTOP_SOURCE" > "$menu_dir/Demiurgos.desktop"
     chmod 0644 "$menu_dir/Demiurgos.desktop"
-    remove_legacy_desktop_entry "$menu_dir"
     printf 'Installed: %s/Demiurgos.desktop\n' "$menu_dir"
     [ "$with_icon" = "1" ] || return 0
     icon_dir="$(desktop_dir)"
@@ -1049,11 +1053,11 @@ install_desktop() {
     fi
     # A read-only or otherwise unwritable Desktop must not fail `install`: the
     # menu entry is already written and the icon was never a requirement.
+    remove_legacy_desktop_entry "$icon_dir"
     sed -e "s|@PROJECT_ROOT@|$APP_ROOT|g" -e "s|@LAUNCHER_ENTRY@|$entry|g" \
         "$DESKTOP_SOURCE" 2>/dev/null > "$icon_dir/Demiurgos.desktop" \
         || { printf 'Cannot write %s/Demiurgos.desktop; skipped the desktop icon.\n' "$icon_dir" >&2; return 0; }
     chmod 0755 "$icon_dir/Demiurgos.desktop"
-    remove_legacy_desktop_entry "$icon_dir"
     # Best effort: without the trust flag GNOME/Nautilus shows the entry as an
     # untrusted launcher that the user must allow once.
     if command -v gio >/dev/null 2>&1; then
