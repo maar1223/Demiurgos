@@ -30,8 +30,8 @@ scripts/install-local.sh --keep 3
 
 ## What it does
 
-1. Derives `<base>+local.<YYYYMMDD>.<HHMMSS>.<sha>[.dirty]` from the latest
-   git tag, the local clock and `HEAD`.
+1. Derives `<base>+local.<YYYYMMDD>.<HHMMSS>.<sha>[.dirty]` from the
+   release the checkout belongs to, the local clock and `HEAD`.
 2. Rebuilds `frontend/dist` when `frontend/src` is newer (or when forced).
 3. Assembles the **same payload the release workflow ships**: the
    `payload_manifest.json` allow-list, the explicit extras, `LICENSE`, and
@@ -47,6 +47,13 @@ The label is SemVer build metadata with the local date and time:
 `0.9.0+local.20261113.035500.059dc49`, or `...\.dirty` when tracked files have
 uncommitted changes. The timestamp makes every local build distinguishable at
 a glance.
+
+`<base>` is the release the checkout belongs to: the **earliest tag whose
+history already contains `HEAD`** (a branch tip that is already merged into a
+release, or a checkout sitting on an ancestor of a later tag), so a branch
+merged in `v0.19.0` reports `0.19.0` instead of the older tag it was cut from.
+When no tag contains `HEAD` (unmerged work), it falls back to the latest tag
+reachable from `HEAD`; with no tags at all (shallow clones) it uses `0.0.0`.
 
 Build metadata never affects precedence, so the updater compares a local build
 **equal** to the same released version and does not nag with a bogus "update

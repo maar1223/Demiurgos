@@ -11,7 +11,10 @@
 #     (default-deny allow-list) + the explicit extras the workflow ships +
 #     frontend/dist + requirements.lock. What you test locally is what ships.
 #   - The version is SemVer build metadata: <base>+local.<sha>[.dirty], where
-#     <base> is the latest tag and may carry a prerelease (v0.14.0-beta.1).
+#     <base> is the release this checkout belongs to: the earliest tag whose
+#     history already contains HEAD (a merged branch tip, or a checkout
+#     sitting on an ancestor of a later release), else the latest tag
+#     reachable from HEAD, and may carry a prerelease (v0.14.0-beta.1).
 #     Build metadata never affects precedence, so the updater compares it EQUAL
 #     to the same released version and never nags with a bogus update.
 #   - The venv is created per version with the pinned uv and the hash-locked
@@ -100,10 +103,18 @@ export UV_PYTHON_INSTALL_DIR
     || fail "frontend/ is missing at $REPO_ROOT"
 
 # --- version label ---------------------------------------------------------
-# A shallow CI checkout has no tags, so `git describe` exits 128. Fall back to
-# 0.0.0 — valid SemVer build metadata that never claims a release base — so
-# the plan and the dry run stay usable everywhere.
-base="$(git -C "$REPO_ROOT" describe --tags --abbrev=0 2>/dev/null | sed 's/^v//' || true)"
+# Prefer the earliest tag whose history already contains HEAD: a branch tip
+# merged into a release must report the release that shipped it (v0.19.0),
+# not the older tag it was cut from — `git describe` only sees tags reachable
+# FROM HEAD, so it kept reporting the old base for stale-but-merged branches.
+# With no containing tag (unmerged work, or a shallow CI checkout with no
+# tags) fall back to the latest tag reachable from HEAD, then to 0.0.0.
+base="$(git -C "$REPO_ROOT" tag --contains HEAD --sort=v:refname 2>/dev/null | head -n 1 || true)"
+if [ -z "$base" ]; then
+    base="$(git -C "$REPO_ROOT" describe --tags --abbrev=0 2>/dev/null | sed 's/^v//' || true)"
+else
+    base="${base#v}"
+fi
 if [ -z "$base" ]; then
     base="0.0.0"
 fi

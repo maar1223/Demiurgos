@@ -103,7 +103,10 @@ def test_tagless_checkout_falls_back_to_zero_base(tmp_path: Path) -> None:
     stub = stub_dir / "git"
     stub.write_text(
         "#!/bin/sh\n"
-        'case "$*" in *"describe --tags"*) exit 128 ;; esac\n'
+        'case "$*" in\n'
+        '  *"tag --contains"*) exit 0 ;;\n'
+        '  *"describe --tags"*) exit 128 ;;\n'
+        "esac\n"
         f'exec "{Path(real_git).as_posix()}" "$@"\n',
         encoding="utf-8",
     )
@@ -121,6 +124,75 @@ def test_tagless_checkout_falls_back_to_zero_base(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     assert VERSION_RE.search(result.stdout)
     assert "0.0.0+local." in result.stdout
+
+
+@_POSIX_BASH
+def test_merged_branch_uses_the_tag_that_contains_head(tmp_path: Path) -> None:
+    """A branch tip already merged into a release must report the release
+    that contains it (v0.19.0), not the older tag it was cut from (v0.17.0)."""
+    install_root = _fake_install_root(tmp_path)
+    real_git = shutil.which("git")
+    assert real_git
+    stub_dir = tmp_path / "git-stub"
+    stub_dir.mkdir()
+    stub = stub_dir / "git"
+    stub.write_text(
+        "#!/bin/sh\n"
+        'case "$*" in\n'
+        '  *"tag --contains HEAD"*) printf "v0.19.0\\n"; exit 0 ;;\n'
+        '  *"describe --tags --abbrev=0"*) printf "v0.17.0\\n"; exit 0 ;;\n'
+        "esac\n"
+        f'exec "{Path(real_git).as_posix()}" "$@"\n',
+        encoding="utf-8",
+    )
+    stub.chmod(0o755)
+
+    result = _run(
+        install_root,
+        tmp_path,
+        "--dry-run",
+        env_extra={
+            "PATH": f"{stub_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+        },
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "0.19.0+local." in result.stdout
+    assert "0.17.0+local." not in result.stdout
+
+
+@_POSIX_BASH
+def test_unmerged_branch_falls_back_to_reachable_tag(tmp_path: Path) -> None:
+    """With no tag containing HEAD (work not merged yet), keep the previous
+    rule: the latest tag reachable from HEAD."""
+    install_root = _fake_install_root(tmp_path)
+    real_git = shutil.which("git")
+    assert real_git
+    stub_dir = tmp_path / "git-stub"
+    stub_dir.mkdir()
+    stub = stub_dir / "git"
+    stub.write_text(
+        "#!/bin/sh\n"
+        'case "$*" in\n'
+        '  *"tag --contains HEAD"*) exit 0 ;;\n'
+        '  *"describe --tags --abbrev=0"*) printf "v0.17.0\\n"; exit 0 ;;\n'
+        "esac\n"
+        f'exec "{Path(real_git).as_posix()}" "$@"\n',
+        encoding="utf-8",
+    )
+    stub.chmod(0o755)
+
+    result = _run(
+        install_root,
+        tmp_path,
+        "--dry-run",
+        env_extra={
+            "PATH": f"{stub_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+        },
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "0.17.0+local." in result.stdout
 
 
 @_POSIX_BASH
