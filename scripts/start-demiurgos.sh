@@ -1028,8 +1028,87 @@ remove_legacy_desktop_entry() {
     done
 }
 
+# macOS does not read freedesktop .desktop entries. The equivalent is a
+# minimal .app bundle in ~/Applications plus a Finder symlink on ~/Desktop.
+# macOS has no applications menu of its own; ~/Applications is indexed by
+# Launchpad/Spotlight and the Desktop symlink is the visible shortcut.
+# Both writers (`install-demiurgos.sh` and `start-demiurgos.sh install`) emit
+# the same bundle and alias.
+macos_app_bundle_dir() {
+    printf '%s\n' "$HOME/Applications/Demiurgos.app"
+}
+
+install_macos_app_bundle() {
+    local entry="$1" bundle contents macos version
+    bundle="$(macos_app_bundle_dir)"
+    contents="$bundle/Contents"
+    macos="$contents/MacOS"
+    mkdir -p "$macos" 2>/dev/null || return 1
+    version="$(printf '%s' "${DEMIURGOS_APP_VERSION:-1.0}" | tr -cd 'A-Za-z0-9._-')"
+    [ -n "$version" ] || version="1.0"
+    cat > "$contents/Info.plist" <<EOF || return 1
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>Demiurgos</string>
+    <key>CFBundleDisplayName</key><string>Demiurgos</string>
+    <key>CFBundleIdentifier</key><string>dev.demiurgos.launcher</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleExecutable</key><string>Demiurgos</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>${version}</string>
+    <key>LSMinimumSystemVersion</key><string>13.0</string>
+    <key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>
+EOF
+    {
+        printf '%s\n' '#!/bin/bash'
+        printf 'exec "%s" start\n' "$entry"
+    } > "$macos/Demiurgos" || return 1
+    chmod 0755 "$macos/Demiurgos" 2>/dev/null || true
+    return 0
+}
+
+install_macos_desktop_link() {
+    local bundle desktop link
+    bundle="$(macos_app_bundle_dir)"
+    desktop="$HOME/Desktop"
+    [ -d "$desktop" ] || return 1
+    link="$desktop/Demiurgos.app"
+    if [ -L "$link" ] || [ -f "$link" ]; then
+        rm -f "$link" 2>/dev/null || true
+    fi
+    if [ -e "$link" ] || [ -L "$link" ]; then
+        return 1
+    fi
+    ln -s "$bundle" "$link" 2>/dev/null || return 1
+    return 0
+}
+
 install_desktop() {
     local with_icon="$1" menu_dir="" icon_dir="" entry=""
+    if [ "$OS" = "Darwin" ]; then
+        entry="$(resolve_entrypoint)"
+        if ! install_macos_app_bundle "$entry"; then
+            printf 'Cannot write %s; skipped the macOS app bundle.\n' "$(macos_app_bundle_dir)" >&2
+            return 0
+        fi
+        printf 'Installed: %s\n' "$(macos_app_bundle_dir)"
+        [ "$with_icon" = "1" ] || return 0
+        if [ ! -d "$HOME/Desktop" ]; then
+            printf 'Desktop folder not found (%s/Desktop); skipped the desktop icon.\n' "$HOME" >&2
+            return 0
+        fi
+        if install_macos_desktop_link; then
+            printf 'Installed: %s/Desktop/Demiurgos.app\n' "$HOME"
+        else
+            printf 'Cannot write %s/Desktop/Demiurgos.app; skipped the desktop icon.\n' "$HOME" >&2
+        fi
+        return 0
+    fi
+    [ "$OS" = "Linux" ] || return 0
     [ -f "$DESKTOP_SOURCE" ] || { printf 'Desktop file missing: %s\n' "$DESKTOP_SOURCE" >&2; return 1; }
     menu_dir="$(applications_dir)"
     mkdir -p "$menu_dir"

@@ -186,7 +186,7 @@ El instalador verifica las firmas y los checksums antes de ejecutar nada. Tarda 
 | --- | --- |
 | **Linux** | Menú de aplicaciones → **Demiurgos**. Se abre el navegador. |
 | **Windows** | Menú Inicio → **Demiurgos**. Se abre el navegador. |
-| **macOS** | Todavía no hay acceso directo: ejecuta `~/.demiurgos/current/scripts/start-demiurgos.sh start` en Terminal. |
+| **macOS** | Aplicaciones → **Demiurgos** (en `~/Applications`) o el acceso directo del escritorio. Se abre el navegador. |
 
 La aplicación queda en `http://127.0.0.1:8000`; si el navegador no se abre solo, entra a esa dirección a mano.
 

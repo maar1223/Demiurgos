@@ -186,7 +186,7 @@ The installer verifies signatures and checksums before running anything. It take
 | --- | --- |
 | **Linux** | Applications menu → **Demiurgos**. The browser opens. |
 | **Windows** | Start menu → **Demiurgos**. The browser opens. |
-| **macOS** | There is no desktop shortcut yet: run `~/.demiurgos/current/scripts/start-demiurgos.sh start` in Terminal. |
+| **macOS** | Applications → **Demiurgos** (in `~/Applications`) or the Desktop shortcut. The browser opens. |
 
 The application is available at `http://127.0.0.1:8000`; if the browser does not open by itself, visit that address manually.
 

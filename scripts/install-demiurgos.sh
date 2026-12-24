@@ -639,9 +639,79 @@ remove_legacy_desktop_entry() {
     done
 }
 
+# macOS does not read freedesktop .desktop entries. The equivalent is a
+# minimal .app bundle in ~/Applications plus a Finder symlink on ~/Desktop.
+# macOS has no applications menu of its own; ~/Applications is indexed by
+# Launchpad/Spotlight and the Desktop symlink is the visible shortcut.
+# Both writers (`install-demiurgos.sh` and `start-demiurgos.sh install`) emit
+# the same bundle and alias.
+macos_app_bundle_dir() {
+    printf '%s\n' "$HOME/Applications/Demiurgos.app"
+}
+
+install_macos_app_bundle() {
+    local entry="$1" bundle contents macos version
+    bundle="$(macos_app_bundle_dir)"
+    contents="$bundle/Contents"
+    macos="$contents/MacOS"
+    mkdir -p "$macos" 2>/dev/null || return 1
+    version="$(printf '%s' "${DEMIURGOS_APP_VERSION:-1.0}" | tr -cd 'A-Za-z0-9._-')"
+    [ -n "$version" ] || version="1.0"
+    cat > "$contents/Info.plist" <<EOF || return 1
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>Demiurgos</string>
+    <key>CFBundleDisplayName</key><string>Demiurgos</string>
+    <key>CFBundleIdentifier</key><string>dev.demiurgos.launcher</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleExecutable</key><string>Demiurgos</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>${version}</string>
+    <key>LSMinimumSystemVersion</key><string>13.0</string>
+    <key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>
+EOF
+    {
+        printf '%s\n' '#!/bin/bash'
+        printf 'exec "%s" start\n' "$entry"
+    } > "$macos/Demiurgos" || return 1
+    chmod 0755 "$macos/Demiurgos" 2>/dev/null || true
+    return 0
+}
+
+install_macos_desktop_link() {
+    local bundle desktop link
+    bundle="$(macos_app_bundle_dir)"
+    desktop="$HOME/Desktop"
+    [ -d "$desktop" ] || return 1
+    link="$desktop/Demiurgos.app"
+    if [ -L "$link" ] || [ -f "$link" ]; then
+        rm -f "$link" 2>/dev/null || true
+    fi
+    if [ -e "$link" ] || [ -L "$link" ]; then
+        return 1
+    fi
+    ln -s "$bundle" "$link" 2>/dev/null || return 1
+    return 0
+}
+
 install_desktop_entry() {
     local app_root="$INSTALL_ROOT/current" template menu_dir entry
-    [ "$OS" = "Linux" ] || return 0
+    case "$OS" in
+        Darwin)
+            entry="$(install_entrypoint || printf '%s' "$app_root/scripts/start-demiurgos.sh")"
+            if install_macos_app_bundle "$entry"; then
+                printf 'install-demiurgos: macOS app bundle at %s\n' "$(macos_app_bundle_dir)" >&2
+            else
+                warn "cannot write the macOS app bundle; skipped"
+            fi
+            return 0 ;;
+        Linux) ;;
+        *) return 0 ;;
+    esac
     template="$app_root/$DESKTOP_TEMPLATE_REL"
     if [ ! -f "$template" ]; then
         warn "no $DESKTOP_TEMPLATE_REL in the payload; the applications menu entry is skipped"
@@ -682,7 +752,26 @@ install_desktop_icon() {
     # greet the user with "Untrusted application launcher"; the copy happens
     # even when the trust marking is unavailable.
     local app_root="$INSTALL_ROOT/current" template desktop_dir target entry
-    [ "$OS" = "Linux" ] || return 0
+    case "$OS" in
+        Darwin)
+            entry="$(install_entrypoint || printf '%s' "$app_root/scripts/start-demiurgos.sh")"
+            if ! install_macos_app_bundle "$entry"; then
+                warn "cannot write the macOS app bundle; skipped the desktop shortcut"
+                return 0
+            fi
+            if [ ! -d "$HOME/Desktop" ]; then
+                warn "no Desktop folder ($HOME/Desktop); the desktop icon is skipped"
+                return 0
+            fi
+            if install_macos_desktop_link; then
+                printf 'install-demiurgos: desktop shortcut at %s/Desktop/Demiurgos.app\n' "$HOME" >&2
+            else
+                warn "cannot write the desktop shortcut; skipped"
+            fi
+            return 0 ;;
+        Linux) ;;
+        *) return 0 ;;
+    esac
     template="$app_root/$DESKTOP_TEMPLATE_REL"
     if [ ! -f "$template" ]; then
         warn "no $DESKTOP_TEMPLATE_REL in the payload; the desktop icon is skipped"

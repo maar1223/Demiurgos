@@ -411,12 +411,14 @@ def test_installer_writes_the_menu_entry_from_the_shipped_template():
     assert "Demiurgos.desktop" in text
 
 
-def test_installer_menu_entry_is_linux_only():
+def test_installer_menu_entry_is_platform_guarded():
     text = _text(INSTALLER)
     block = text[text.index("install_desktop_entry()") :]
-    guard = block.index('"$OS" = "Linux"')
-    write = block.index("Demiurgos.desktop")
-    assert guard < write, "the Linux guard must precede the write"
+    block = block[: block.index("\n}\n")]
+    assert "Darwin)" in block and "install_macos_app_bundle" in block
+    assert "Linux) ;;" in block
+    assert "*) return 0 ;;" in block
+    assert block.index("Linux) ;;") < block.index("Demiurgos.desktop")
 
 
 def test_installer_never_runs_the_launcher_to_install_the_entry():
@@ -469,6 +471,10 @@ def _installer_entry_harness() -> str:
         + grab("applications_dir")
         + "\n"
         + grab("install_entrypoint")
+        + "\n"
+        + grab("macos_app_bundle_dir")
+        + "\n"
+        + grab("install_macos_app_bundle")
         + "\n"
         + grab("remove_legacy_desktop_entry")
         + "\n"
@@ -535,9 +541,28 @@ def test_installer_entry_falls_back_when_the_payload_lacks_the_wrapper(tmp_path)
 
 
 @_POSIX_BASH
-def test_installer_entry_is_a_noop_off_linux(tmp_path):
+def test_installer_entry_is_a_noop_off_linux_and_macos(tmp_path):
+    result = _run_installer_entry(tmp_path, "FreeBSD")
+    assert result.returncode == 0, result.stderr
+    assert not (tmp_path / "data" / "applications" / MENU_NAME).exists()
+    assert not (tmp_path / "home" / "Applications" / "Demiurgos.app").exists()
+
+
+@_POSIX_BASH
+def test_installer_entry_creates_the_macos_app_bundle(tmp_path):
     result = _run_installer_entry(tmp_path, "Darwin")
     assert result.returncode == 0, result.stderr
+    bundle = tmp_path / "home" / "Applications" / "Demiurgos.app"
+    exe = bundle / "Contents" / "MacOS" / "Demiurgos"
+    plist = bundle / "Contents" / "Info.plist"
+    assert exe.is_file(), result.stdout + result.stderr
+    assert stat.S_IMODE(exe.stat().st_mode) == 0o755
+    assert plist.is_file()
+    installed = tmp_path / "install" / "bin" / "demiurgos"
+    assert f'exec "{installed}" start' in exe.read_text(encoding="utf-8")
+    assert "<key>CFBundleExecutable</key><string>Demiurgos</string>" in plist.read_text(
+        encoding="utf-8"
+    )
     assert not (tmp_path / "data" / "applications" / MENU_NAME).exists()
 
 
@@ -595,6 +620,12 @@ def _installer_icon_harness() -> str:
         + "\n"
         + grab("desktop_icon_dir")
         + "\n"
+        + grab("macos_app_bundle_dir")
+        + "\n"
+        + grab("install_macos_app_bundle")
+        + "\n"
+        + grab("install_macos_desktop_link")
+        + "\n"
         + grab("remove_legacy_desktop_entry")
         + "\n"
         + grab("install_desktop_icon")
@@ -640,7 +671,7 @@ def test_installer_writes_the_desktop_icon_on_linux(tmp_path):
 
 
 @_POSIX_BASH
-def test_installer_icon_is_a_noop_off_linux(tmp_path):
+def test_installer_icon_is_a_noop_off_linux_and_macos(tmp_path):
     (tmp_path / "home" / "Desktop").mkdir(parents=True, exist_ok=True)
     harness = (
         'set -u\nwarn() { printf "WARN: %s\\n" "$*" >&2; }\n'
@@ -648,10 +679,74 @@ def test_installer_icon_is_a_noop_off_linux(tmp_path):
     )
     env = _env(tmp_path)
     env["INSTALL_ROOT"] = str(tmp_path / "install")
-    env["OS"] = "Darwin"
+    env["OS"] = "FreeBSD"
     result = subprocess.run(
         ["bash", "-c", harness],
         env=env, capture_output=True, text=True, timeout=30, cwd=str(tmp_path),
     )
     assert result.returncode == 0, result.stderr
     assert not (tmp_path / "home" / "Desktop" / MENU_NAME).exists()
+    assert not (tmp_path / "home" / "Applications" / "Demiurgos.app").exists()
+
+
+@_POSIX_BASH
+def test_installer_icon_creates_the_macos_desktop_shortcut(tmp_path):
+    root = tmp_path / "install"
+    (root / "current" / "desktop").mkdir(parents=True)
+    scripts = root / "current" / "scripts"
+    scripts.mkdir(parents=True)
+    wrapper = scripts / "demiurgos"
+    wrapper.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    wrapper.chmod(0o755)
+    (tmp_path / "home" / "Desktop").mkdir(parents=True)
+    harness = (
+        'set -u\nwarn() { printf "WARN: %s\\n" "$*" >&2; }\n'
+        + _installer_icon_harness()
+    )
+    env = _env(tmp_path)
+    env["INSTALL_ROOT"] = str(root)
+    env["OS"] = "Darwin"
+    result = subprocess.run(
+        ["bash", "-c", harness],
+        env=env, capture_output=True, text=True, timeout=30, cwd=str(tmp_path),
+    )
+    assert result.returncode == 0, result.stderr
+    bundle = tmp_path / "home" / "Applications" / "Demiurgos.app"
+    link = tmp_path / "home" / "Desktop" / "Demiurgos.app"
+    assert (bundle / "Contents" / "MacOS" / "Demiurgos").is_file()
+    assert link.is_symlink()
+    assert link.resolve() == bundle.resolve()
+    assert not (tmp_path / "home" / "Desktop" / MENU_NAME).exists()
+
+
+@_POSIX_BASH
+def test_launcher_install_creates_the_macos_bundle_and_desktop_link(tmp_path):
+    home = tmp_path / "home"
+    (home / "Desktop").mkdir(parents=True)
+    fakebin = tmp_path / "fakebin"
+    fakebin.mkdir()
+    uname = fakebin / "uname"
+    uname.write_text("#!/bin/sh\necho Darwin\n", encoding="utf-8")
+    uname.chmod(0o755)
+    env = _env(tmp_path)
+    env["PATH"] = f"{fakebin}:{env['PATH']}"
+    result = subprocess.run(
+        ["bash", str(PORTABLE_LAUNCHER), "install"],
+        env=env, capture_output=True, text=True, timeout=30, cwd=str(tmp_path),
+    )
+    assert result.returncode == 0, result.stderr
+    bundle = home / "Applications" / "Demiurgos.app"
+    exe = bundle / "Contents" / "MacOS" / "Demiurgos"
+    plist = bundle / "Contents" / "Info.plist"
+    assert exe.is_file(), result.stdout + result.stderr
+    assert stat.S_IMODE(exe.stat().st_mode) == 0o755
+    text = exe.read_text(encoding="utf-8")
+    assert "/scripts/demiurgos" in text
+    assert text.rstrip().endswith(" start")
+    assert "<key>CFBundleExecutable</key><string>Demiurgos</string>" in plist.read_text(
+        encoding="utf-8"
+    )
+    link = home / "Desktop" / "Demiurgos.app"
+    assert link.is_symlink()
+    assert link.resolve() == bundle.resolve()
+    assert not (home / "Desktop" / MENU_NAME).exists()
