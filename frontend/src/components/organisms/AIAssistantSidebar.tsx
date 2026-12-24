@@ -20,6 +20,10 @@ import { GLOBAL_ASSISTANT_CONTEXT } from "@/hooks/useAIAssistantSessions";
 import type { AssistantTurnMetadata } from "@/hooks/useAIAssistantSessions";
 import { chatAttachmentThumbnailUrl } from "@/api/chatAttachments";
 import { fetchPendingEdits } from "@/api/assistantEdits";
+import {
+  fetchStructureProposals,
+  type StructureProposal,
+} from "@/api/structureProposals";
 import { useAppLanguage } from "@/hooks/useAppLanguage";
 import type { TFunction } from "@/i18n/messages";
 import { semanticBlockedText } from "@/lib/semanticIntent";
@@ -53,6 +57,10 @@ interface AIAssistantSidebarProps {
   /** The assistant proposed a ficha edit this turn: open its Diff. */
   onEditProposal?: (proposal: EditProposal) => void;
   onGuidedReview?: (proposal: EditProposal) => void | Promise<void>;
+  /** The assistant proposed a structural (folder/move) plan: review it. */
+  onStructureProposal?: (proposal: StructureProposal) => void;
+  /** Bump to re-fetch pending structural proposals after apply/reject/undo. */
+  structureRefreshKey?: number;
   /** Reports whether a response is in flight, so the editor shell can hold the
    *  panel open while the answer streams. */
   onBusyChange?: (busy: boolean) => void;
@@ -215,6 +223,9 @@ interface ChatScreenProps {
   onGuidedReview?: (proposal: EditProposal) => void | Promise<void>;
   /** S3/S7: continue the active guided draft in a new conversation. */
   forkSession: (sessionId: string) => Promise<string | null>;
+  /** Pending structural proposals (folder creation / file moves). */
+  structureProposals: StructureProposal[];
+  onStructureProposal?: (proposal: StructureProposal) => void;
 }
 
 interface ActivityEvidenceProps {
@@ -455,6 +466,8 @@ function ChatScreen({
   consentFlow,
   requestGuidedReview,
   forkSession,
+  structureProposals,
+  onStructureProposal,
 }: ChatScreenProps) {
   const [input, setInput] = useState("");
   const [forkConfirmOpen, setForkConfirmOpen] = useState(false);
@@ -1094,6 +1107,37 @@ function ChatScreen({
               </div>
             </div>
            ))}
+
+           {structureProposals.length > 0 && (
+             <div className="space-y-2" data-testid="structure-proposals">
+               {structureProposals.map((proposal) => (
+                 <div
+                   key={proposal.proposal_id}
+                   className="rounded-lg border border-edge bg-surface px-3 py-2 text-xs"
+                 >
+                   <p className="font-medium text-primary">
+                     {t("structure.card.title")}
+                   </p>
+                   <p className="mt-1 text-muted">
+                     {t("structure.card.meta", {
+                       folders: proposal.counts.create_folders,
+                       moves: proposal.counts.moves,
+                     })}
+                   </p>
+                   <button
+                     type="button"
+                     onClick={() => onStructureProposal?.(proposal)}
+                     disabled={!onStructureProposal}
+                     className="mt-2 rounded-md border border-edge px-2.5 py-1 text-xs font-medium text-primary transition-colors hover:border-action hover:text-action disabled:cursor-not-allowed disabled:opacity-50"
+                   >
+                     {onStructureProposal
+                       ? t("structure.card.open")
+                       : t("structure.card.openUnavailable")}
+                   </button>
+                 </div>
+               ))}
+             </div>
+           )}
 
            {showGuidedPending && (
              <div className="flex justify-start">
@@ -1846,6 +1890,8 @@ export function AIAssistantSidebar({
   filePath,
   onGuidedReview,
   onEditProposal,
+  onStructureProposal,
+  structureRefreshKey,
   onBusyChange,
 }: AIAssistantSidebarProps) {
   const [screen, setScreen] = useState<Screen>("chat");
@@ -1856,6 +1902,23 @@ export function AIAssistantSidebar({
   useEffect(() => {
     onBusyChange?.(isSending);
   }, [isSending, onBusyChange]);
+  // Structural proposals (folder creation / file moves): read-only cards the
+  // author opens in the central review surface; nothing is applied here.
+  const [structureProposals, setStructureProposals] = useState<StructureProposal[]>([]);
+  const refreshStructureProposals = useCallback(() => {
+    if (!mundo) {
+      setStructureProposals([]);
+      return;
+    }
+    void fetchStructureProposals(mundo)
+      .then((response) => setStructureProposals(response.items))
+      .catch(() => {
+        /* fail-open: a missing list never breaks the assistant panel */
+      });
+  }, [mundo]);
+  useEffect(() => {
+    refreshStructureProposals();
+  }, [refreshStructureProposals, structureRefreshKey]);
   // Assistant-driven ficha edits: when a turn finishes, fetch the pending
   // proposal it produced (created at/after the turn start) and open its Diff.
   // Read-only here; the author still confirms the confirmation-gated write.
@@ -1864,19 +1927,22 @@ export function AIAssistantSidebar({
   useEffect(() => {
     if (isSending && !wasSendingRef.current) {
       turnStartedAtRef.current = Date.now();
-    } else if (!isSending && wasSendingRef.current && mundo && onEditProposal) {
-      const since = turnStartedAtRef.current;
-      void fetchPendingEdits(mundo, since)
-        .then((response) => {
-          const proposal = response.items[0];
-          if (proposal) onEditProposal(proposal);
-        })
-        .catch(() => {
-          /* fail-open: no proposal just means the chat stands alone */
-        });
+    } else if (!isSending && wasSendingRef.current && mundo) {
+      refreshStructureProposals();
+      if (onEditProposal) {
+        const since = turnStartedAtRef.current;
+        void fetchPendingEdits(mundo, since)
+          .then((response) => {
+            const proposal = response.items[0];
+            if (proposal) onEditProposal(proposal);
+          })
+          .catch(() => {
+            /* fail-open: no proposal just means the chat stands alone */
+          });
+      }
     }
     wasSendingRef.current = isSending;
-  }, [isSending, mundo, onEditProposal]);
+  }, [isSending, mundo, onEditProposal, refreshStructureProposals]);
   const [guidedMethods, setGuidedMethods] = useState<GuidedMethodOption[]>([]);
   const [guidedMethodDefault, setGuidedMethodDefault] = useState<
     { skill_id: string; version: string } | null
@@ -1949,6 +2015,8 @@ export function AIAssistantSidebar({
           onHistoryClick={switchToHistory}
           onNewChat={sessions.createSession}
           onGuidedReview={onGuidedReview}
+          structureProposals={structureProposals}
+          onStructureProposal={onStructureProposal}
           resolveGuidedProposal={sessions.resolveGuidedProposal}
           resolveGuidedConsent={sessions.resolveGuidedConsent}
           guidedMethods={guidedMethods}

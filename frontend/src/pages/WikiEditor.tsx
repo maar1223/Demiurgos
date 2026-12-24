@@ -25,6 +25,8 @@ import { EntitySearchPanel } from "@/components/organisms/EntitySearchPanel";
 import {
   AIAssistantSidebar,
 } from "@/components/organisms/AIAssistantSidebar";
+import StructureReview from "@/components/organisms/StructureReview";
+import type { StructureProposal } from "@/api/structureProposals";
 import { PapeleraPanel } from "@/components/organisms/PapeleraPanel";
 import { HistoryPanel } from "@/components/organisms/HistoryPanel";
 import { TabBar } from "@/components/molecules/TabBar";
@@ -135,6 +137,11 @@ export default function WikiEditor() {
   const [pendingNewFile, setPendingNewFile] = useState<{ path: string } | null>(
     null,
   );
+
+  // Structural proposal review (assistant folder creation / file moves)
+  const [structureProposal, setStructureProposal] =
+    useState<StructureProposal | null>(null);
+  const [structureRefreshKey, setStructureRefreshKey] = useState(0);
 
   // Textarea ref for wikilink cursor insertion
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -272,6 +279,25 @@ export default function WikiEditor() {
     section: sectionValid ? section : undefined,
     path: reviewPath,
   });
+
+  const handleStructureProposal = useCallback(
+    (proposal: StructureProposal) => {
+      setStructureProposal(proposal);
+      setPreviewOpen(false);
+      setSaveError(null);
+    },
+    [],
+  );
+
+  const handleStructureChanged = useCallback(() => {
+    setStructureRefreshKey((key) => key + 1);
+    void retryTree();
+    if (filePath) void retryContent();
+  }, [retryTree, retryContent, filePath]);
+
+  useEffect(() => {
+    setStructureProposal(null);
+  }, [mundo, section]);
 
   // Content to display/edit — the YAML frontmatter is agent-only metadata
   // and is hidden from every user-facing surface (editor, diff, viewer).
@@ -1144,6 +1170,8 @@ export default function WikiEditor() {
           filePath={filePath}
           onEditProposal={handleGuidedReview}
           onGuidedReview={handleGuidedReview}
+          onStructureProposal={handleStructureProposal}
+          structureRefreshKey={structureRefreshKey}
           onBusyChange={setAssistantBusy}
         />
       ) : (
@@ -1603,9 +1631,17 @@ export default function WikiEditor() {
         </div>
       ) : null}
 
-      {/* Content area: section cards (no file / directory selected),
-          live diff preview, textarea editor, or viewer */}
-      {browsingDir ? (
+      {/* Content area: structural review (assistant organization proposal),
+          section cards (no file / directory selected), live diff preview,
+          textarea editor, or viewer */}
+      {structureProposal ? (
+        <StructureReview
+          mundo={mundo!}
+          proposal={structureProposal}
+          onClose={() => setStructureProposal(null)}
+          onChanged={handleStructureChanged}
+        />
+      ) : browsingDir ? (
         treeLoading ? (
           <div className="flex items-center justify-center py-24">
             <Spinner size="lg" />
