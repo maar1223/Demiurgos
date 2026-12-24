@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated_by": "scripts/derive_payload_manifest.py",
-  "source_commit": "334be94",
+  "source_commit": "a31c579",
   "entrypoints": [
     "src/tools/demiurgos-suite/wiki/api_server.py",
     "src/tools/demiurgos-suite/wiki/idea_capture_ui.py",
@@ -166,6 +166,7 @@
     "src/tools/demiurgos-suite/wiki/skill_session_epochs.py",
     "src/tools/demiurgos-suite/wiki/state_paths.py",
     "src/tools/demiurgos-suite/wiki/state_root_migration.py",
+    "src/tools/demiurgos-suite/wiki/structure_proposals.py",
     "src/tools/demiurgos-suite/wiki/system_control.py",
     "src/tools/demiurgos-suite/wiki/telegram_settings.py",
     "src/tools/demiurgos-suite/wiki/updater.py",
@@ -241,6 +242,7 @@
     "enum",
     "errno",
     "fastapi",
+    "fcntl",
     "fitz",
     "fnmatch",
     "hashlib",
@@ -255,6 +257,7 @@
     "markitdown",
     "mcp",
     "mimetypes",
+    "msvcrt",
     "os",
     "pathlib",
     "pdfminer",
@@ -346,7 +349,7 @@
     "idea_capture": [
       {
         "file": "src/tools/demiurgos-suite/wiki/api_server.py",
-        "line": 1729
+        "line": 1743
       },
       {
         "file": "src/tools/demiurgos-suite/wiki/idea_capture_ui.py",
