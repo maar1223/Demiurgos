@@ -184,6 +184,13 @@ Los commits solo de documentación, tests, CI o refactors internos no llevan
 trailers. El workflow publica las secciones `## Notas de la versión` y
 `## Release notes`; la web pública las lee para `/cambios/` y `/en/changes/`.
 
+Al terminar de mover el puntero del canal, el job `pointer` avisa a la web
+pública con un `repository_dispatch` de tipo `release-published` para que
+sincronice las notas de inmediato. Usa el secreto opcional
+`WEBSITE_DISPATCH_TOKEN` y, si no está definido, cae a `PUBLISH_TOKEN`; si el
+aviso falla, el release sigue siendo válido y la web lo recoge en su siguiente
+consulta programada (cada 10 minutos).
+
 Un commit que toca superficies visibles (la aplicación en `frontend/src/`,
 `frontend/public/`, `frontend/index.html` y `src/`, los instaladores, los
 lanzadores y `desktop/`) sin el par hace fallar el chequeo

@@ -56,6 +56,7 @@ En el repo del código (el privado, que corre el workflow):
 | `MINISIGN_PUBKEY` | la línea `RWS…` de `minisign.pub` |
 | `MINISIGN_KEY_PASSWORD` | la contraseña, **solo** si la clave está protegida |
 | `PUBLISH_TOKEN` | token acotado con permiso de publicar en el canal público |
+| `WEBSITE_DISPATCH_TOKEN` | opcional: token con acceso a `demiurgos-web` para avisar a la web al publicar; si falta se intenta con `PUBLISH_TOKEN` |
 
 ## 4. Verificar (o re-embeder) la clave pública
 
