@@ -6593,6 +6593,37 @@ def _resolve_cover(mundo: str, full: Path) -> str | None:
     return None
 
 
+_FOLDER_COVER_FILENAME = ".portada"
+_IMAGE_SUFFIXES = frozenset({".jpg", ".jpeg", ".png", ".gif", ".webp"})
+
+
+def _read_folder_cover(mundo: str, folder: Path) -> tuple[str | None, bool]:
+    """Folder cover state from the ``.portada`` marker inside *folder*.
+
+    Returns ``(manual_path, disabled)``:
+    - no marker, unreadable marker, blank-unsafe value or an unresolvable
+      media path → ``(None, False)``: the automatic child cover applies;
+    - an empty marker (or one holding only quotes/whitespace) →
+      ``(None, True)``: the author removed the cover, so no image is shown
+      even when the folder has images inside;
+    - a valid media path → ``(value, False)``: that image wins.
+    """
+    marker = folder / _FOLDER_COVER_FILENAME
+    try:
+        raw = marker.read_text(encoding="utf-8")
+    except OSError:
+        return None, False
+    value = raw.strip().strip('"').strip("'")
+    if not value:
+        return None, True
+    if "\n" in value or "\r" in value:
+        return None, False
+    resolved = _resolve_media_path(mundo, value)
+    if resolved is None or not resolved.is_file():
+        return None, False
+    return value, False
+
+
 def _next_duplicate_name(full: Path) -> Path:
     """Find the next free duplicate name in *full*'s directory.
 
@@ -6613,7 +6644,7 @@ def _next_duplicate_name(full: Path) -> Path:
 def get_tree(mundo: str, section: str, covers: bool = Query(False)):
     """List files in a section as a tree structure.
 
-    With ``?covers=true`` every file node carries a ``portada`` field
+    With ``?covers=true`` every node carries a ``portada`` field
     (mundo-relative cover path or null); without it the field is absent
     (S29). Covers are resolved in a single sweep — no per-card requests.
     Every file node also carries a ``status`` field (draft|stable) when
@@ -6622,6 +6653,13 @@ def get_tree(mundo: str, section: str, covers: bool = Query(False)):
     Directories are always listed, including empty ones, so the optional
     OC8 lore skeleton folders ("carpetas vacías") remain visible after
     world creation instead of being pruned.
+
+    With ``?covers=true`` directories also carry ``portada``: an explicit
+    ``.portada`` marker inside the folder wins; otherwise the folder picks
+    the first cover found among its children (files or nested folders), so
+    a folder card is never empty when anything inside it has an image. An
+    empty marker suppresses the cover entirely (the card falls back to the
+    folder icon) — it never resurrects the automatic image.
     """
     if section not in VALID_SECTIONS:
         return []
@@ -6672,6 +6710,7 @@ def get_tree(mundo: str, section: str, covers: bool = Query(False)):
                     e.name.lower(),
                 ),
             )
+            dir_nodes: list[tuple[Path, dict]] = []
             for entry in entries:
                 if not entry.is_dir():
                     continue
@@ -6690,6 +6729,7 @@ def get_tree(mundo: str, section: str, covers: bool = Query(False)):
                 if covers:
                     node["portada"] = None
                 items.append(node)
+                dir_nodes.append((entry, node))
             for entry in entries:
                 if not entry.is_file():
                     continue
@@ -6708,8 +6748,41 @@ def get_tree(mundo: str, section: str, covers: bool = Query(False)):
                 if status is not None:
                     node["status"] = status
                 if covers:
-                    node["portada"] = _resolve_cover(mundo, entry)
+                    if entry.suffix.lower() in _IMAGE_SUFFIXES:
+                        # An image file is its own cover, provided it lives in
+                        # an allowed media base so the media endpoint serves it.
+                        rel_mundo = str(entry.relative_to(mundo_dir)).replace("\\", "/")
+                        resolved = _resolve_media_path(mundo, rel_mundo)
+                        node["portada"] = (
+                            rel_mundo
+                            if resolved is not None and resolved.is_file()
+                            else None
+                        )
+                    else:
+                        node["portada"] = _resolve_cover(mundo, entry)
                 items.append(node)
+            if covers:
+                # Folder covers resolve after every child exists: explicit
+                # ``.portada`` marker first (a path wins, an empty marker
+                # suppresses the cover entirely), else the first child
+                # cover (a direct file, or a nested folder that already
+                # cascaded its own). Runs bottom-up because children were
+                # built above.
+                for entry, node in dir_nodes:
+                    explicit, disabled = _read_folder_cover(mundo, entry)
+                    if disabled:
+                        node["portada"] = None
+                    elif explicit is not None:
+                        node["portada"] = explicit
+                    else:
+                        node["portada"] = next(
+                            (
+                                child.get("portada")
+                                for child in node["children"]
+                                if child.get("portada")
+                            ),
+                            None,
+                        )
         except PermissionError:
             pass
         return items
@@ -6717,6 +6790,52 @@ def get_tree(mundo: str, section: str, covers: bool = Query(False)):
     tree = _build_tree(section_dir, section_dir)
     logger.info("GET /api/%s/%s/tree -> %d items", mundo, section, len(tree))
     return tree
+
+
+@app.post("/api/{mundo}/folder-cover")
+def set_folder_cover(mundo: str, body: dict):
+    """Set or remove a directory's cover through its ``.portada`` marker.
+
+    Body: ``{"path": "lore/ciudad", "portada": "wiki/media/x.jpg"}`` where
+    ``path`` is mundo-relative and must point to an existing directory.
+    ``portada`` must resolve to an existing media file; ``null``/empty
+    removes the cover for real by writing an empty marker — the folder
+    shows no image (icon only) instead of falling back to the automatic
+    child cover.
+    """
+    folder_path = (body or {}).get("path")
+    portada = (body or {}).get("portada")
+    if not isinstance(folder_path, str) or not folder_path.strip():
+        raise HTTPException(status_code=400, detail="Se requiere el campo 'path'")
+    if _resolve_mundo_dir(mundo) is None:
+        raise problem("world.not_found")
+    target = _resolve_mundo_path(mundo, folder_path)
+    if target is None:
+        raise HTTPException(status_code=400, detail="Ruta inválida")
+    if not target.exists():
+        raise HTTPException(status_code=404, detail="Carpeta no encontrada")
+    if not target.is_dir():
+        raise HTTPException(status_code=422, detail="Solo se puede asignar portada a una carpeta")
+
+    marker = target / _FOLDER_COVER_FILENAME
+    if portada in (None, ""):
+        try:
+            marker.write_text("", encoding="utf-8")
+        except OSError as e:
+            raise HTTPException(status_code=500, detail=f"Error al quitar la portada: {e}")
+        return {"success": True, "path": folder_path, "portada": None}
+
+    if not isinstance(portada, str):
+        raise HTTPException(status_code=400, detail="Portada inválida")
+    value = portada.strip().strip('"').strip("'")
+    resolved = _resolve_media_path(mundo, value) if value else None
+    if resolved is None or not resolved.is_file():
+        raise HTTPException(status_code=404, detail="Imagen no encontrada")
+    try:
+        marker.write_text(value + "\n", encoding="utf-8")
+    except OSError as e:
+        raise HTTPException(status_code=500, detail=f"Error al guardar la portada: {e}")
+    return {"success": True, "path": folder_path, "portada": value}
 
 
 @app.get("/api/{mundo}/{section}/file")

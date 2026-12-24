@@ -429,6 +429,23 @@ export async function getFileTree(
   );
 }
 
+/**
+ * POST /api/{mundo}/folder-cover — set a folder's explicit cover, or remove
+ * it entirely with `null` (writes an empty `.portada` marker so no image is
+ * shown, instead of falling back to the automatic child cover). `path` is
+ * mundo-relative (e.g. `lore/ciudad`).
+ */
+export async function setFolderCover(
+  mundo: string,
+  path: string,
+  portada: string | null,
+): Promise<{ success: boolean; path: string; portada: string | null }> {
+  return apiFetch(apiUrl(["api", mundo, "folder-cover"]), {
+    method: "POST",
+    body: JSON.stringify({ path, portada }),
+  });
+}
+
 // ---------------------------------------------------------------------------
 // File Content
 // ---------------------------------------------------------------------------

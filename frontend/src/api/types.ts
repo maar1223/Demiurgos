@@ -23,7 +23,10 @@ export interface FileNode {
   /**
    * Mundo-relative cover path (e.g. `wiki/media/x.jpg`).
    * Only present when the tree was requested with `?covers=true`;
-   * `null` when the file has no resolvable cover (dirs are always null).
+   * `null` when there is no resolvable cover. Directories resolve a cover
+   * too: an explicit `.portada` marker wins, an empty marker suppresses
+   * the cover, otherwise the first cover of their children (recursive)
+   * is used automatically.
    */
   portada?: string | null;
 }

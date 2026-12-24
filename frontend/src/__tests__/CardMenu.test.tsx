@@ -99,6 +99,9 @@ describe("CardMenu", () => {
     renderMenu(dirNode, { open: true });
 
     expect(screen.getByRole("menuitem", { name: "Abrir" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("menuitem", { name: "Establecer portada…" }),
+    ).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Renombrar" })).toBeInTheDocument();
     expect(
       screen.getByRole("menuitem", { name: "Mover a sección…" }),
@@ -120,13 +123,32 @@ describe("CardMenu", () => {
       screen.queryByRole("menuitem", { name: "Nueva subcarpeta" }),
     ).not.toBeInTheDocument();
 
-    // S14: folders have no Duplicate / Set cover
+    // S14: folders have no Duplicate
     expect(
       screen.queryByRole("menuitem", { name: "Duplicar" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("folder menu offers 'Quitar portada' whenever the folder shows a cover", () => {
+    renderMenu(dirNode, { open: true });
     expect(
-      screen.queryByRole("menuitem", { name: "Establecer portada…" }),
+      screen.queryByRole("menuitem", { name: "Quitar portada" }),
     ).not.toBeInTheDocument();
+
+    renderMenu({ ...dirNode, portada: "wiki/media/x.jpg" }, { open: true });
+    expect(
+      screen.getByRole("menuitem", { name: "Quitar portada" }),
+    ).toBeInTheDocument();
+  });
+
+  it("'Quitar portada' emits the clear-cover action", async () => {
+    const user = userEvent.setup();
+    const coveredDir = { ...dirNode, portada: "wiki/media/x.jpg" };
+    const { onAction } = renderMenu(coveredDir, { open: true });
+
+    await user.click(screen.getByRole("menuitem", { name: "Quitar portada" }));
+
+    expect(onAction).toHaveBeenCalledWith("clear-cover", coveredDir);
   });
 
   it("S4: trigger click stops propagation to a parent handler", async () => {
@@ -198,6 +220,46 @@ describe("CardMenu", () => {
     expect(
       screen.getByRole("menuitem", { name: "Renombrar" }),
     ).toBeDisabled();
+  });
+
+  it("opens upward when there is room above the trigger", () => {
+    const rect = (top: number, bottom: number, width = 192, height = 0) =>
+      ({ top, bottom, left: 0, right: width, width, height, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+    const spy = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        if (this.getAttribute("role") === "menu") return rect(0, 200, 192, 200);
+        if (this.querySelector('button[aria-haspopup="menu"]')) return rect(300, 324, 24, 24);
+        return rect(0, 0, 0, 0);
+      });
+    try {
+      renderMenu(dirNode, { open: true });
+      const menu = screen.getByRole("menu");
+      expect(menu).toHaveClass("bottom-9");
+      expect(menu).not.toHaveClass("top-9");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("flips downward when the trigger is near the top edge (clipped upward menu)", () => {
+    const rect = (top: number, bottom: number, width = 192, height = 0) =>
+      ({ top, bottom, left: 0, right: width, width, height, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+    const spy = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        if (this.getAttribute("role") === "menu") return rect(0, 200, 192, 200);
+        if (this.querySelector('button[aria-haspopup="menu"]')) return rect(95, 119, 24, 24);
+        return rect(0, 0, 0, 0);
+      });
+    try {
+      renderMenu(dirNode, { open: true });
+      const menu = screen.getByRole("menu");
+      expect(menu).toHaveClass("top-9");
+      expect(menu).not.toHaveClass("bottom-9");
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("S34/S36: renders the API error detail inside the open menu", () => {

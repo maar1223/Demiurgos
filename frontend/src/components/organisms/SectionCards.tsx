@@ -522,9 +522,10 @@ function CardButton({
           <Icon name="spinner" size={24} className="animate-spin text-action" />
         </span>
       )}
-      {/* Full-width media area: resolved portada image, or the icon as a
-          large low-opacity backdrop so cover-less cards never look empty */}
-      {!isDir && node.portada ? (
+      {/* Full-width media area: resolved portada image (files and folders
+          alike), or the icon as a large low-opacity backdrop so cover-less
+          cards never look empty */}
+      {node.portada ? (
         <img
           src={getMediaUrl(mundo, node.portada)}
           alt={node.name}

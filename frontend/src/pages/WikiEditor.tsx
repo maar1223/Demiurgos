@@ -62,6 +62,7 @@ import {
   moveNode,
   saveFile,
   saveFileConfirmed,
+  setFolderCover,
   setStatus,
 } from "@/api/wiki";
 import { fetchRelationQuality } from "@/api/graph";
@@ -190,7 +191,10 @@ export default function WikiEditor() {
   // Cards view (browsingDir) is mutually exclusive with edit mode — the
   // editor only renders SectionCards when no file is selected, so none of
   // these flows can ever run against an unsaved draft (S33).
-  const [coverTarget, setCoverTarget] = useState<string | null>(null);
+  const [coverTarget, setCoverTarget] = useState<{
+    path: string;
+    isDir: boolean;
+  } | null>(null);
   const [moveSource, setMoveSource] = useState<{
     section: string;
     path: string;
@@ -733,22 +737,17 @@ export default function WikiEditor() {
   );
 
   /**
-   * Set cover (S32): getFileContent (raw) → setPortada (line-preserving
-   * frontmatter edit) → saveFile → refresh the tree so the card shows the
-   * new cover. Cards view is mutually exclusive with edit mode (S33), so
-   * there is never an unsaved draft in play here.
+   * Folder cover: write the explicit `.portada` path, or pass `null` to
+   * remove the cover entirely (the folder shows only its icon). Then
+   * refresh the tree so the card reflects the change.
    */
-  const handleCoverSelect = useCallback(
-    async (mediaPath: string) => {
-      if (!mundo || !section || !coverTarget) return;
-      const target = coverTarget;
-      setCoverTarget(null);
-      setBusyPath(target);
+  const handleFolderCover = useCallback(
+    async (folderPath: string, portada: string | null) => {
+      if (!mundo || !section) return;
+      setBusyPath(folderPath);
       setActionError(null);
       try {
-        const file = await getFileContent(mundo, section, target);
-        const updated = setPortada(file.content, mediaPath);
-        await saveFile(mundo, section, target, updated);
+        await setFolderCover(mundo, `${section}/${folderPath}`, portada);
         await retryTree();
       } catch (err) {
         const apiErr = err as ApiError;
@@ -757,7 +756,40 @@ export default function WikiEditor() {
         setBusyPath(null);
       }
     },
-    [mundo, section, coverTarget, retryTree],
+    [mundo, section, retryTree],
+  );
+
+  /**
+   * Set cover (S32): getFileContent (raw) → setPortada (line-preserving
+   * frontmatter edit) → saveFile → refresh the tree so the card shows the
+   * new cover. Cards view is mutually exclusive with edit mode (S33), so
+   * there is never an unsaved draft in play here. For folders the cover is
+   * the explicit `.portada` marker (handleFolderCover) instead of frontmatter.
+   */
+  const handleCoverSelect = useCallback(
+    async (mediaPath: string) => {
+      if (!mundo || !section || !coverTarget) return;
+      const target = coverTarget;
+      setCoverTarget(null);
+      if (target.isDir) {
+        await handleFolderCover(target.path, mediaPath);
+        return;
+      }
+      setBusyPath(target.path);
+      setActionError(null);
+      try {
+        const file = await getFileContent(mundo, section, target.path);
+        const updated = setPortada(file.content, mediaPath);
+        await saveFile(mundo, section, target.path, updated);
+        await retryTree();
+      } catch (err) {
+        const apiErr = err as ApiError;
+        setActionError(getErrorMessage(apiErr.status, apiErr.detail));
+      } finally {
+        setBusyPath(null);
+      }
+    },
+    [mundo, section, coverTarget, retryTree, handleFolderCover],
   );
 
   /** Route a CardMenu action (S7) to its flow. */
@@ -770,7 +802,10 @@ export default function WikiEditor() {
           handleFileSelect(node.path);
           break;
         case "set-cover":
-          setCoverTarget(node.path);
+          setCoverTarget({ path: node.path, isDir: node.is_dir });
+          break;
+        case "clear-cover":
+          void handleFolderCover(node.path, null);
           break;
         case "rename":
           setRenamingPath(node.path);
@@ -789,7 +824,7 @@ export default function WikiEditor() {
           break;
       }
     },
-    [handleFileSelect, handleDuplicate, section],
+    [handleFileSelect, handleDuplicate, handleFolderCover, section],
   );
 
   // Resolve the current path against the tree. Directories are browsable —
@@ -1800,7 +1835,8 @@ export default function WikiEditor() {
       )}
 
       {/* Move to section dialog — opened from a card ⋯ action. Cross-section
-          moves are irreversible; the dialog warns before confirming. */}
+          moves keep no copy (no undo/trash entry) but can be reversed by
+          moving the node back from its new section; the dialog explains it. */}
       {moveSectionTarget && (
         <MoveToSectionDialog
           source={moveSectionTarget}

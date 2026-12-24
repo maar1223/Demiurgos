@@ -101,11 +101,14 @@ describe("MoveToSectionDialog", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it("warns that the section change is irreversible", () => {
+  it("explains that the move keeps no copy and is reversible from the destination", () => {
     renderDialog();
 
     expect(screen.getByRole("alert")).toHaveTextContent(
-      /no se puede deshacer/i,
+      /no se guarda copia/i,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /moverlo de nuevo desde su nueva sección/i,
     );
   });
 });

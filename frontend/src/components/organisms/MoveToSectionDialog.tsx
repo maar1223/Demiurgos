@@ -23,10 +23,11 @@ interface MoveToSectionDialogProps {
  * of the world workshop and confirm.
  *
  * Deliberately different from the MoveModal: it lists sections, not folders
- * (no tree fetch), warns that a section change is irreversible (the backend
- * has no undo for cross-section moves), and keeps Confirm disabled until a
- * section is chosen. Overlay pattern mirrors ConfirmDialog (fixed inset-0
- * z-50, role dialog, aria-modal, Escape/overlay click).
+ * (no tree fetch), notes that the move keeps no copy (there is no undo
+ * button or trash entry — it can be moved back from the destination
+ * section), and keeps Confirm disabled until a section is chosen. Overlay
+ * pattern mirrors ConfirmDialog (fixed inset-0 z-50, role dialog, aria-modal,
+ * Escape/overlay click).
  */
 export function MoveToSectionDialog({
   source,
@@ -91,7 +92,8 @@ export function MoveToSectionDialog({
             {t("move.section.body")}
           </p>
 
-          {/* Irreversibility warning — cross-section moves have no undo */}
+          {/* No-copy notice — there is no undo/trash entry, but the move
+              can be reversed from the destination section */}
           <div
             role="alert"
             className="mt-3 flex items-start gap-2 rounded-lg border border-status-error/30 bg-status-error/10 p-3 text-small text-status-error"

@@ -175,9 +175,12 @@ describe("SectionCards", () => {
     await user.click(
       screen.getByRole("button", { name: "Acciones de capitulos" }),
     );
-    // Directory menu: Open/Rename/Move to section/Delete only (creation
+    // Directory menu: Open/Set cover/Rename/Move to section/Delete (creation
     // moved to the file bar), no Duplicate
-    expect(screen.getAllByRole("menuitem")).toHaveLength(4);
+    expect(screen.getAllByRole("menuitem")).toHaveLength(5);
+    expect(
+      screen.getByRole("menuitem", { name: "Establecer portada…" }),
+    ).toBeInTheDocument();
     expect(
       screen.queryByRole("menuitem", { name: "Duplicar" }),
     ).not.toBeInTheDocument();
@@ -430,6 +433,39 @@ describe("SectionCards", () => {
     expect(
       screen.queryByRole("img", { name: "sin-portada.md" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("renders a cover image for a folder when it carries a portada", () => {
+    renderCards({
+      cardNodes: [
+        {
+          name: "ciudad",
+          path: "ciudad",
+          is_dir: true,
+          children: [
+            { name: "a.md", path: "ciudad/a.md", is_dir: false },
+          ],
+          portada: "wiki/media/ciudad.jpg",
+        },
+      ],
+    });
+
+    const img = screen.getByRole("img", { name: "ciudad" });
+    expect(img).toHaveAttribute("src", "/media/wiki/media/ciudad.jpg");
+  });
+
+  it("folder ⋯ menu emits set-cover for the folder node", async () => {
+    const user = userEvent.setup();
+    const { onAction } = renderCards();
+
+    await user.click(
+      screen.getByRole("button", { name: "Acciones de capitulos" }),
+    );
+    await user.click(
+      screen.getByRole("menuitem", { name: "Establecer portada…" }),
+    );
+
+    expect(onAction).toHaveBeenCalledWith("set-cover", nodes[0]);
   });
 
   // ── Status dot (item 14 follow-up) ────────────────────────────────

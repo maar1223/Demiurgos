@@ -1179,6 +1179,192 @@ class TestCovers:
         assert node["portada"] == "wiki/media/foto.jpg"
 
 
+class TestFolderCovers:
+    """Folder covers: automatic pick from the folder's own images and an
+    explicit ``.portada`` marker inside the folder (set/cleared through
+    POST /api/{mundo}/folder-cover)."""
+
+    def _world(self) -> Path:
+        return api_server.MUNDOS_DIR / "test_mundo"
+
+    def _lore(self) -> Path:
+        return self._world() / "lore"
+
+    def _setup_media(self) -> Path:
+        media = self._world() / "wiki" / "media"
+        media.mkdir(parents=True, exist_ok=True)
+        (media / "foto.jpg").write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 64)
+        (media / "otra.jpg").write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 64)
+        return media
+
+    def _tree(self, client: TestClient) -> list[dict]:
+        return client.get("/api/test_mundo/lore/tree?covers=true").json()
+
+    def _dir(self, tree: list[dict], name: str = "subdir") -> dict:
+        return next(n for n in tree if n["is_dir"] and n["name"] == name)
+
+    def test_folder_auto_cover_from_descendant_ficha(self, client: TestClient):
+        self._setup_media()
+        (self._lore() / "subdir" / "detalle.md").write_text(
+            "# Detalle\n\n![x](wiki/media/foto.jpg)\n", encoding="utf-8")
+        subdir = self._dir(self._tree(client))
+        assert subdir["portada"] == "wiki/media/foto.jpg"
+
+    def test_folder_auto_cover_cascades_from_nested_folder(self, client: TestClient):
+        self._setup_media()
+        nested = self._lore() / "subdir" / "anidada"
+        nested.mkdir(parents=True)
+        (nested / "hijo.md").write_text(
+            "# Hijo\n\n![x](wiki/media/otra.jpg)\n", encoding="utf-8")
+        tree = self._tree(client)
+        inner = next(n for n in self._dir(tree)["children"] if n["name"] == "anidada")
+        assert inner["portada"] == "wiki/media/otra.jpg"
+        assert self._dir(tree)["portada"] == "wiki/media/otra.jpg"
+
+    def test_folder_without_images_stays_null(self, client: TestClient):
+        subdir = self._dir(self._tree(client))
+        assert subdir["portada"] is None
+
+    def test_image_file_node_uses_itself_as_cover(self, client: TestClient):
+        images = self._world() / "referencias" / "visuales" / "imagenes"
+        images.mkdir(parents=True)
+        (images / "arte.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 32)
+        tree = client.get("/api/test_mundo/referencias/tree?covers=true").json()
+        visuales = next(n for n in tree if n["is_dir"] and n["name"] == "visuales")
+        imagenes = next(
+            n for n in visuales["children"] if n["is_dir"] and n["name"] == "imagenes"
+        )
+        node = next(n for n in imagenes["children"] if n["name"] == "arte.png")
+        assert node["portada"] == "referencias/visuales/imagenes/arte.png"
+        assert imagenes["portada"] == "referencias/visuales/imagenes/arte.png"
+        assert visuales["portada"] == "referencias/visuales/imagenes/arte.png"
+
+    def test_covers_false_omits_folder_cover_field(self, client: TestClient):
+        tree = client.get("/api/test_mundo/lore/tree").json()
+        subdir = self._dir(tree)
+        assert "portada" not in subdir
+
+    # ── explicit .portada marker ───────────────────────────────────────
+
+    def test_explicit_marker_overrides_auto_cover(self, client: TestClient):
+        self._setup_media()
+        (self._lore() / "subdir" / "detalle.md").write_text(
+            "# Detalle\n\n![x](wiki/media/foto.jpg)\n", encoding="utf-8")
+        (self._lore() / "subdir" / ".portada").write_text(
+            "wiki/media/otra.jpg\n", encoding="utf-8")
+        subdir = self._dir(self._tree(client))
+        assert subdir["portada"] == "wiki/media/otra.jpg"
+
+    def test_invalid_marker_falls_back_to_auto_cover(self, client: TestClient):
+        self._setup_media()
+        (self._lore() / "subdir" / "detalle.md").write_text(
+            "# Detalle\n\n![x](wiki/media/foto.jpg)\n", encoding="utf-8")
+        (self._lore() / "subdir" / ".portada").write_text(
+            "wiki/media/inexistente.jpg\n", encoding="utf-8")
+        subdir = self._dir(self._tree(client))
+        assert subdir["portada"] == "wiki/media/foto.jpg"
+
+    def test_empty_marker_suppresses_cover_despite_images(self, client: TestClient):
+        self._setup_media()
+        (self._lore() / "subdir" / "detalle.md").write_text(
+            "# Detalle\n\n![x](wiki/media/foto.jpg)\n", encoding="utf-8")
+        (self._lore() / "subdir" / ".portada").write_text("", encoding="utf-8")
+        subdir = self._dir(self._tree(client))
+        assert subdir["portada"] is None
+
+    def test_empty_marker_cascades_suppression_to_parent(self, client: TestClient):
+        self._setup_media()
+        nested = self._lore() / "subdir" / "anidada"
+        nested.mkdir(parents=True)
+        (nested / "hijo.md").write_text(
+            "# Hijo\n\n![x](wiki/media/otra.jpg)\n", encoding="utf-8")
+        (nested / ".portada").write_text("", encoding="utf-8")
+        tree = self._tree(client)
+        assert self._dir(tree)["portada"] is None
+
+    # ── POST /api/{mundo}/folder-cover ─────────────────────────────────
+
+    def test_set_folder_cover_and_tree_reflects_it(self, client: TestClient):
+        self._setup_media()
+        (self._lore() / "subdir" / "detalle.md").write_text(
+            "# Detalle\n\n![x](wiki/media/foto.jpg)\n", encoding="utf-8")
+        resp = client.post(
+            "/api/test_mundo/folder-cover",
+            json={"path": "lore/subdir", "portada": "wiki/media/otra.jpg"},
+        )
+        assert resp.status_code == 200
+        assert resp.json()["portada"] == "wiki/media/otra.jpg"
+        marker = self._lore() / "subdir" / ".portada"
+        assert marker.read_text(encoding="utf-8").strip() == "wiki/media/otra.jpg"
+        subdir = self._dir(self._tree(client))
+        assert subdir["portada"] == "wiki/media/otra.jpg"
+
+    def test_clear_folder_cover_hides_it_instead_of_auto(self, client: TestClient):
+        self._setup_media()
+        (self._lore() / "subdir" / "detalle.md").write_text(
+            "# Detalle\n\n![x](wiki/media/foto.jpg)\n", encoding="utf-8")
+        client.post(
+            "/api/test_mundo/folder-cover",
+            json={"path": "lore/subdir", "portada": "wiki/media/otra.jpg"},
+        )
+        resp = client.post(
+            "/api/test_mundo/folder-cover",
+            json={"path": "lore/subdir", "portada": None},
+        )
+        assert resp.status_code == 200
+        assert resp.json()["portada"] is None
+        marker = self._lore() / "subdir" / ".portada"
+        assert marker.exists()
+        assert marker.read_text(encoding="utf-8").strip() == ""
+        subdir = self._dir(self._tree(client))
+        assert subdir["portada"] is None
+
+    def test_clear_auto_folder_cover_hides_it(self, client: TestClient):
+        self._setup_media()
+        (self._lore() / "subdir" / "detalle.md").write_text(
+            "# Detalle\n\n![x](wiki/media/foto.jpg)\n", encoding="utf-8")
+        resp = client.post(
+            "/api/test_mundo/folder-cover",
+            json={"path": "lore/subdir", "portada": None},
+        )
+        assert resp.status_code == 200
+        subdir = self._dir(self._tree(client))
+        assert subdir["portada"] is None
+
+    def test_set_folder_cover_rejects_non_directory(self, client: TestClient):
+        resp = client.post(
+            "/api/test_mundo/folder-cover",
+            json={"path": "lore/00_inicio.md", "portada": "wiki/media/foto.jpg"},
+        )
+        assert resp.status_code == 422
+
+    def test_set_folder_cover_rejects_missing_image(self, client: TestClient):
+        self._setup_media()
+        resp = client.post(
+            "/api/test_mundo/folder-cover",
+            json={"path": "lore/subdir", "portada": "wiki/media/no-existe.jpg"},
+        )
+        assert resp.status_code == 404
+
+    def test_set_folder_cover_rejects_invalid_path(self, client: TestClient):
+        resp = client.post(
+            "/api/test_mundo/folder-cover",
+            json={"path": "../.papelera", "portada": "wiki/media/foto.jpg"},
+        )
+        assert resp.status_code == 400
+
+    def test_set_folder_cover_rejects_missing_path(self, client: TestClient):
+        resp = client.post("/api/test_mundo/folder-cover", json={})
+        assert resp.status_code == 400
+
+    def test_set_folder_cover_unknown_world(self, client: TestClient):
+        resp = client.post(
+            "/api/no_existe/folder-cover",
+            json={"path": "lore/subdir", "portada": "wiki/media/foto.jpg"},
+        )
+        assert resp.status_code == 404
+
+
 class TestTreeStatus:
     """Item 14 follow-up: tree nodes expose the OKF frontmatter ``status``
     (draft|stable) — only known values, only for files, only from the

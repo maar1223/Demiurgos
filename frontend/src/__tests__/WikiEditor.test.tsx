@@ -153,6 +153,7 @@ vi.mock("@/api/wiki", () => ({
   createFile: vi.fn(),
   deleteFile: vi.fn(),
   setStatus: vi.fn(),
+  setFolderCover: vi.fn(),
   listTrash: vi.fn(),
   restoreFromTrash: vi.fn(),
   purgeTrashItem: vi.fn(),
@@ -209,6 +210,7 @@ import {
   createFile,
   deleteFile,
   setStatus,
+  setFolderCover,
   listTrash,
 } from "@/api/wiki";
 import { fetchRelationQuality } from "@/api/graph";
@@ -351,6 +353,11 @@ describe("WikiEditor", () => {
       entries: [],
     });
     (setStatus as Mock).mockResolvedValue({ success: true, path: "capitulos/cap1.md" });
+    (setFolderCover as Mock).mockResolvedValue({
+      success: true,
+      path: "lore/capitulos",
+      portada: "wiki/media/foto.jpg",
+    });
     (moveNode as Mock).mockResolvedValue({ success: true, path: "renombrada.md" });
     (duplicateFile as Mock).mockResolvedValue({
       success: true,
@@ -1628,9 +1635,9 @@ describe("WikiEditor", () => {
     expect(
       within(dialog).getByRole("radio", { name: "Referencias" }),
     ).toBeInTheDocument();
-    // Irreversibility warning is visible
+    // No-copy notice is visible and explains the move can be reversed
     expect(within(dialog).getByRole("alert")).toHaveTextContent(
-      /no se puede deshacer/i,
+      /no se guarda copia/i,
     );
     // Confirm stays disabled until a section is chosen
     expect(
@@ -2060,6 +2067,72 @@ describe("WikiEditor", () => {
     expect(
       screen.getByRole("button", { name: "Acciones de notas.md" }),
     ).toBeInTheDocument();
+  });
+
+  it("folder set-cover: raw picker → setFolderCover with the folder path and refreshes the tree", async () => {
+    mockGalleryWithImage();
+    const mutate = vi.fn();
+    (useFileTree as Mock).mockReturnValue({
+      nodes: mockTreeNodes,
+      isLoading: false,
+      error: null,
+      mutate,
+    });
+
+    const user = userEvent.setup();
+    renderWikiEditor();
+
+    await user.click(
+      screen.getByRole("button", { name: "Acciones de capitulos" }),
+    );
+    await user.click(
+      screen.getByRole("menuitem", { name: "Establecer portada…" }),
+    );
+
+    const picker = screen.getByRole("dialog", { name: /seleccionar imagen/i });
+    expect(
+      within(picker).queryByRole("combobox", { name: /alineación/i }),
+    ).not.toBeInTheDocument();
+
+    await user.click(within(picker).getByRole("button", { name: /foto\.jpg/i }));
+    await user.click(within(picker).getByRole("button", { name: /aceptar/i }));
+
+    await waitFor(() => {
+      expect(setFolderCover).toHaveBeenCalledWith(
+        "Vibrantes",
+        "lore/capitulos",
+        "wiki/media/foto.jpg",
+      );
+    });
+    await waitFor(() => expect(mutate).toHaveBeenCalled());
+    expect(getFileContent).not.toHaveBeenCalled();
+  });
+
+  it("folder clear-cover: 'Quitar portada' calls setFolderCover with null", async () => {
+    const coveredNodes = [
+      { ...mockTreeNodes[0], portada: "wiki/media/x.jpg" },
+      mockTreeNodes[1],
+    ];
+    const mutate = vi.fn();
+    (useFileTree as Mock).mockReturnValue({
+      nodes: coveredNodes,
+      isLoading: false,
+      error: null,
+      mutate,
+    });
+
+    const user = userEvent.setup();
+    renderWikiEditor();
+
+    await user.click(
+      screen.getByRole("button", { name: "Acciones de capitulos" }),
+    );
+    await user.click(screen.getByRole("menuitem", { name: "Quitar portada" }));
+
+    await waitFor(() => {
+      expect(setFolderCover).toHaveBeenCalledWith("Vibrantes", "lore/capitulos", null);
+    });
+    await waitFor(() => expect(mutate).toHaveBeenCalled());
   });
 
   it("file bar: 'Eliminar Ficha' sends the open ficha to the trash (item 10)", async () => {
