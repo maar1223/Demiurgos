@@ -319,6 +319,13 @@ class TestWriteRelationship:
         patched = _append_relaciones(block, ["World::A"])
         assert patched.count('"[[World::A]]"') == 1
 
+    def test_append_relaciones_keeps_pipe_target_bare(self):
+        block = 'id: "X"\nrelaciones: []'
+        patched = _append_relaciones(block, ["Política | X::B"])
+        assert '  - "Política | X::B"' in patched
+        assert "[[Política" not in patched
+        assert _extract_relaciones(patched) == ["Política | X::B"]
+
 
 # ---------------------------------------------------------------------------
 # run_post_process (fail-open)

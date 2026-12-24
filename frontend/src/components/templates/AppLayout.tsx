@@ -2,6 +2,7 @@ import { Outlet, useLocation, useNavigate, useParams } from "react-router-dom";
 import { Navbar } from "@/components/organisms/Navbar";
 import { useWorlds } from "@/hooks/useWorlds";
 import { useCurrentWorld } from "@/hooks/useCurrentWorld";
+import { useTrackFichaHistory } from "@/hooks/useFichaHistory";
 
 interface AppLayoutProps {
   /** Called after the world changes so the page can react (e.g. refetch). */
@@ -34,6 +35,7 @@ export function AppLayout({ onWorldOverrideChange }: AppLayoutProps) {
   const resolvedWorld = mundo ?? currentWorld ?? undefined;
   const navigate = useNavigate();
   const { pathname } = useLocation();
+  useTrackFichaHistory();
 
   const handleWorldChange = (world: string) => {
     if (onWorldOverrideChange) onWorldOverrideChange(world);

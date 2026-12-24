@@ -6,6 +6,7 @@ import {
   type ResolvedRelation,
 } from "@/lib/entityRelations";
 import { useAppLanguage } from "@/hooks/useAppLanguage";
+import { useFichaHistory } from "@/hooks/useFichaHistory";
 import { Icon } from "@/components/atoms/Icon";
 import { Spinner } from "@/components/atoms/Spinner";
 import { ErrorBanner } from "@/components/organisms/ErrorBanner";
@@ -32,8 +33,9 @@ function capitalize(value: string): string {
  *
  * Derives the outgoing relations from the graph (frontmatter `relaciones:`
  * union body `[[wikilinks]]`, deduped by destination entity). Resolved
- * destinations link to their entity page; unresolved keys stay muted and
- * non-clickable so the panel never offers broken links.
+ * destinations link to their ficha in the central editor by world-relative
+ * path; unresolved keys stay muted and non-clickable so the panel never
+ * offers broken links.
  */
 export function EntityRelations({
   mundo,
@@ -42,6 +44,7 @@ export function EntityRelations({
   refreshKey,
 }: EntityRelationsProps) {
   const { t } = useAppLanguage();
+  const { canBack, canForward, goBack, goForward } = useFichaHistory();
   const { entities, isLoading, error, mutate } = useGraphEntities(
     mundo,
     refreshKey,
@@ -58,9 +61,52 @@ export function EntityRelations({
       aria-label={t("relations.title")}
       data-testid="entity-relations"
     >
-      <p className="px-3 pt-2 pb-1 text-xs font-medium uppercase tracking-wider text-muted">
-        {t("relations.title")}
-      </p>
+      <div className="px-3 pt-2 pb-2">
+        <p className="text-xs font-medium uppercase tracking-wider text-muted">
+          {t("relations.title")}
+        </p>
+        {/* Ficha history chips — same bronze navigation vocabulary as the
+            breadcrumb, with the label visible so the affordance is not a
+            guessing game. */}
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={goBack}
+            disabled={!canBack}
+            aria-label={t("relations.back")}
+            title={t("relations.back")}
+            className={cn(
+              "inline-flex h-8 items-center justify-center gap-1.5 rounded-full border px-3",
+              "text-small font-medium transition-colors",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50",
+              canBack
+                ? "border-action/40 bg-action/10 text-action hover:border-action/70 hover:bg-action/20"
+                : "cursor-not-allowed border-edge/60 bg-surface-raised/30 text-muted/50",
+            )}
+          >
+            <Icon name="chevron-left" size={14} />
+            <span>{t("relations.backShort")}</span>
+          </button>
+          <button
+            type="button"
+            onClick={goForward}
+            disabled={!canForward}
+            aria-label={t("relations.forward")}
+            title={t("relations.forward")}
+            className={cn(
+              "inline-flex h-8 items-center justify-center gap-1.5 rounded-full border px-3",
+              "text-small font-medium transition-colors",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50",
+              canForward
+                ? "border-action/40 bg-action/10 text-action hover:border-action/70 hover:bg-action/20"
+                : "cursor-not-allowed border-edge/60 bg-surface-raised/30 text-muted/50",
+            )}
+          >
+            <span>{t("relations.forwardShort")}</span>
+            <Icon name="chevron-right" size={14} />
+          </button>
+        </div>
+      </div>
 
       {isLoading ? (
         <div className="flex justify-center py-4">
@@ -118,7 +164,7 @@ function RelationItem({ relation, mundo }: RelationItemProps) {
     );
   }
 
-  const href = `/wiki/${encodeURIComponent(mundo)}/entity/${encodePathSegment(relation.name)}`;
+  const href = `/wiki/${encodeURIComponent(mundo)}/${encodePathSegment(relation.path)}`;
   return (
     <li>
       <Link to={href} className={cn(rowClass, "group")}>

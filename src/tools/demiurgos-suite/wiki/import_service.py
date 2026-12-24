@@ -39,6 +39,7 @@ from import_intake import BoundedSpool
 from import_store import ImportJobStore
 from import_registry import _request_cancel
 from order_manifest import append_order, replace_prefix_order
+from okf_contract import relation_entry
 from relation_candidates import body_digest
 from relation_evidence import (
     record as record_evidence,
@@ -399,7 +400,7 @@ def render_frontmatter_document(
         # both okf_contract and the graph index parse as one link.
         lines.append("relaciones:")
         for relation in frontmatter.relaciones:
-            lines.append(f'  - "[[{relation}]]"')
+            lines.append(f"  - {_yaml_scalar(relation_entry(relation))}")
     lines.append("---")
     head = "\n".join(lines)
     body_clean = (body or "").lstrip("\n")

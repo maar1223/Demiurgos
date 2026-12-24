@@ -357,6 +357,33 @@ class TestAliasWikilinks(unittest.TestCase):
             muelle = index.get_entity("lore/el-muelle-alto.md")
             self.assertIn("lore/plaza.md", muelle.backlinks)
 
+    def test_bare_pipe_relation_id_resolves(self) -> None:
+        """An importer-written bare canonical id containing ``|`` resolves."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            mundos_path, mundo_dir = self._world(tmpdir)
+            self._write(
+                mundo_dir, "lore/ayagars.md",
+                "---\ntype: especie\n"
+                "id: \"Áyagars | Reptiles Vibrantes\"\n"
+                "title: \"Áyagars | Reptiles Vibrantes\"\n---\n# Áyagars\n")
+            self._write(
+                mundo_dir, "lore/aislador.md",
+                "---\ntype: criatura\n"
+                "id: \"Áyagars | Reptiles Vibrantes::Aislador\"\n"
+                "title: Aislador\n"
+                "relaciones:\n"
+                "  - \"Áyagars | Reptiles Vibrantes\"\n---\n# Aislador\n")
+            index = EntityGraphIndex(mundos_path)
+            index.build("aliasworld")
+            aislador = index.get_entity("lore/aislador.md")
+            self.assertIn(
+                "Áyagars | Reptiles Vibrantes", aislador.forward_links)
+            forward = index.get_links("lore/aislador.md", kind="forward")
+            self.assertTrue(
+                any(l["path"] == "lore/ayagars.md" for l in forward))
+            ayagars = index.get_entity("lore/ayagars.md")
+            self.assertIn("lore/aislador.md", ayagars.backlinks)
+
     def test_search_resolves_underscore_stem_target(self) -> None:
         """A portable wikilink target is the raw file stem; an underscore
         stem must resolve even though the display name uses spaces."""

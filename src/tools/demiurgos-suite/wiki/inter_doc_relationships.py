@@ -40,7 +40,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from import_enrichment import _REL_VOCAB_DEFAULT
-from okf_contract import wikilink_target
+from okf_contract import relation_entry, wikilink_target
 
 logger = logging.getLogger("demiurgos-inter-doc-relationships")
 
@@ -484,7 +484,10 @@ def _append_relaciones(frontmatter_block: str, targets: list[str]) -> str:
             rel_idx = i
             break
 
-    new_entries = [f'  - "[[{t}]]"' for t in targets]
+    def entry_line(target: str) -> str:
+        return f"  - {json.dumps(relation_entry(target), ensure_ascii=False)}"
+
+    new_entries = [entry_line(t) for t in targets]
 
     if rel_idx is None:
         block_lines = lines[:]
@@ -509,8 +512,9 @@ def _append_relaciones(frontmatter_block: str, targets: list[str]) -> str:
     if rest:
         for m in _RE_WIKILINK.finditer(rest):
             target = wikilink_target(m.group(1))
-            if f'  - "[[{target}]]"' not in block_lines:
-                block_lines.append(f'  - "[[{target}]]"')
+            line = entry_line(target)
+            if line not in block_lines:
+                block_lines.append(line)
     for line in lines[rel_idx + 1:section_end]:
         if line.strip().startswith("-"):
             block_lines.append(line)

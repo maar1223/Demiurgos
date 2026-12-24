@@ -43,7 +43,7 @@ from idea_materialization_protocol import (
 )
 from import_enrichment import _REL_VOCAB_DEFAULT
 from markdown_heading import impose_h1
-from okf_contract import is_canonical_id
+from okf_contract import is_canonical_id, relation_entry
 
 # Indexer exclusion set (mirrors ``graph_indexer._EXCLUDE_FILES``,
 # graph_indexer.py:36-41): template/auxiliary files that never become
@@ -274,7 +274,7 @@ def build_ficha_skeleton(
         "title": title,
         "type": convention.type,
         "status": convention.status,
-        "relaciones": [f"[[{rel.target_id}]]" for rel in relations],
+        "relaciones": [relation_entry(rel.target_id) for rel in relations],
         "based_on": f"ideas/{idea_slug}",
     }
     if convention.convention == "personajes":

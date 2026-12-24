@@ -39,7 +39,7 @@ import re
 from typing import Any, Callable, Iterable
 
 from import_relations import build_relation_targets, grounded_relations
-from okf_contract import wikilink_target
+from okf_contract import relation_entry, wikilink_target
 from import_models import (
     Candidate,
     ClassificationSuggestion,
@@ -2128,14 +2128,14 @@ def _serialize_frontmatter(fields: dict[str, Any]) -> str:
 
 
 def _wrap_wikilink(value: Any) -> str:
-    """Ensure a value is serialized as a ``[[Name]]`` wikilink."""
+    """Serialize a ``relaciones`` value as a resolvable portable entry."""
     text = str(value).strip()
     if text.startswith("[[") and text.endswith("]]"):
         return text
     if text.startswith("[") and text.endswith("]") and not text.startswith("[["):
         # Strip a single-wrap that the parser left behind from legacy YAML.
-        return f"[[{text[1:-1].strip()}]]"
-    return f"[[{text}]]"
+        text = text[1:-1].strip()
+    return relation_entry(text)
 
 
 def apply_approved_suggestions(
@@ -2194,7 +2194,7 @@ def apply_approved_suggestions(
         target = rel.target_name or rel.target_candidate_id or ""
         if not target:
             continue
-        new_links.append(f"[[{target}]]")
+        new_links.append(target)
 
     if new_links:
         raw_rel = fm.get("relaciones", [])
@@ -2213,8 +2213,7 @@ def apply_approved_suggestions(
         else:
             existing_links = []
         seen_links = set(existing_links)
-        for link in new_links:
-            target = link.strip("[]")
+        for target in new_links:
             if target not in seen_links:
                 existing_links.append(target)
                 seen_links.add(target)

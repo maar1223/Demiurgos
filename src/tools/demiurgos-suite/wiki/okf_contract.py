@@ -55,6 +55,25 @@ def wikilink_label(inner: str) -> str:
     target, sep, label = inner.partition("|")
     return label.strip() if sep else target.strip()
 
+
+_WIKILINK_UNSAFE_TARGET = re.compile(r"[|\[\]]")
+
+
+def relation_entry(target: str) -> str:
+    """Render one ``relaciones`` entry that resolves to ``target``.
+
+    A wikilink reserves ``|`` for the alias separator, so wrapping a target
+    that itself contains ``|`` (or square brackets) in ``[[...]]`` makes every
+    reader truncate it to the text before the pipe — a canonical id like
+    ``Áyagars | Reptiles Vibrantes`` became the unresolved target ``Áyagars``.
+    Such targets stay bare scalars: the graph indexer, the conflict detector
+    and the web client all resolve bare canonical ids directly.
+    """
+    text = (target or "").strip()
+    if not text or _WIKILINK_UNSAFE_TARGET.search(text):
+        return text
+    return f"[[{text}]]"
+
 # Server-owned minimum identity anchors, aligned with the guided character
 # contract (guided_character_domain.MINIMUM_IDENTITY_FIELDS /
 # MINIMUM_DESIRE_FIELDS).  A group is satisfied when at least one of its

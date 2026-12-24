@@ -194,6 +194,30 @@ class TestFrontmatterMaterialization:
             "relaciones:\n  - \"[[Ayagares::X]]\"\n---\n\n  Cuerpo\n")
         assert doc == expected
 
+    def test_render_keeps_pipe_relation_target_resolvable(self):
+        """A canonical id containing ``|`` is emitted bare: wrapping it in
+        ``[[...]]`` would make ``wikilink_target`` truncate it at the pipe."""
+        import yaml
+
+        doc = render_frontmatter_document(
+            FrontmatterCandidate(
+                title="Hijo", type="criatura", description="d",
+                relaciones=[
+                    "Áyagars | Reptiles Vibrantes",
+                    "Ayagares::Seguro",
+                ],
+                state=FrontmatterState.GENERATED),
+            "\n  Cuerpo\n")
+        head = doc.split("\n---")[0]
+        assert '  - "Áyagars | Reptiles Vibrantes"' in head
+        assert '  - "[[Ayagares::Seguro]]"' in head
+        assert "[[Áyagars" not in head
+        parsed = yaml.safe_load(head.lstrip("---\n"))
+        assert parsed["relaciones"] == [
+            "Áyagars | Reptiles Vibrantes",
+            "[[Ayagares::Seguro]]",
+        ]
+
     def test_minimal_candidate_always_emits_status_draft(self):
         """BLOQUE 2 — even a minimal approved frontmatter (no type,
         description, relaciones or canonical id) always emits

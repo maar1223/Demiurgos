@@ -79,12 +79,12 @@ describe("EntityRelations", () => {
     const betaLink = screen.getByRole("link", { name: /Beta/ });
     expect(betaLink).toHaveAttribute(
       "href",
-      "/wiki/Marescalia/entity/Beta",
+      "/wiki/Marescalia/lore/beta.md",
     );
     const gammaLink = screen.getByRole("link", { name: /Gamma Visible/ });
     expect(gammaLink).toHaveAttribute(
       "href",
-      "/wiki/Marescalia/entity/Gamma%20Visible",
+      "/wiki/Marescalia/lore/gamma-stem.md",
     );
     expect(screen.getAllByRole("link")).toHaveLength(2);
   });
@@ -138,5 +138,19 @@ describe("EntityRelations", () => {
     renderBlock({ entityPath: undefined, entityName: "Alfa" });
 
     expect(screen.getByRole("link", { name: /Beta/ })).toBeInTheDocument();
+  });
+
+  it("renders back/forward ficha navigation buttons in the relations header", () => {
+    mockGraph({ entities: [alfa, beta, gamma] });
+    renderBlock();
+
+    const back = screen.getByRole("button", { name: tEs("relations.back") });
+    const forward = screen.getByRole("button", {
+      name: tEs("relations.forward"),
+    });
+    expect(back).toBeDisabled();
+    expect(forward).toBeDisabled();
+    expect(back).toHaveTextContent(tEs("relations.backShort"));
+    expect(forward).toHaveTextContent(tEs("relations.forwardShort"));
   });
 });
