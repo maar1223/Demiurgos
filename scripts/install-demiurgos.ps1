@@ -869,6 +869,35 @@ function Install-DesktopEntries {
     }
 }
 
+# --- Add/Remove Programs entry (Win32 uninstall registration) --------------
+# A real uninstaller: Settings -> Apps lists Demiurgos with its version and
+# icon, and its Uninstall button runs the launcher's uninstall action. HKCU,
+# so it needs no elevation (parity with the per-user install).
+function Register-UninstallEntry {
+    $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Demiurgos"
+    try {
+        New-Item -Path $key -Force | Out-Null
+        $ps = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
+        $launcher = Join-Path $installRoot "current\scripts\start-demiurgos.ps1"
+        $icon = Join-Path $installRoot "current\docs\Logos-Demiurgos\dorado\03_ico_dorado\demiurgos.ico"
+        $uninstall = "`"$ps`" -NoProfile -ExecutionPolicy Bypass -File `"$launcher`" uninstall"
+        New-ItemProperty -Path $key -Name DisplayName -Value "Demiurgos" -PropertyType String -Force | Out-Null
+        New-ItemProperty -Path $key -Name DisplayVersion -Value $version -PropertyType String -Force | Out-Null
+        New-ItemProperty -Path $key -Name Publisher -Value "Demiurgos" -PropertyType String -Force | Out-Null
+        New-ItemProperty -Path $key -Name InstallLocation -Value $installRoot -PropertyType String -Force | Out-Null
+        New-ItemProperty -Path $key -Name UninstallString -Value $uninstall -PropertyType String -Force | Out-Null
+        New-ItemProperty -Path $key -Name QuietUninstallString -Value ($uninstall + " -Yes") -PropertyType String -Force | Out-Null
+        New-ItemProperty -Path $key -Name NoModify -Value 1 -PropertyType DWord -Force | Out-Null
+        New-ItemProperty -Path $key -Name NoRepair -Value 1 -PropertyType DWord -Force | Out-Null
+        if (Test-Path -LiteralPath $icon -PathType Leaf) {
+            New-ItemProperty -Path $key -Name DisplayIcon -Value $icon -PropertyType String -Force | Out-Null
+        }
+        Write-Host "install-demiurgos: Add/Remove Programs entry registered (Demiurgos $version)"
+    } catch {
+        Warn "could not register the Add/Remove Programs entry: $($_.Exception.Message)"
+    }
+}
+
 # A stack that dies while the user is away (suspend, crash) must come back
 # without them. A 5-minute idempotent `start` covers logon and resume, needs no
 # resident process, and needs no admin: the task runs as the current user.
@@ -967,6 +996,7 @@ try {
         # earlier install that predates the runtime, is repaired by re-running
         # the installer without reinstalling the app.
         Install-DesktopEntries
+        Register-UninstallEntry
         Install-AutoStartTask
         Invoke-HermesProvision
         Invoke-GraphMcpProvision
@@ -991,6 +1021,7 @@ try {
     Invoke-GraphMcpProvision
     Invoke-DataRootBootstrap
     Install-DesktopEntries
+    Register-UninstallEntry
     Install-AutoStartTask
     Remove-OldVersions
 

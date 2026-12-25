@@ -236,6 +236,7 @@ import world_package
 from onboarding import (
     commit_account_created as _commit_account_created,
     commit_content_folder as _commit_content_folder,
+    commit_existing_data_acknowledged as _commit_existing_data_acknowledged,
     commit_step0 as _commit_step0,
     commit_world_created as _commit_world_created,
     status_from as _onboarding_status_from,
@@ -969,14 +970,105 @@ class WorldRestoreRequest(BaseModel):
     new_name: str | None = None
 
 
+class ExistingDataRequest(BaseModel):
+    choice: Literal["use", "new_folder"]
+
+
 def _world_names() -> list[str]:
     return [world["name"] for world in _list_worlds()]
 
 
+def _existing_data_detection() -> dict[str, Any]:
+    """Read-only detection of author content already present in the data root.
+
+    Feeds the "data from a previous install" question on a reinstall. It never
+    mutates anything and fails open: any error reports no content so the gate
+    never blocks access to the app.
+    """
+    try:
+        mundos = _mundos_dir()
+        worlds = _world_names()
+        ideas_dir = _project_root() / "ideas"
+        ideas = 0
+        if ideas_dir.is_dir():
+            ideas = sum(1 for candidate in ideas_dir.rglob("*.md") if candidate.is_file())
+        latest: float | None = None
+        probes = [_project_root() / ".env", mundos, ideas_dir]
+        if worlds and mundos.is_dir():
+            try:
+                probes.extend(entry for entry in mundos.iterdir() if entry.is_dir())
+            except OSError:
+                pass
+        for probe in probes:
+            try:
+                mtime = probe.stat().st_mtime
+            except OSError:
+                continue
+            if latest is None or mtime > latest:
+                latest = mtime
+        last_activity = None
+        if latest is not None:
+            last_activity = datetime.fromtimestamp(latest, tz=timezone.utc).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"
+            )
+        return {
+            "has_worlds": bool(worlds),
+            "path": str(_project_root()),
+            "worlds": len(worlds),
+            "ideas": ideas,
+            "last_activity": last_activity,
+        }
+    except Exception:  # noqa: BLE001 — detection must never block the app
+        logger.warning("existing-data detection failed; failing open", exc_info=True)
+        return {
+            "has_worlds": False,
+            "path": None,
+            "worlds": 0,
+            "ideas": 0,
+            "last_activity": None,
+        }
+
+
+def _onboarding_status(registry) -> dict[str, Any]:
+    return _onboarding_status_from(
+        registry.snapshot(),
+        world_names=_world_names(),
+        existing_data=_existing_data_detection(),
+    )
+
+
 @app.get("/api/onboarding/status")
 def onboarding_status():
-    """First-run gate read: completed?, current step, pending/remote pending."""
-    return _onboarding_status_from(_local_state().snapshot(), world_names=_world_names())
+    """First-run gate read: completed?, current step, pending/remote pending.
+
+    ``existing_data`` reports content already present in the data root (e.g.
+    after a reinstall) and whether the user still has to answer what to do
+    with it.
+    """
+    return _onboarding_status(_local_state())
+
+
+@app.post("/api/onboarding/existing-data")
+def onboarding_existing_data(body: ExistingDataRequest, request: Request):
+    """Persist the answer to the "data from a previous install" question.
+
+    Gated ONLY when the vault is ON (same contract as the sibling onboarding
+    writes). ``use`` leaves the data root untouched; ``new_folder`` records the
+    acknowledgement and the folder itself is chosen through POST /api/data-root.
+    """
+    if _vault_active():
+        principal = _resolve_principal(request)
+        if principal is None:
+            raise problem("auth.required")
+    registry = _local_state()
+    try:
+        next_state = _commit_existing_data_acknowledged(
+            registry.snapshot(), body.choice
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    registry.atomic_commit(next_state)
+    return _onboarding_status(registry)
 
 
 @app.get("/api/locale")
@@ -1008,7 +1100,7 @@ def onboarding_step0(body: OnboardingStep0Request, request: Request):
     except ValueError as exc:
         raise problem("locale.invalid", detail=str(exc)) from exc
     registry.atomic_commit(next_state)
-    return _onboarding_status_from(registry.snapshot(), world_names=_world_names())
+    return _onboarding_status(registry)
 
 
 @app.post("/api/onboarding/content-folder")
@@ -1025,7 +1117,7 @@ def onboarding_content_folder(request: Request):
             raise problem("auth.required")
     registry = _local_state()
     registry.atomic_commit(_commit_content_folder(registry.snapshot()))
-    return _onboarding_status_from(registry.snapshot(), world_names=_world_names())
+    return _onboarding_status(registry)
 
 
 @app.post("/api/worlds")
@@ -14479,6 +14571,24 @@ if not _SYSTEM_LAUNCHER().is_file():
         _SYSTEM_LAUNCHER(),
     )
 
+
+def _uninstall_argv(delete_data: bool) -> list[str]:
+    """Fixed launcher argv for the uninstall action (POSIX / Windows parity).
+
+    The delete-data choice is a single boolean translated to the launcher's
+    fixed flag; untrusted text never reaches the command line.
+    """
+    if os.name == "nt":
+        argv = ["-Action", "uninstall", "-Yes", "-Detach"]
+        if delete_data:
+            argv.append("-DeleteData")
+        return argv
+    argv = ["uninstall", "--yes", "--detach"]
+    if delete_data:
+        argv.append("--delete-data")
+    return argv
+
+
 app.include_router(
     create_system_control_router(
         require_principal=lambda request: _resolve_principal(request),
@@ -14489,6 +14599,7 @@ app.include_router(
         # `restart-assistant` and then re-runs the bounded acceptance convergence.
         assistant_status=_assistant_recovery_status,
         on_assistant_restart=_schedule_assistant_convergence,
+        uninstall_argv=_uninstall_argv,
     ),
 )
 

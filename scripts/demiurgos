@@ -14,7 +14,9 @@ SELF="$(readlink -f "$0" 2>/dev/null || printf '%s' "$0")"
 ROOT="$(cd "$(dirname "$SELF")/.." && pwd)"
 LOG_DIR="$ROOT/logs"
 LAUNCHER_LOG="$LOG_DIR/launcher.log"
-ACTION="${1:-start}"
+if [ "$#" -eq 0 ]; then
+    set -- start
+fi
 
 log_event() {
     mkdir -p "$LOG_DIR" 2>/dev/null || true
@@ -25,8 +27,12 @@ bootable() {
     [ -x "$1/scripts/start-demiurgos.sh" ] && [ -x "$1/.venv/bin/python" ]
 }
 
+# Forward the whole original command line: the launcher takes actions plus
+# flags (`uninstall --yes --delete-data`), not just a bare action word.
 boot() {
-    exec "$1/scripts/start-demiurgos.sh" "$ACTION"
+    local root="$1"
+    shift
+    exec "$root/scripts/start-demiurgos.sh" "$@"
 }
 
 current_target=""
@@ -34,7 +40,7 @@ if [ -e "$ROOT/current" ] || [ -L "$ROOT/current" ]; then
     current_target="$(readlink -f "$ROOT/current" 2>/dev/null || true)"
 fi
 if [ -n "$current_target" ] && bootable "$current_target"; then
-    boot "$current_target"
+    boot "$current_target" "$@"
 fi
 
 log_event "current is unusable at $ROOT; scanning app/"
@@ -49,13 +55,24 @@ done < <(ls -1dt "$ROOT"/app/*/ 2>/dev/null)
 if [ -n "$newest" ]; then
     log_event "repairing current -> app/$(basename "$newest")"
     ln -sfn "app/$(basename "$newest")" "$ROOT/current" 2>/dev/null || true
-    boot "$newest"
+    boot "$newest" "$@"
 fi
 
 # Dev checkout: this file lives in <repo>/scripts and <repo> is bootable.
 if bootable "$ROOT"; then
     log_event "running the dev checkout at $ROOT"
-    boot "$ROOT"
+    boot "$ROOT" "$@"
+fi
+
+# Broken install repair path: `uninstall` must still work when no version is
+# bootable (that is exactly when a user reaches for the uninstaller).
+if [ "${1:-}" = "uninstall" ]; then
+    broken="$ROOT/current/scripts/uninstall-demiurgos.sh"
+    if [ -f "$broken" ]; then
+        log_event "no bootable version; running the uninstaller directly"
+        shift
+        exec bash "$broken" --install-root "$ROOT" "$@"
+    fi
 fi
 
 log_event "no bootable Demiurgos version under $ROOT"

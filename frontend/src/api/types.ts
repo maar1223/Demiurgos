@@ -158,6 +158,18 @@ export interface SystemControlResponse {
   error?: string;
 }
 
+/**
+ * Response from POST /api/system/uninstall. `accepted: true` means the staged
+ * uninstaller was dispatched detached; `delete_data` echoes whether the author
+ * content folder is included.
+ */
+export interface SystemUninstallResponse {
+  action: "uninstall";
+  accepted: boolean;
+  delete_data?: boolean;
+  error?: string;
+}
+
 // ---------------------------------------------------------------------------
 // Global runtime configuration (GET /api/config)
 // ---------------------------------------------------------------------------
@@ -350,6 +362,16 @@ export type OnboardingStep =
   | "backup_handoff"
   | "ready";
 
+/** Read-only detection of author content already present in the data root. */
+export interface ExistingDataStatus {
+  /** True while the user still has to answer what to do with existing data. */
+  needs_answer: boolean;
+  path: string | null;
+  worlds: number;
+  ideas: number;
+  last_activity: string | null;
+}
+
 /** First-run gate state from GET /api/onboarding/status. */
 export interface OnboardingStatus {
   completed: boolean;
@@ -358,7 +380,11 @@ export interface OnboardingStatus {
   pending_steps: OnboardingStep[];
   remote_pending: OnboardingStep[];
   blocking_pending: OnboardingStep[];
+  existing_data?: ExistingDataStatus;
 }
+
+/** Answer to the "data from a previous install" question. */
+export type ExistingDataChoice = "use" | "new_folder";
 
 /** G7/OC3 locale: independent UI/conversation/content languages + region + IANA zone. */
 export interface LocaleSettings {
