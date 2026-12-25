@@ -435,3 +435,67 @@ def test_uninstall_spawn_failure_returns_500(tmp_path: Path, monkeypatch) -> Non
     resp = TestClient(app).post("/api/system/uninstall", json={})
     assert resp.status_code == 500
     assert resp.json()["accepted"] is False
+
+
+@_POSIX_BASH
+def test_uninstall_removes_legacy_entries_and_mac_app(tmp_path: Path) -> None:
+    fx = _fixture(tmp_path)
+    home = fx["home"]
+    (fx["apps_dir"] / "demiurgos.desktop").write_text(
+        "[Desktop Entry]\nExec=~/.demiurgos/current/scripts/start-demiurgos.sh\n",
+        encoding="utf-8",
+    )
+    (home / "Desktop" / "demiurgos.desktop").write_text(
+        "[Desktop Entry]\nExec=~/.demiurgos/current/scripts/start-demiurgos.sh\n",
+        encoding="utf-8",
+    )
+    app_bundle = home / "Applications" / "Demiurgos.app" / "Contents"
+    app_bundle.mkdir(parents=True)
+    (app_bundle / "Info.plist").write_text("<plist/>", encoding="utf-8")
+    (home / "Desktop" / "Demiurgos.app").symlink_to(home / "Applications" / "Demiurgos.app")
+    sentinel = tmp_path / "outside-sentinel.txt"
+    sentinel.write_text("keep", encoding="utf-8")
+
+    # Report as macOS so the Darwin removal branch runs on this host.
+    fake_uname = tmp_path / "stubbin" / "uname"
+    fake_uname.write_text("#!/bin/sh\necho Darwin\n", encoding="utf-8")
+    fake_uname.chmod(0o755)
+
+    result = _run_script(fx, "--yes")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not (fx["apps_dir"] / "demiurgos.desktop").exists()
+    assert not (home / "Desktop" / "demiurgos.desktop").exists()
+    assert not (home / "Applications" / "Demiurgos.app").exists()
+    assert not (home / "Desktop" / "Demiurgos.app").is_symlink()
+    assert fx["world"].is_file()
+    assert sentinel.is_file()
+
+
+@_POSIX_BASH
+def test_uninstall_refuses_home_as_data_root(tmp_path: Path) -> None:
+    fx = _fixture(tmp_path)
+    (fx["home"] / "personal.txt").write_text("keep", encoding="utf-8")
+    env = dict(fx["env"], DEMIURGOS_DATA_ROOT=str(fx["home"]))
+    result = subprocess.run(
+        ["bash", str(UNINSTALLER), "--install-root", str(fx["install_root"]), "--yes", "--delete-data"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env=env,
+    )
+    assert result.returncode != 0
+    assert (fx["home"] / "personal.txt").is_file()
+
+
+def test_uninstall_rejects_invalid_delete_data(tmp_path: Path, monkeypatch) -> None:
+    calls: list[list[str]] = []
+    monkeypatch.setattr(
+        system_control.subprocess,
+        "Popen",
+        lambda argv, **kwargs: calls.append(argv) or _FakeProc(poll_result=0),
+    )
+    monkeypatch.setattr(system_control.time, "sleep", lambda _seconds: None)
+    app = _make_app(tmp_path / "start-demiurgos.sh")
+    resp = TestClient(app).post("/api/system/uninstall", json={"delete_data": "maybe"})
+    assert resp.status_code == 422
+    assert calls == []

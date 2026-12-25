@@ -215,7 +215,7 @@ Al abrirla por primera vez, el **onboarding** te guía para elegir el idioma, la
 # Sin preguntas: -Yes   ·   Borrar también los mundos: -DeleteData
 ```
 
-Si reinstalas después, Demiurgos detecta los mundos que quedaron y te pregunta si querés usar esos datos o empezar de cero en otra carpeta.
+Si reinstalas después, Demiurgos detecta los mundos que quedaron y te pregunta si usar esos datos o empezar de cero en otra carpeta.
 
 **Cambiar la carpeta de datos.** Usa `--data-root RUTA` al instalar, o el ajuste dentro de la aplicación.
 
