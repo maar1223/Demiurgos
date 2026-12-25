@@ -11747,3 +11747,64 @@ class TestExistingDataRoutes:
             "/api/onboarding/existing-data", json={"choice": "use"}
         )
         assert resp.status_code == 401
+
+
+class TestExistingDataReadOnlyContract:
+    def _world(self, tmp_path: Path) -> Path:
+        world = tmp_path / "mundos" / "mundo-uno"
+        world.mkdir(parents=True)
+        (world / "ficha.md").write_text("# ficha\n", encoding="utf-8")
+        return world
+
+    @staticmethod
+    def _snapshot(root: Path) -> list[tuple[str, bytes]]:
+        if not root.exists():
+            return []
+        return sorted(
+            (p.relative_to(root).as_posix(), p.read_bytes())
+            for p in root.rglob("*")
+            if p.is_file()
+        )
+
+    def test_get_status_does_not_write_state_or_data(
+            self, empty_client: TestClient, tmp_path: Path):
+        self._world(tmp_path)
+        state_dir = api_server._state_dir()
+        state_before = self._snapshot(state_dir)
+        data_before = self._snapshot(tmp_path)
+        resp = empty_client.get("/api/onboarding/status")
+        assert resp.status_code == 200
+        block = resp.json()["existing_data"]
+        assert set(block) == {"needs_answer", "path", "worlds", "ideas", "last_activity"}
+        assert block["needs_answer"] is True
+        assert self._snapshot(state_dir) == state_before
+        assert self._snapshot(tmp_path) == data_before
+
+    def test_use_and_new_folder_choices_never_touch_the_data(
+            self, empty_client: TestClient, tmp_path: Path):
+        self._world(tmp_path)
+        # The test harness may nest its own state root under tmp_path; only the
+        # author data tree is asserted untouched here.
+        data_before = self._snapshot(tmp_path)
+        data_before = [item for item in data_before if not item[0].startswith("state-root/")]
+
+        def data_now() -> list[tuple[str, bytes]]:
+            return [
+                item
+                for item in self._snapshot(tmp_path)
+                if not item[0].startswith("state-root/")
+            ]
+
+        used = empty_client.post("/api/onboarding/existing-data", json={"choice": "use"})
+        assert used.status_code == 200
+        assert used.json()["existing_data"]["needs_answer"] is False
+        assert data_now() == data_before
+
+        moved = empty_client.post(
+            "/api/onboarding/existing-data", json={"choice": "new_folder"}
+        )
+        assert moved.status_code == 200
+        assert data_now() == data_before
+        persisted = api_server._local_state().snapshot()["existing_data"]
+        assert persisted["choice"] == "new_folder"
+        assert persisted["acknowledged"] is True
