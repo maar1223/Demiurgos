@@ -22,6 +22,7 @@ context only. The world step's completion derives from filesystem truth
 from __future__ import annotations
 
 from copy import deepcopy
+from datetime import datetime, timezone
 from typing import Any, Mapping, Sequence
 
 # Strict MVP order (OC2). Steps are addressable, resumable units. "account"
@@ -63,12 +64,19 @@ def default_onboarding() -> dict[str, Any]:
 def status_from(
     state: Mapping[str, Any],
     world_names: Sequence[str] | None = None,
+    existing_data: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Derive the public onboarding status from authoritative state + filesystem.
 
     ``world_names`` is the runtime list of existing worlds (filesystem truth).
     Completion = step 0 persisted AND at least one world exists. Optional steps
     stay pending without blocking completion.
+
+    ``existing_data`` is the read-only filesystem detection from the route
+    layer (worlds found in the data root, path, counts). The public block
+    reports whether the user still has to answer the "data from a previous
+    install" question: only when content exists, onboarding is not completed,
+    and the answer was never persisted.
     """
     onboarding = state.get("onboarding") or default_onboarding()
     completed_raw = onboarding.get("completed_steps", [])
@@ -93,6 +101,19 @@ def status_from(
         for s in STEP_ORDER
         if s not in completed and not (s == "content_folder" and content_folder_done)
     ]
+    detection = existing_data or {}
+    acknowledged = (
+        isinstance(state.get("existing_data"), Mapping)
+        and state["existing_data"].get("acknowledged") is True
+    )
+    has_worlds = bool(detection.get("has_worlds"))
+    existing_block = {
+        "needs_answer": bool(has_worlds and not acknowledged and not complete),
+        "path": detection.get("path"),
+        "worlds": int(detection.get("worlds") or 0),
+        "ideas": int(detection.get("ideas") or 0),
+        "last_activity": detection.get("last_activity"),
+    }
     return {
         "completed": complete,
         "current_step": current_step,
@@ -100,6 +121,7 @@ def status_from(
         "pending_steps": pending,
         "remote_pending": [s for s in pending if s in REMOTE_STEPS],
         "blocking_pending": [s for s in pending if s in BLOCKING_STEPS],
+        "existing_data": existing_block,
     }
 
 
@@ -182,6 +204,37 @@ def commit_content_folder(state: Mapping[str, Any]) -> dict[str, Any]:
     onboarding["current_step"] = "world"
     onboarding["completed"] = False
     next_state["onboarding"] = onboarding
+    return next_state
+
+
+EXISTING_DATA_CHOICES: tuple[str, ...] = ("use", "new_folder")
+
+
+def commit_existing_data_acknowledged(
+    state: Mapping[str, Any],
+    choice: str,
+    *,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Persist the answer to the "data from a previous install" question.
+
+    ``use`` keeps the existing data root untouched (the app opens with those
+    worlds); ``new_folder`` records only the acknowledgement — the folder
+    change itself goes through the data-root pointer flow. Either way the
+    question is never asked again on this machine.
+    """
+    if choice not in EXISTING_DATA_CHOICES:
+        raise ValueError(
+            f"unsupported existing-data choice: {choice!r} "
+            f"(expected one of {', '.join(EXISTING_DATA_CHOICES)})"
+        )
+    moment = now or datetime.now(timezone.utc)
+    next_state = deepcopy(dict(state))
+    next_state["existing_data"] = {
+        "acknowledged": True,
+        "choice": choice,
+        "at": moment.strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
     return next_state
 
 

@@ -11673,3 +11673,77 @@ class TestGuidedSessionFork:
 
         monkeypatch.setattr(api_server, "_active_methodology_snapshot", boom)
         assert "methodology_update" not in api_server._guided_public_state(state)
+
+
+# ---------------------------------------------------------------------------
+# Existing-data gate (reinstall question) — route behavior
+# ---------------------------------------------------------------------------
+
+
+class TestExistingDataRoutes:
+    def _make_world(self, tmp_path: Path, name: str = "mundo-uno") -> Path:
+        world = tmp_path / "mundos" / name
+        (world / "personajes").mkdir(parents=True)
+        (world / "personajes" / "ficha.md").write_text("# ficha\n", encoding="utf-8")
+        return world
+
+    def test_fresh_empty_data_root_does_not_ask(self, empty_client: TestClient) -> None:
+        body = empty_client.get("/api/onboarding/status").json()
+        assert body["existing_data"]["needs_answer"] is False
+
+    def test_worlds_with_fresh_state_ask_once_and_use_acknowledges(
+            self, empty_client: TestClient, tmp_path: Path):
+        self._make_world(tmp_path)
+        ideas = tmp_path / "ideas" / "idea-uno.md"
+        ideas.parent.mkdir(parents=True, exist_ok=True)
+        ideas.write_text("# idea\n", encoding="utf-8")
+
+        first = empty_client.get("/api/onboarding/status").json()
+        block = first["existing_data"]
+        assert block["needs_answer"] is True
+        assert block["worlds"] == 1
+        assert block["ideas"] == 1
+        assert block["path"] == str(tmp_path)
+        assert block["last_activity"]
+
+        answered = empty_client.post(
+            "/api/onboarding/existing-data", json={"choice": "use"}
+        )
+        assert answered.status_code == 200, answered.text
+        assert answered.json()["existing_data"]["needs_answer"] is False
+
+        again = empty_client.get("/api/onboarding/status").json()
+        assert again["existing_data"]["needs_answer"] is False
+        persisted = api_server._local_state().snapshot()["existing_data"]
+        assert persisted["acknowledged"] is True
+        assert persisted["choice"] == "use"
+
+    def test_new_folder_choice_is_recorded(self, empty_client: TestClient, tmp_path: Path):
+        self._make_world(tmp_path)
+        resp = empty_client.post(
+            "/api/onboarding/existing-data", json={"choice": "new_folder"}
+        )
+        assert resp.status_code == 200, resp.text
+        assert api_server._local_state().snapshot()["existing_data"]["choice"] == "new_folder"
+        assert empty_client.get("/api/onboarding/status").json()["existing_data"]["needs_answer"] is False
+
+    def test_unknown_choice_is_422(self, empty_client: TestClient) -> None:
+        resp = empty_client.post(
+            "/api/onboarding/existing-data", json={"choice": "explode"}
+        )
+        assert resp.status_code == 422
+
+    def test_vault_on_requires_principal(
+            self, empty_client: TestClient, tmp_path: Path):
+        self._make_world(tmp_path)
+        registry = api_server._local_state()
+        state = registry.snapshot()
+        state.setdefault("capabilities", {})["vault"] = {
+            "enabled": True,
+            "reauth_interval_d": 14,
+        }
+        registry.atomic_commit(state)
+        resp = empty_client.post(
+            "/api/onboarding/existing-data", json={"choice": "use"}
+        )
+        assert resp.status_code == 401

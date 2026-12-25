@@ -83,6 +83,16 @@ default above; `<version>` is the installed `DEMIURGOS_VERSION` (e.g. `0.9.0`);
    older version-shaped trees. Each version carries its own venv (~323 MB), so
    retention is what keeps the install root bounded. Cleanup is best-effort and
    never fails the install; an unknown `current` prunes nothing.
+9. **The uninstaller owns the reverse footprint.** `scripts/uninstall-demiurgos.sh`
+   (POSIX) and `scripts/uninstall-demiurgos.ps1` (Windows) remove the paths
+   named in this table — install root, state root, config dir, runtime dir,
+   desktop integration and shortcuts — and are staged in a temp directory
+   outside the install root so the running stack can delete itself. The data
+   root is preserved by default; `--delete-data` / `-DeleteData` opts into
+   deleting it, and when data is kept the `data-root.json` pointer stays so a
+   reinstall reconnects a custom folder. Entry points: Perfil → Desinstalar
+   (`POST /api/system/uninstall`), the launcher `uninstall` action, and the
+   Windows Add/Remove Programs entry.
 
 ## 3. Data-root pointer
 

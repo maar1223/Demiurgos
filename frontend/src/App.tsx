@@ -67,7 +67,7 @@ function AuthGate() {
  */
 function FirstRunGate() {
   const { t } = useAppLanguage();
-  const { loading, needsOnboarding } = useOnboardingGate();
+  const { loading, needsOnboarding, needsExistingData } = useOnboardingGate();
 
   if (loading) {
     return (
@@ -77,7 +77,7 @@ function FirstRunGate() {
     );
   }
 
-  if (needsOnboarding) {
+  if (needsOnboarding || needsExistingData) {
     return <Navigate to="/onboarding" replace />;
   }
 

@@ -6,6 +6,7 @@ import type { OnboardingStatus } from "@/api/types";
 import { Button } from "@/components/atoms/Button";
 import { Spinner } from "@/components/atoms/Spinner";
 import { ContentFolderStep } from "@/components/organisms/ContentFolderStep";
+import { ExistingDataStep } from "@/components/organisms/ExistingDataStep";
 import { ErrorBanner } from "@/components/organisms/ErrorBanner";
 import { LocaleForm, authHint } from "@/components/organisms/LocaleForm";
 import { PackageImportPanel } from "@/components/organisms/PackageImportPanel";
@@ -207,7 +208,12 @@ export default function Onboarding() {
           </div>
         )}
 
-        {status && !status.completed && status.completed_steps.includes("step0") ? (
+        {status && status.existing_data?.needs_answer ? (
+          <ExistingDataStep
+            existingData={status.existing_data}
+            onUsed={() => navigate("/wiki", { replace: true })}
+          />
+        ) : status && !status.completed && status.completed_steps.includes("step0") ? (
           accountWords ? (
             <WordsCard words={accountWords} onConfirm={handleWordsConfirmed} />
           ) : !status.completed_steps.includes("account") ? (
@@ -245,7 +251,7 @@ export default function Onboarding() {
           )
         )}
 
-        {status && (
+        {status && !status.existing_data?.needs_answer && (
           <PendingCards
             remotePending={status.remote_pending}
             worldDone={status.completed_steps.includes("world")}

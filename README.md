@@ -201,22 +201,21 @@ Al abrirla por primera vez, el **onboarding** te guía para elegir el idioma, la
 
 **Actualizar.** La barra superior te avisa cuando hay una versión nueva en el canal que elegiste; ábrela y pulsa **Instalar y reiniciar**. También puedes buscar actualizaciones a mano en **Perfil → Actualizaciones** (canal Recomendado o Anticipado). Nada se instala sin tu confirmación. Si prefieres reparar la instalación o reinstalar, volver a ejecutar el mismo comando de instalación también repara o actualiza sin duplicar nada.
 
-**Desinstalar.** Primero detén la aplicación y luego borra la carpeta del programa. Tus mundos quedan intactos en `Documentos/Demiurgos`; bórralos solo si tú quieres.
+**Desinstalar.** Abre **Perfil → Desinstalar** y confirma. El desinstalador detiene la aplicación, desactiva el arranque automático y borra el programa, el estado local, los accesos directos y el menú de inicio. Tus mundos quedan intactos en `Documentos/Demiurgos` por defecto; marca la casilla de borrado de datos (o usa `--delete-data`) solo si quieres borrarlos. También está disponible desde la línea de comandos y, en Windows, en Configuración → Aplicaciones instaladas.
 
 ```bash
-# Linux / macOS: detener antes de borrar
-~/.demiurgos/current/scripts/start-demiurgos.sh stop
-rm -rf ~/.demiurgos
-rm -f ~/.local/share/applications/Demiurgos.desktop
-# Opcional: rm -rf "Documentos/Demiurgos"   ← borra tus mundos
+# Linux / macOS
+~/.demiurgos/current/scripts/start-demiurgos.sh uninstall
+# Sin preguntas: --yes   ·   Borrar también los mundos: --delete-data
 ```
 
 ```powershell
 # Windows
-& "$env:LOCALAPPDATA\Demiurgos\current\scripts\start-demiurgos.ps1" stop
-Remove-Item -Recurse -Force "$env:LOCALAPPDATA\Demiurgos"
-# Opcional: borra "Documentos\Demiurgos"      ← borra tus mundos
+& "$env:LOCALAPPDATA\Demiurgos\current\scripts\start-demiurgos.ps1" uninstall
+# Sin preguntas: -Yes   ·   Borrar también los mundos: -DeleteData
 ```
+
+Si reinstalas después, Demiurgos detecta los mundos que quedaron y te pregunta si querés usar esos datos o empezar de cero en otra carpeta.
 
 **Cambiar la carpeta de datos.** Usa `--data-root RUTA` al instalar, o el ajuste dentro de la aplicación.
 

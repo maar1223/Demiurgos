@@ -25,6 +25,7 @@ import type {
   RestoreFileRequest,
   SuccessResponse,
   SystemControlResponse,
+  SystemUninstallResponse,
   TrashEntry,
   TrashListResponse,
   UploadResponse,
@@ -324,6 +325,26 @@ export function systemControlAction(
   return apiFetch<SystemControlResponse>(
     apiUrl(["api", "system", action]),
     { method: "POST", credentials: "same-origin", timeout: 90_000 },
+  );
+}
+
+/**
+ * POST /api/system/uninstall — dispatch the detached uninstaller. Data (worlds,
+ * ideas, .env) is kept unless `deleteData` is true. Same long timeout as the
+ * restart/shutdown actions: the request must reach the server before the
+ * staged uninstaller stops it.
+ */
+export function uninstallSystem(
+  deleteData: boolean,
+): Promise<SystemUninstallResponse> {
+  return apiFetch<SystemUninstallResponse>(
+    apiUrl(["api", "system", "uninstall"]),
+    {
+      method: "POST",
+      body: JSON.stringify({ delete_data: deleteData }),
+      credentials: "same-origin",
+      timeout: 90_000,
+    },
   );
 }
 

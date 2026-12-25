@@ -1149,14 +1149,99 @@ install_desktop() {
     printf 'Installed: %s/Demiurgos.desktop\n' "$icon_dir"
 }
 
+# --- uninstall action (S1-S3, S5) ------------------------------------------
+# The launcher owns path derivation and the confirmation gate; the actual
+# deletion runs from a copy staged in a temp directory OUTSIDE the install root
+# (a running script cannot safely delete the tree it lives in). `--detach` is
+# the API/UI path: it stages and spawns the uninstaller detached, then returns
+# before the stack stops and kills the caller.
+uninstall_demiurgos() {
+    local delete_data="$1" detach="$2" yes="$3"
+    if [ "$(basename "$APP_ROOT")" != "current" ]; then
+        printf 'uninstall: refusing to uninstall from %s; run the installed launcher (%s/current)\n' \
+            "$APP_ROOT" "$INSTALL_ROOT" >&2
+        return 1
+    fi
+    case "$INSTALL_ROOT" in
+        ""|"/"|"$HOME"|"$HOME/")
+            printf 'uninstall: refusing unsafe install root: %s\n' "${INSTALL_ROOT:-<empty>}" >&2
+            return 1
+            ;;
+    esac
+
+    local data_hint=""
+    if [ -n "${DEMIURGOS_DATA_ROOT:-}" ]; then
+        data_hint="$DEMIURGOS_DATA_ROOT"
+    elif [ -r "$POINTER_FILE" ]; then
+        data_hint="$(sed -n 's/.*"data_root"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$POINTER_FILE" | sed -n '1p')"
+    fi
+    [ -n "$data_hint" ] || data_hint="$(documents_dir)/Demiurgos"
+
+    if [ "$detach" -ne 1 ] && [ "$yes" -ne 1 ]; then
+        if [ ! -t 0 ]; then
+            printf 'uninstall: stdin is not a terminal; pass --yes to confirm\n' >&2
+            return 2
+        fi
+        printf 'This will uninstall Demiurgos from:\n  %s\n' "$INSTALL_ROOT"
+        if [ "$delete_data" -eq 1 ]; then
+            printf 'It will ALSO DELETE your worlds and data at:\n  %s\n' "$data_hint"
+        else
+            printf 'Your worlds and data at %s will be KEPT.\n' "$data_hint"
+        fi
+        printf "Type 'yes' to continue: "
+        local answer=""
+        read -r answer || answer=""
+        case "$answer" in
+            yes|YES|si|sí|s|y|Y) ;;
+            *) printf 'Uninstall cancelled.\n'; return 1 ;;
+        esac
+    fi
+
+    local src="$APP_ROOT/scripts/uninstall-demiurgos.sh"
+    if [ ! -f "$src" ]; then
+        printf 'uninstall: missing uninstaller script at %s\n' "$src" >&2
+        return 1
+    fi
+    local tmp_base tmp
+    tmp_base="${TMPDIR:-${XDG_CACHE_HOME:-$HOME/.cache}/demiurgos}"
+    mkdir -p "$tmp_base" 2>/dev/null || true
+    tmp="$(mktemp -d "$tmp_base/demiurgos-uninstall-XXXXXX")" || {
+        printf 'uninstall: could not create a temp directory\n' >&2
+        return 1
+    }
+    local staged="$tmp/uninstall-demiurgos.sh"
+    local log="$tmp/uninstall.log"
+    if ! cp "$src" "$staged" || ! chmod 0755 "$staged" 2>/dev/null; then
+        rm -rf -- "$tmp" 2>/dev/null || true
+        printf 'uninstall: could not stage the uninstaller in %s\n' "$tmp" >&2
+        return 1
+    fi
+
+    local -a args=("--install-root" "$INSTALL_ROOT" "--yes" "--log" "$log" "--self-remove")
+    if [ "$delete_data" -eq 1 ]; then
+        args+=("--delete-data")
+    fi
+
+    if [ "$detach" -eq 1 ]; then
+        nohup bash "$staged" "${args[@]}" >/dev/null 2>&1 </dev/null &
+        disown 2>/dev/null || true
+        return 0
+    fi
+    bash "$staged" "${args[@]}"
+}
+
 usage() {
-    printf 'Usage: %s [--build-if-stale] {start|restart|stop|restart-assistant} | install\n' "$0"
+    printf 'Usage: %s [--build-if-stale] {start|restart|stop|restart-assistant|install|uninstall}\n' "$0"
+    printf '       %s uninstall [--yes] [--delete-data]\n' "$0"
 }
 
 BUILD_IF_STALE=0
 # Both entries are written by `install` (owner rule, 2026-12-10); `--desktop`
 # is still accepted and is a no-op.
 WITH_DESKTOP_ICON=1
+UNINSTALL_YES=0
+UNINSTALL_DELETE_DATA=0
+UNINSTALL_DETACH=0
 
 main() {
     local action="" arg
@@ -1164,7 +1249,10 @@ main() {
         case "$arg" in
             --build-if-stale) BUILD_IF_STALE=1 ;;
             --desktop) WITH_DESKTOP_ICON=1 ;;
-            start|restart|stop|install|restart-assistant) action="$arg" ;;
+            --yes) UNINSTALL_YES=1 ;;
+            --delete-data) UNINSTALL_DELETE_DATA=1 ;;
+            --detach) UNINSTALL_DETACH=1 ;;
+            start|restart|stop|install|restart-assistant|uninstall) action="$arg" ;;
             *) usage >&2; return 2 ;;
         esac
     done
@@ -1193,6 +1281,7 @@ main() {
         # manual escape hatch. Never stops the API (S11b).
         restart-assistant) restart_assistant ;;
         install) install_desktop "$WITH_DESKTOP_ICON" ;;
+        uninstall) uninstall_demiurgos "$UNINSTALL_DELETE_DATA" "$UNINSTALL_DETACH" "$UNINSTALL_YES" ;;
     esac
 }
 

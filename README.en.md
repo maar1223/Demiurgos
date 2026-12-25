@@ -201,22 +201,21 @@ On first launch, the **onboarding** guides you through choosing the language, th
 
 **Update.** The top bar alerts you when a new version is available on the channel you selected; open it and press **Install and restart**. You can also check for updates manually in **Profile → Updates** (Recommended or Preview channel). Nothing is installed without your confirmation. If you prefer to repair the installation or reinstall, running the same install command again also repairs or updates without duplicating anything.
 
-**Uninstall.** Stop the application first, then delete the program folder. Your worlds remain untouched in `Documents/Demiurgos`; delete them only if you want to.
+**Uninstall.** Open **Profile → Uninstall** and confirm. The uninstaller stops the app, disables auto-start and removes the program, local state, shortcuts and Start Menu/desktop entries. Your worlds remain untouched in `Documents/Demiurgos` by default; check the delete-data option (or pass `--delete-data`) only if you want them removed. It is also available from the command line and, on Windows, from Settings → Installed apps.
 
 ```bash
-# Linux / macOS: stop before removing
-~/.demiurgos/current/scripts/start-demiurgos.sh stop
-rm -rf ~/.demiurgos
-rm -f ~/.local/share/applications/Demiurgos.desktop
-# Optional: rm -rf "Documentos/Demiurgos"   ← deletes your worlds
+# Linux / macOS
+~/.demiurgos/current/scripts/start-demiurgos.sh uninstall
+# Non-interactive: --yes   ·   Also delete your worlds: --delete-data
 ```
 
 ```powershell
 # Windows
-& "$env:LOCALAPPDATA\Demiurgos\current\scripts\start-demiurgos.ps1" stop
-Remove-Item -Recurse -Force "$env:LOCALAPPDATA\Demiurgos"
-# Optional: delete "Documentos\Demiurgos"    ← deletes your worlds
+& "$env:LOCALAPPDATA\Demiurgos\current\scripts\start-demiurgos.ps1" uninstall
+# Non-interactive: -Yes   ·   Also delete your worlds: -DeleteData
 ```
+
+If you reinstall later, Demiurgos detects the worlds left behind and asks whether to use that data or start fresh in another folder.
 
 **Change the data folder.** Use `--data-root PATH` during installation, or the setting inside the application.
 
