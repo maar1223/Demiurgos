@@ -101,6 +101,46 @@ forbids without a Demiurgos feature that requires it — recorded as a
 fork-level follow-up, not a build step. The checkout's `tests`/`website`/`apps`
 (185 MiB) and `hermes/cache` remain candidates pending their own proof.
 
+## After slim-hermes-runtime — pruned archive + minimal extras
+
+Feature `odd/tasks/slim-hermes-runtime.md`. The runtime is no longer a git
+checkout installed by `setup-hermes`: it is the pruned, product-built archive
+`hermes-runtime-<pin12>.tar.gz` (~23 MiB) published in the signed channel and
+built from the pin by `scripts/build_hermes_runtime.py`. No git/MinGit, no
+`.git`, no test environment, no `[all]` extras, no node/npm.
+
+Measured on **2026-12-26**, Windows 10 x64 VM (`demiurgos-win`), fresh root
+`DemiurgosSlimTest` provisioned with `scripts/provision-hermes.ps1` against a
+local channel (download time not comparable to the public channel):
+
+| Component | Installed | Notes |
+|---|---|---|
+| `hermes-agent/` | **68.6 MiB** | pruned tree + `.demiurgos-pin`; no `.git` |
+| `hermes/` profile total | **624.2 MiB** | |
+| ├ `tools/ffmpeg-*` | 160.1 MiB | BtbN `gpl-shared`, ffplay/docs/dev pruned |
+| ├ `tools/python-*` | 149.4 MiB | CPython 3.14 runtime |
+| ├ `tools/uv-*` + `ripgrep-*` | 35.5 MiB | |
+| ├ `installs/environments` | 276.2 MiB | minimal extras `web`, `mcp`, `telegram`, `edge-tts` |
+| └ `installs/pm-runtime` | 2.9 MiB | |
+| `hermes/cache/uv` | 0 | removed after provisioning |
+| `hermes/installs/*/test-environment` | absent | never built |
+| `tools/node-*`, `tools/npm-*` | absent | `pm` optional packages |
+| **Runtime total** | **692.8 MiB** | vs **2,420 MiB** before (≈ −71 %) |
+
+Download reduction for the same Windows target: MinGit 52.7 MiB + git pack
+(~109 MiB) → ~23 MiB archive; ffmpeg static 169.2 MiB → 72.9 MiB; node+npm
+44 MiB dropped; test-environment and `[all]` dev wheels dropped. On the VM the
+provisioner completed in 406 s over local HTTP (uv/python bootstrap + tool
+unpack + env sync); the previous fresh install measured 17 min 06 s for Hermes
+over the public link. Verified on the VM: ffmpeg gpl-shared runs and transcodes
+mp3 → libopus; `provision-hermes.ps1 -Check` exits 0; the gateway boots and
+answers `/health` 200.
+
+Still installed on purpose: python 3.14, uv, ffmpeg+ffprobe (STT/TTS/voice and
+media duration), ripgrep (`search_files`), and the `mcp`/`telegram`/`edge-tts`
+extras the assistant product features depend on. `stt-whisper` (Telegram voice
+inbound, ~417 MiB) remains a lazy extra installed on first audio use.
+
 ## What the budget says
 
 1. **The assistant runtime is 85 % of the default install** (2.4 of 2.8 GiB).
