@@ -430,12 +430,12 @@ jobs:
           name: package-windows-amd64
           path: package
 
-      - name: Enable long paths (the installer floor)
+      - name: Force long paths OFF (the installer must enable it itself)
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           Set-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' `
-            -Name LongPathsEnabled -Value 1 -Type DWord
+            -Name LongPathsEnabled -Value 0 -Type DWord
 
       - name: Build the hermetic channel and the test signing key
         shell: pwsh
@@ -534,6 +534,15 @@ jobs:
 
           & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installer
           if ($LASTEXITCODE -ne 0) { throw "fresh install failed (exit $LASTEXITCODE)" }
+
+          # The fresh install started with LongPathsEnabled=0 and the runner
+          # session is elevated: the installer must have enabled it itself.
+          $longPaths = (Get-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' `
+            -Name LongPathsEnabled).LongPathsEnabled
+          if ($longPaths -ne 1) {
+            throw "installer did not enable LongPathsEnabled (value $longPaths)"
+          }
+          Write-Host 'OK: the installer enabled LongPathsEnabled on its own'
 
           $seeds = Join-Path $data 'data\methodology\seeds'
           $seedCount = (Get-ChildItem -LiteralPath $seeds -Recurse -File).Count
@@ -641,7 +650,7 @@ jobs:
           gh auth setup-git
           git clone --depth 1 "https://github.com/${public_repo}.git" channel
           mkdir -p channel/scripts/lib channel/uv
-          for f in install.sh install.ps1 \
+          for f in install.sh install.ps1 install.cmd \
                    scripts/install-demiurgos.sh scripts/install-demiurgos.ps1 \
                    scripts/lib/verify_checksum.sh scripts/lib/verify_checksum.ps1 \
                    scripts/provision-hermes.sh scripts/provision-hermes.ps1; do
@@ -771,7 +780,7 @@ jobs:
             demiurgos-app-${core}-* SHA256SUMS SHA256SUMS.minisig version.json uv-shas.env \
             scripts/install-demiurgos.sh scripts/install-demiurgos.ps1 \
             scripts/lib/verify_checksum.sh scripts/lib/verify_checksum.ps1 \
-            install.sh install.ps1 \
+            install.sh install.ps1 install.cmd \
             $prerelease_flag \
             --title "Demiurgos ${tag}" \
             --notes-file "$RELEASE_NOTES_FILE"

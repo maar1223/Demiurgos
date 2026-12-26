@@ -4,12 +4,13 @@
 #
 # Parity implementation of scripts/install-demiurgos.sh. Provisions a runnable
 # Demiurgos under %LOCALAPPDATA%\Demiurgos with NO pre-installed
-# Python/Node/compiler, NO admin rights and NO source clone:
+# Python/Node/compiler, NO elevated install and NO source clone:
 #
 #   1. floors preflight      Windows 10/11 x86_64 ONLY (decision #3579),
-#                            LongPathsEnabled, free disk; unsupported
-#                            Windows/arch fail fast with the documented
-#                            manual-install alternative
+#                            LongPathsEnabled (enabled once with a single
+#                            bounded UAC consent when Windows ships it off),
+#                            free disk; unsupported Windows/arch fail fast
+#                            with the documented manual-install alternative
 #   2. version resolve       DEMIURGOS_VERSION else `latest`
 #   3. download+verify       version.json, SHA256SUMS (+ .minisig when
 #                            present), payload from DEMIURGOS_URL_BASE
@@ -40,7 +41,10 @@
 #
 # The core NEVER runs a package manager other than the verified uv, NEVER
 # executes files from the payload (only the launcher the user starts runs),
-# and NEVER requests elevation.
+# and NEVER installs or runs elevated. The ONLY administrator consent it may
+# ask for is one bounded UAC prompt that writes LongPathsEnabled=1 when
+# Windows ships it disabled; declining it fails fast before any file is
+# written and the install itself always stays in the user profile.
 #
 # ASCII-only on purpose: Windows PowerShell 5.1 mis-decodes BOM-less UTF-8.
 #
@@ -194,6 +198,44 @@ function Get-LongPathsEnabled {
     return $false
 }
 
+# --- long paths (one-time Windows setting) ----------------------------------
+# Windows 10/11 ships LongPathsEnabled=0. Demiurgos needs long paths (deep
+# venv/tool trees and author files). The installer NEVER installs or runs
+# elevated: it asks Windows for ONE administrator consent whose only action is
+# writing this single registry value to 1; the install keeps running in the
+# original non-elevated process. Declining it fails fast before any write.
+function Request-LongPathsElevation {
+    $ps = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
+    if (-not (Test-Path -LiteralPath $ps -PathType Leaf)) {
+        $ps = "powershell.exe"
+    }
+    $cmd = "Set-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name 'LongPathsEnabled' -Value 1 -Type DWord -ErrorAction Stop"
+    $argLine = "-NoProfile -NonInteractive -WindowStyle Hidden -Command `"$cmd`""
+    try {
+        $proc = Start-Process -FilePath $ps -ArgumentList $argLine -Verb RunAs -Wait -PassThru -ErrorAction Stop
+        return ($proc.ExitCode -eq 0)
+    } catch {
+        return $false
+    }
+}
+
+function Enable-LongPathsIfNeeded {
+    if (Get-LongPathsEnabled) { return $true }
+    # Test seam: a faked disabled value never touches the real registry.
+    if ($env:DEMIURGOS_FAKE_LONGPATHS) { return $false }
+    # 1) Direct write: succeeds when this session is already elevated.
+    try {
+        Set-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem" -Name "LongPathsEnabled" -Value 1 -Type DWord -ErrorAction Stop
+        if (Get-LongPathsEnabled) { return $true }
+    } catch { }
+    # 2) One bounded administrator consent (UAC): registry write only.
+    Write-Host "install-demiurgos: Windows long paths are disabled (the Windows default). Asking for administrator permission once to enable them; the installation itself stays per-user."
+    if (Request-LongPathsElevation) {
+        if (Get-LongPathsEnabled) { return $true }
+    }
+    return $false
+}
+
 function Invoke-FloorsCheck {
     # Decision #3579: Windows 10/11 x86_64 ONLY.
     if ($fakeOs -and $fakeOs -ne "Windows") {
@@ -204,8 +246,8 @@ function Invoke-FloorsCheck {
     if ($major -lt $windowsMinMajor) {
         Fail "Windows 10 or newer is required (found $major); upgrade Windows and re-run - or use the manual install alternative from the installation guide"
     }
-    if (-not (Get-LongPathsEnabled)) {
-        Fail "Windows long paths (LongPathsEnabled) are disabled; enable the registry value HKLM\SYSTEM\CurrentControlSet\Control\FileSystem\LongPathsEnabled=1 and re-run - or use the manual install alternative from the installation guide"
+    if (-not (Enable-LongPathsIfNeeded)) {
+        Fail "Windows long paths (LongPathsEnabled) are disabled and could not be enabled automatically (administrator permission was declined or unavailable). Run this in an elevated PowerShell and re-run the installer: Set-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name LongPathsEnabled -Value 1 -Type DWord"
     }
     $driveLetter = $installRoot.Substring(0, 1).ToUpper()
     $drive = Get-PSDrive -Name $driveLetter -ErrorAction SilentlyContinue
@@ -975,8 +1017,10 @@ try {
         Fail "DEMIURGOS_URL_BASE is not set; it is required (https:// or file:// channel base)"
     }
 
-    New-Item -ItemType Directory -Force -Path $installRoot | Out-Null
+    # Floors run BEFORE creating the install root: a declined LongPaths UAC
+    # prompt must leave no directory or partial state behind.
     Invoke-FloorsCheck
+    New-Item -ItemType Directory -Force -Path $installRoot | Out-Null
     Resolve-Version
 
     # Idempotent re-run: same version already current -> exit 0, nothing to do.

@@ -3,7 +3,9 @@
 ## Antes de empezar
 
 - Necesitas una terminal abierta.
-- **No** hace falta ser administrador, ni tener Python, ni Node, ni compilador.
+- **No** hace falta ser administrador para instalar, ni tener Python, ni Node,
+  ni compilador. En Windows puede aparecer **un único aviso de administrador**
+  la primera vez, solo para activar las rutas largas del sistema.
 - Sí necesitas **`git`** y **`minisign`** una sola vez (abajo).
 - En Linux/macOS es un solo comando. En Windows son dos: primero Scoop +
   `minisign`, después Demiurgos.
@@ -57,6 +59,13 @@ irm https://raw.githubusercontent.com/maar1223/demiurgos-releases/main/install.p
 ```
 
 Las dos líneas van en la **misma ventana** de PowerShell.
+
+> **Aviso de administrador (solo la primera vez).** Windows 10/11 viene con las
+> rutas largas desactivadas de fábrica. Si están apagadas, Demiurgos te va a
+> pedir permiso de administrador (UAC) una sola vez para activarlas; aceptá el
+> aviso y la instalación sigue sola, en tu carpeta de usuario y sin
+> administrador. Si cancelás el aviso, la instalación se detiene sin escribir
+> nada y te muestra el comando exacto para activarlas a mano y reintentar.
 
 ### Si Windows bloquea el archivo
 

@@ -70,6 +70,7 @@ PS_INSTALLER = _REPO_ROOT / "scripts" / "install-demiurgos.ps1"
 PS_VERIFY_LIB = _REPO_ROOT / "scripts" / "lib" / "verify_checksum.ps1"
 INSTALL_SH = _REPO_ROOT / "install.sh"
 INSTALL_PS1 = _REPO_ROOT / "install.ps1"
+INSTALL_CMD = _REPO_ROOT / "install.cmd"
 # The historical Windows installer, preserved as the explicit opt-in overlay
 # (mirrors `install.sh --with-cli-stack`). Always run with -File.
 PS_CLI_OVERLAY = _REPO_ROOT / "scripts" / "install-cli-stack.ps1"
@@ -1372,12 +1373,46 @@ class TestWindowsNoPrivateCloneOrNpm:
         assert "maar1223" not in text
         assert "github.com" not in text
 
-    def test_ps1_no_elevation(self):
-        """Spec 'No elevated privileges': no RunAs, no UAC, no admin-gated
-        operation — the core installs into user-writable locations only."""
+    def test_ps1_elevation_is_bounded_to_enabling_long_paths(self):
+        """Spec 'no elevated install': the installer never installs or runs
+        elevated. The ONLY administrator consent is one bounded UAC prompt
+        whose only action is writing LongPathsEnabled=1 when Windows ships it
+        disabled; the install itself stays in the user profile."""
         text = _text(PS_INSTALLER)
-        assert "RunAs" not in text
-        assert "UAC" not in text
+        # Exactly one elevation call site, inside the long-paths helper.
+        assert text.count("-Verb RunAs") == 1
+        start = text.index("function Request-LongPathsElevation")
+        end = text.index("\n}\n", start)
+        body = text[start:end]
+        assert "-Verb RunAs" in body
+        assert "Set-ItemProperty" in body
+        assert "LongPathsEnabled" in body
+        assert "CurrentControlSet\\Control\\FileSystem" in body
+        # No user-controlled input and no payload execution in the elevated child.
+        assert "Invoke-Expression" not in body
+        assert "& $stageDir" not in body
+        # The only registry write in the whole core is the long-paths value.
+        writes = [line for line in text.splitlines() if "Set-ItemProperty" in line]
+        assert writes, "expected the long-paths registry write"
+        assert all("LongPathsEnabled" in line for line in writes)
+        # Declining/unavailable UAC fails fast with the manual command.
+        assert "could not be enabled automatically" in text
+        assert "Set-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\FileSystem' -Name LongPathsEnabled" in text
+        # The faked-disabled seam never touches the real registry.
+        fn_start = text.index("function Enable-LongPathsIfNeeded")
+        fn_body = text[fn_start:text.index("\n}\n", fn_start)]
+        assert "if ($env:DEMIURGOS_FAKE_LONGPATHS) { return $false }" in fn_body
+        assert "Get-LongPathsEnabled" in fn_body
+
+    def test_ps1_floors_run_before_creating_the_install_root(self):
+        """A declined LongPaths UAC prompt must leave no directory or state."""
+        text = _text(PS_INSTALLER)
+        main_at = text.index("# --- main ---")
+        floors_at = text.index("Invoke-FloorsCheck", main_at)
+        create_at = text.index(
+            "New-Item -ItemType Directory -Force -Path $installRoot", main_at
+        )
+        assert floors_at < create_at
 
     def test_ps1_no_hardcoded_author_paths(self):
         text = _text(PS_INSTALLER) + _text(PS_VERIFY_LIB)
@@ -2963,3 +2998,58 @@ class TestPublicBootstrapWindows:
             assert _fetch(f"http://127.0.0.1:{api_port}/") == 200
         finally:
             _stop_ps_launcher_and_assert_clean(install_root, env, api_port)
+
+# ---------------------------------------------------------------------------
+# Public Windows download launcher (install.cmd)
+# ---------------------------------------------------------------------------
+# The website offers install.cmd as a double-click installer. It stays a thin,
+# auditable text file: it enables long paths once (single bounded UAC), fetches
+# the pinned official minisign build with a fixed SHA-256, then delegates to
+# the same verified public bootstrap (install.ps1) as the documented one-liner.
+
+
+class TestWindowsCmdLauncher:
+    def test_cmd_is_ascii_and_has_batch_entry_with_embedded_powershell(self):
+        raw = INSTALL_CMD.read_bytes()
+        raw.decode("ascii")  # raises UnicodeDecodeError on non-ASCII
+        text = raw.decode("ascii")
+        assert "(?m)^#PS_START#" in text
+        assert "\r\n#PS_START#\r\n" in text
+        assert "$env:DMG_SELF" in text
+        assert "-ExecutionPolicy Bypass" in text
+        assert "DEMIURGOS_NO_PAUSE" in text
+
+    def test_cmd_requires_no_scoop_git_or_private_repo(self):
+        text = _text(INSTALL_CMD)
+        assert "maar1223" not in text
+        assert "scoop" not in text.lower()
+        assert "choco" not in text.lower()
+        assert "get.scoop.sh" not in text
+        assert "git clone" not in text
+
+    def test_cmd_self_provisions_pinned_minisign_with_hash_check(self):
+        text = _text(INSTALL_CMD)
+        assert "https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-win64.zip" in text
+        assert "37b600344e20c19314b2e82813db2bfdcc408b77b876f7727889dbd46d539479" in text
+        assert "Get-FileHash -Algorithm SHA256" in text
+        assert "$actual -ne $minisignSha256" in text
+
+    def test_cmd_elevation_is_bounded_to_enabling_long_paths(self):
+        text = _text(INSTALL_CMD)
+        assert text.count("-Verb RunAs") == 1
+        start = text.index("if (-not (Test-LongPathsEnabled))")
+        end = text.index("# 2) minisign", start)
+        body = text[start:end]
+        assert "-Verb RunAs" in body
+        assert "LongPathsEnabled" in body
+        writes = [line for line in text.splitlines() if "Set-ItemProperty" in line]
+        assert writes, "expected the long-paths registry write"
+        assert all("LongPathsEnabled" in line for line in writes)
+        assert "Invoke-Expression" not in body
+
+    def test_cmd_delegates_to_the_public_bootstrap(self):
+        text = _text(INSTALL_CMD)
+        assert "$channelBase/install.ps1" in text or '"$channelBase/install.ps1"' in text
+        assert "Invoke-Expression $bootstrap" in text
+        assert "DEMIURGOS_URL_BASE" in text
+        assert "raw.githubusercontent.com/$channelOwner/demiurgos-releases/main" in text
