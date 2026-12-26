@@ -658,6 +658,10 @@ jobs:
           done
           # the four packaged payloads (one per supported cell)
           cp demiurgos-app-* channel/
+          # pruned, product-built Hermes runtime archive for the pinned fork
+          # commit (the provisioners read its checksum from SHA256SUMS)
+          hermes_archive="$(python3 scripts/build_hermes_runtime.py --name)"
+          python3 scripts/build_hermes_runtime.py --output "channel/$hermes_archive"
           # the four pinned uv archives the installer can ask for
           for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu \
                         aarch64-apple-darwin x86_64-pc-windows-msvc; do
@@ -777,7 +781,7 @@ jobs:
           [ "$is_prerelease" = "1" ] && prerelease_flag="--prerelease"
           cd channel
           gh release create --repo "$public_repo" "$tag" \
-            demiurgos-app-${core}-* SHA256SUMS SHA256SUMS.minisig version.json uv-shas.env \
+            demiurgos-app-${core}-* hermes-runtime-*.tar.gz SHA256SUMS SHA256SUMS.minisig version.json uv-shas.env \
             scripts/install-demiurgos.sh scripts/install-demiurgos.ps1 \
             scripts/lib/verify_checksum.sh scripts/lib/verify_checksum.ps1 \
             install.sh install.ps1 install.cmd \
