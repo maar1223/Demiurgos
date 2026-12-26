@@ -116,6 +116,30 @@ describe("LocaleForm (AD-7 inherit semantics, UI-REQ-3)", () => {
     await waitFor(() => expect(getLocale).toHaveBeenCalledTimes(3));
   });
 
+
+  it("offers the region as a select and persists the chosen code", async () => {
+    const user = userEvent.setup();
+    renderForm();
+
+    const regionSelect = await screen.findByLabelText(tEs("locale.region"));
+    expect(regionSelect).toHaveRole("combobox");
+    expect(regionSelect).toHaveValue("");
+    const options = within(regionSelect).getAllByRole("option");
+    expect(options[0]).toHaveValue("");
+    expect(options[0]).toHaveTextContent(tEs("locale.regionNone"));
+    expect(options.some((option) => (option as HTMLOptionElement).value === "AR")).toBe(true);
+
+    await user.selectOptions(regionSelect, "AR");
+    await user.click(screen.getByLabelText(tEs("locale.regionExplicit")));
+    await user.click(screen.getByRole("button", { name: tEs("common.save") }));
+
+    await waitFor(() =>
+      expect(submitStep0).toHaveBeenCalledWith(
+        expect.objectContaining({ region: "AR", region_explicit: true }),
+      ),
+    );
+  });
+
   it("routes every label through the catalogue (UI-REQ-2)", async () => {
     renderForm();
 
