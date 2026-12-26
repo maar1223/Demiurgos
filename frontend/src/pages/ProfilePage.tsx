@@ -1274,11 +1274,12 @@ function WorldsSection() {
       setRenameBusy(true);
       setRenameError(null);
       try {
-        await renameWorld(world.name, newName);
+        const renamed = await renameWorld(world.name, newName);
+        const effectiveName = renamed?.new_name || newName;
         // If the renamed world was the selector's active world, keep the
-        // persisted reference pointing at it under the new name.
+        // persisted reference pointing at it under the normalized new name.
         if (getCurrentWorld() === world.name) {
-          setCurrentWorld(newName);
+          setCurrentWorld(effectiveName);
         }
         setRenameTarget(null);
         await mutate();
