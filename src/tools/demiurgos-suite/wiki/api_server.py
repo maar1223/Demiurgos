@@ -2572,6 +2572,11 @@ def _session_status(request: Request) -> dict:
     the app is open and the AuthGate passes through; when it is ON
     unauthenticated users MUST be redirected to login (S-VC-06a/b).
 
+    ``authenticated`` still resolves the active provider's session when the
+    vault is OFF: a loopback local-dev session (auto-started by the AuthGate)
+    authorizes gated writes, so the profile settings panels must see it as
+    authenticated even though ``enabled`` is false and no login wall is shown.
+
     An active vault ALWAYS exposes ``has_password`` (bool) so the login UI
     can choose between the password prompt and the passwordless "Enter"
     button from the account slot instead of adapting to server errors
@@ -2582,7 +2587,7 @@ def _session_status(request: Request) -> dict:
     # show the passwordless local-dev button even though a password is set.
     mode = _CREDENTIALS_AUTH_MODE if _vault_active() else _auth_mode()
     enabled = _vault_active()
-    session = _session_for_request(request) if enabled else None
+    session = _session_for_request(request)
     status = {
         "mode": mode,
         "enabled": enabled,
