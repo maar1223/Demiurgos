@@ -409,8 +409,17 @@ describe("WorldImportExport hub", () => {
       screen.getByRole("button", { name: "Crear mundo" }),
     ).toBeDisabled();
 
+    // Friendly names are normalized automatically instead of rejected.
     await user.clear(nameInput);
     await user.type(nameInput, "mal nombre");
+    expect(
+      screen.getByRole("button", { name: "Crear mundo" }),
+    ).toBeEnabled();
+    expect(screen.queryByText(tEs("worldPackage.import.nameInvalid"))).not.toBeInTheDocument();
+
+    // Unsafe paths are still rejected.
+    await user.clear(nameInput);
+    await user.type(nameInput, "mal/nombre");
     expect(screen.getByText(tEs("worldPackage.import.nameInvalid"))).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Crear mundo" }),

@@ -66,8 +66,17 @@ export async function restoreWorld(
  * folder, rewrites the idea-capture active world, and records an alias so old
  * URLs keep resolving.
  */
-export async function renameWorld(name: string, newName: string): Promise<void> {
-  await apiFetch(apiUrl(["api", "worlds", name, "rename"]), {
+export interface WorldRenameResult {
+  status: string;
+  old_name: string;
+  new_name: string;
+}
+
+export async function renameWorld(
+  name: string,
+  newName: string,
+): Promise<WorldRenameResult> {
+  return apiFetch<WorldRenameResult>(apiUrl(["api", "worlds", name, "rename"]), {
     method: "POST",
     credentials: "same-origin",
     body: JSON.stringify({ new_name: newName }),

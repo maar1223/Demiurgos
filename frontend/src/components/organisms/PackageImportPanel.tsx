@@ -13,9 +13,9 @@ import { Spinner } from "@/components/atoms/Spinner";
 import { ErrorBanner } from "@/components/organisms/ErrorBanner";
 import { useAppLanguage } from "@/hooks/useAppLanguage";
 import { localizeApiError } from "@/i18n/errors";
+import { normalizeWorldName } from "@/lib/worldName";
 import type { MessageKey, TFunction } from "@/i18n/messages";
 
-const SAFE_WORLD_NAME = /^[A-Za-z0-9_-]+$/;
 const RESERVED_WORLD_NAMES = new Set(["ideas", "trash"]);
 
 type NameErrorKey =
@@ -34,16 +34,18 @@ function validateWorldName(
   if (RESERVED_WORLD_NAMES.has(trimmed.toLowerCase())) {
     return "worldPackage.import.nameReserved";
   }
-  if (!SAFE_WORLD_NAME.test(trimmed) || trimmed.startsWith("_")) {
-    return "worldPackage.import.nameInvalid";
+  const normalized = normalizeWorldName(trimmed, RESERVED_WORLD_NAMES);
+  if (!normalized) return "worldPackage.import.nameInvalid";
+  if (RESERVED_WORLD_NAMES.has(normalized.toLowerCase())) {
+    return "worldPackage.import.nameReserved";
   }
-  const lower = trimmed.toLowerCase();
+  const lower = normalized.toLowerCase();
   const exists = existingWorldNames.some(
     (existing) => existing.toLowerCase() === lower,
   );
   const serverCollision =
     inspect.collides &&
-    trimmed.toLowerCase() === inspect.suggested_name.trim().toLowerCase();
+    lower === inspect.suggested_name.trim().toLowerCase();
   if (exists || serverCollision) {
     return "worldPackage.import.nameCollision";
   }
@@ -55,7 +57,9 @@ function nextFreeSuggestion(
   existingWorldNames: string[],
   inspect: WorldPackageInspectResponse,
 ): string | null {
-  const base = name.trim() || inspect.suggested_name.trim();
+  const base =
+    normalizeWorldName(name.trim(), RESERVED_WORLD_NAMES) ||
+    inspect.suggested_name.trim();
   if (!base) return null;
   const occupied = new Set(
     existingWorldNames.map((existing) => existing.toLowerCase()),
@@ -67,8 +71,7 @@ function nextFreeSuggestion(
     const candidate = `${base}-${suffix}`;
     if (
       !occupied.has(candidate.toLowerCase()) &&
-      SAFE_WORLD_NAME.test(candidate) &&
-      !candidate.startsWith("_")
+      normalizeWorldName(candidate, RESERVED_WORLD_NAMES) !== null
     ) {
       return candidate;
     }
@@ -221,12 +224,20 @@ export function PackageImportPanel({
       ? nextFreeSuggestion(name, existingWorldNames, inspect)
       : null;
 
+  const normalizedName = normalizeWorldName(
+    name.trim(),
+    RESERVED_WORLD_NAMES,
+  );
+
   const handleConfirm = async () => {
     if (!inspect || nameError || importing) return;
     setImporting(true);
     setServerError(null);
     try {
-      const created = await importWorldPackage(inspect.package_id, name.trim());
+      const created = await importWorldPackage(
+        inspect.package_id,
+        normalizedName ?? name.trim(),
+      );
       setImporting(false);
       onImported?.(created);
       if (autoOpenOnSuccess) {
@@ -445,7 +456,9 @@ export function PackageImportPanel({
 
           <div className="mt-4 rounded-lg border border-action/40 bg-action/10 px-3 py-2 text-small text-primary">
             <p className="font-medium">
-              {t("worldPackage.import.willCreate", { name: name.trim() })}
+              {t("worldPackage.import.willCreate", {
+                name: normalizedName ?? name.trim(),
+              })}
             </p>
             <p className="mt-1">
               {currentWorld

@@ -23,6 +23,7 @@ from __future__ import annotations
 import os
 import re
 import tempfile
+import unicodedata
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -93,16 +94,22 @@ class WorldResult:
     message: str = ""
 
 
+_RESERVED_FOLDED = frozenset(name.casefold() for name in RESERVED_NAMES)
+
+
 def normalize_world_name(raw: str | None) -> str | None:
     """Normalize a world name or return None when it is unsafe.
 
     Rules mirror the runtime resolver's visibility rules (``_resolve_mundo_dir``):
     a single safe path segment, not hidden/``_``-prefixed, not the shared
-    ``Ideas`` bucket, no path separators/absolute/dot segments, and only the
-    safe alphabet ``[A-Za-z0-9_-]`` (spaces, tabs, and any other character
-    are rejected — this is the ONE rule shared with the idea-capture runtime
-    picker ``_SAFE_WORLD``; keep both in sync). The name is trimmed; the
-    canonical tree folders are lowercase regardless.
+    ``Ideas`` bucket, and no path separators/absolute/dot segments. A value
+    already in the safe alphabet ``[A-Za-z0-9_-]`` is kept verbatim so
+    existing worlds keep their on-disk identity (``Vibrantes``, ``a1_b2``).
+    Friendly input that only differs in spacing, accents or punctuation is
+    normalized automatically into that alphabet: ``Mi Mundo`` -> ``mi-mundo``,
+    ``Café del Sur`` -> ``cafe-del-sur``. Unsafe paths/traversal, hidden names
+    and reserved names are rejected rather than normalized. The canonical
+    tree folders are lowercase regardless.
     """
     if not isinstance(raw, str):
         return None
@@ -111,17 +118,30 @@ def normalize_world_name(raw: str | None) -> str | None:
         return None
     if name in {".", ".."} or set(name) <= {"."}:
         return None
+    if "/" in name or "\\" in name:  # path separators on any platform
+        return None
     if Path(name).name != name:  # separators / absolute paths / dot segments
-        return None
-    if "\\" in name:  # defensive: backslash is a separator on other platforms
-        return None
-    if _SAFE_NAME_RE.fullmatch(name) is None:  # spaces/tabs/unsafe chars
         return None
     if name.startswith((".", "_")):
         return None
-    if name in RESERVED_NAMES:
+    if name.casefold() in _RESERVED_FOLDED:
         return None
-    return name
+    if _SAFE_NAME_RE.fullmatch(name) is not None:
+        return name
+    # Friendly input: strip accents and punctuation, lowercase, hyphen-join.
+    ascii_name = (
+        unicodedata.normalize("NFKD", name)
+        .encode("ascii", "ignore")
+        .decode("ascii")
+    )
+    slug = re.sub(r"[^a-z0-9]+", "-", ascii_name.lower()).strip("-")
+    if not slug or slug.startswith((".", "_")):
+        return None
+    if slug in _RESERVED_FOLDED:
+        return None
+    if _SAFE_NAME_RE.fullmatch(slug) is None:
+        return None
+    return slug
 
 
 def create_world(

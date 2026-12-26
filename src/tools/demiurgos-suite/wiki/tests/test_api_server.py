@@ -7208,6 +7208,34 @@ class TestWorldCreateEndpoint:
                     "artefactos", "historia"):
             assert sub in lore_names, f"{sub} should be listed in the lore tree"
 
+    def test_friendly_name_is_normalized_automatically(
+            self, empty_client: TestClient, monkeypatch):
+        """Bug owner: friendly input like "Mi Mundo" must normalize to a safe
+        slug instead of being rejected."""
+        _principal(monkeypatch)
+        resp = empty_client.post(
+            "/api/worlds", json={"name": "Mi Mundo", "lore_skeleton": True})
+        assert resp.status_code == 201, resp.text
+        body = resp.json()
+        assert body["kind"] == "created"
+        assert body["name"] == "mi-mundo"
+        assert (api_server.MUNDOS_DIR / "mi-mundo" / "lore").is_dir()
+        assert (api_server.MUNDOS_DIR / "mi-mundo" / "personajes").is_dir()
+
+    def test_rename_normalizes_friendly_name(
+            self, empty_client: TestClient, monkeypatch):
+        _principal(monkeypatch)
+        created = empty_client.post(
+            "/api/worlds", json={"name": "mi-mundo", "lore_skeleton": False})
+        assert created.status_code == 201, created.text
+        resp = empty_client.post(
+            "/api/worlds/mi-mundo/rename", json={"new_name": "Nuevo Mundo"})
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["new_name"] == "nuevo-mundo"
+        assert (api_server.MUNDOS_DIR / "nuevo-mundo").is_dir()
+        assert not (api_server.MUNDOS_DIR / "mi-mundo").exists()
+
     def test_unsafe_name_returns_400_without_mutation(
             self, empty_client: TestClient, monkeypatch):
         _principal(monkeypatch)

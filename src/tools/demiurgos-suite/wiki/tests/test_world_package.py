@@ -657,8 +657,8 @@ class TestImportWorldPackage:
     @pytest.mark.parametrize(
         "bad_name",
         [
-            "", "   ", "../escape", "a/b", "con espacio", "_oculto",
-            ".dot", "Ideas", "trash",
+            "", "   ", "../escape", "a/b", "_oculto",
+            ".dot", "Ideas", "trash", "***",
         ],
     )
     def test_invalid_destination_name_rejected(
@@ -671,6 +671,16 @@ class TestImportWorldPackage:
         with pytest.raises(wp.InvalidWorldNameError):
             wp.import_world_package(archive, mundos, bad_name)
         assert _tree_snapshot(mundos) == before
+        assert _pkg_temp_entries(mundos) == []
+
+    def test_friendly_destination_name_is_normalized(self, tmp_path: Path):
+        mundos = tmp_path / "mundos"
+        mundos.mkdir()
+        archive = tmp_path / "pkg.zip"
+        _write_native_zip(archive, {"lore/a.md": b"# A\n"})
+        result = wp.import_world_package(archive, mundos, "Mundo Copia")
+        assert result["name"] == "mundo-copia"
+        assert (mundos / "mundo-copia" / "lore" / "a.md").is_file()
         assert _pkg_temp_entries(mundos) == []
 
     def test_staging_cleaned_when_publish_collides_after_extract(

@@ -426,13 +426,27 @@ def test_unsafe_world_token_falls_back_to_slug_and_flags(tmp_path):
     """T4: an unsafe world identity falls back to a local slug + surfaced issue."""
     rendered = render_skill(
         _published(),
-        scope="Nueva Aldoria",
+        scope="Nueva/Aldoria",
         world_token=None,
         carrier_root=tmp_path,
     )
     assert rendered.directory_name == "demiurgos-Nueva-Aldoria-story-weaver@1.0.0"
     assert rendered.skill_name == "demiurgos-Nueva-Aldoria-story-weaver"
     assert [issue.code for issue in rendered.issues] == ["world-token-fallback"]
+
+
+def test_friendly_world_scope_normalizes_without_fallback(tmp_path):
+    """Friendly names normalize automatically; only genuinely unsafe tokens
+    fall back with a surfaced issue."""
+    rendered = render_skill(
+        _published(),
+        scope="Nueva Aldoria",
+        world_token=None,
+        carrier_root=tmp_path,
+    )
+    assert rendered.directory_name == "demiurgos-nueva-aldoria-story-weaver@1.0.0"
+    assert rendered.skill_name == "demiurgos-nueva-aldoria-story-weaver"
+    assert rendered.issues == ()
 
 
 # -- Template discipline (brace safety) ---------------------------------------
