@@ -3027,12 +3027,16 @@ class TestWindowsCmdLauncher:
         assert "get.scoop.sh" not in text
         assert "git clone" not in text
 
-    def test_cmd_self_provisions_pinned_minisign_with_hash_check(self):
+    def test_cmd_self_provisions_pinned_minisign_and_git_with_hash_check(self):
         text = _text(INSTALL_CMD)
         assert "https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-win64.zip" in text
         assert "37b600344e20c19314b2e82813db2bfdcc408b77b876f7727889dbd46d539479" in text
+        assert "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-64-bit.zip" in text
+        assert "e9a9cad9be796c049d2bf709aadb728d85615011675b8e0c67548bda66f30d28" in text
+        assert "DEMIURGOS_GIT" in text
         assert "Get-FileHash -Algorithm SHA256" in text
         assert "$actual -ne $minisignSha256" in text
+        assert "$actual -ne $minGitSha256" in text
 
     def test_cmd_elevation_is_bounded_to_enabling_long_paths(self):
         text = _text(INSTALL_CMD)
