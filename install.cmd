@@ -57,6 +57,8 @@ if (-not (Test-LongPathsEnabled)) {
     Write-Host ""
 }
 
+$installRoot = if ($env:DEMIURGOS_HOME) { $env:DEMIURGOS_HOME } else { Join-Path $env:LOCALAPPDATA 'Demiurgos' }
+
 # 2) minisign: the public bootstrap verifies the signed channel manifest with
 #    it. If the system does not have minisign, fetch the pinned official build
 #    and check its SHA-256 before using it.
@@ -66,7 +68,6 @@ $existingMinisign = Get-Command minisign -ErrorAction SilentlyContinue
 if ($existingMinisign) {
     $minisignExe = $existingMinisign.Source
 } else {
-    $installRoot = if ($env:DEMIURGOS_HOME) { $env:DEMIURGOS_HOME } else { Join-Path $env:LOCALAPPDATA 'Demiurgos' }
     $toolsDir = Join-Path $installRoot 'tools\minisign'
     $minisignExe = Join-Path $toolsDir 'minisign.exe'
     if (-not (Test-Path -LiteralPath $minisignExe -PathType Leaf)) {
@@ -101,6 +102,48 @@ if ($existingMinisign) {
     }
 }
 $env:Path = (Split-Path -Parent $minisignExe) + ';' + $env:Path
+
+# 2b) git: the Hermes runtime is provisioned from a pinned git checkout. If git
+#     is missing, fetch the pinned official MinGit build and verify its SHA-256
+#     before using it (DEMIURGOS_GIT is the provisioner's seam).
+$minGitUrl = 'https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-64-bit.zip'
+$minGitSha256 = 'e9a9cad9be796c049d2bf709aadb728d85615011675b8e0c67548bda66f30d28'
+$existingGit = Get-Command git -ErrorAction SilentlyContinue
+if ($existingGit) {
+    $gitExe = $existingGit.Source
+} else {
+    $gitRoot = Join-Path $installRoot 'tools\git'
+    $gitExe = Join-Path $gitRoot 'cmd\git.exe'
+    if (-not (Test-Path -LiteralPath $gitExe -PathType Leaf)) {
+        Write-Host "Preparando git para el asistente..."
+        $stamp = [guid]::NewGuid().ToString('N')
+        $gitZip = Join-Path $env:TEMP ("mingit-" + $stamp + ".zip")
+        try {
+            Invoke-WebRequest -Uri $minGitUrl -OutFile $gitZip -UseBasicParsing
+        } catch {
+            Stop-Install "No se pudo descargar git (MinGit); revisa tu conexion a internet y volve a ejecutar el instalador."
+        }
+        $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $gitZip).Hash.ToLowerInvariant()
+        if ($actual -ne $minGitSha256) {
+            Remove-Item -LiteralPath $gitZip -Force -ErrorAction SilentlyContinue
+            Stop-Install "El git descargado no coincide con la huella esperada; no se continua."
+        }
+        try {
+            if (Test-Path -LiteralPath $gitRoot) { Remove-Item -LiteralPath $gitRoot -Recurse -Force }
+            New-Item -ItemType Directory -Force -Path $gitRoot | Out-Null
+            Expand-Archive -LiteralPath $gitZip -DestinationPath $gitRoot -Force
+        } catch {
+            Stop-Install "No se pudo preparar git: $($_.Exception.Message)"
+        } finally {
+            Remove-Item -LiteralPath $gitZip -Force -ErrorAction SilentlyContinue
+        }
+        if (-not (Test-Path -LiteralPath $gitExe -PathType Leaf)) {
+            Stop-Install "No se encontro cmd\git.exe dentro del MinGit descargado."
+        }
+    }
+}
+$env:DEMIURGOS_GIT = $gitExe
+$env:Path = (Split-Path -Parent $gitExe) + ';' + $env:Path
 
 # 3) Public bootstrap: downloads and verifies the signed core and checksums and
 #    runs the versioned installer (the same code path as the one-liner).
