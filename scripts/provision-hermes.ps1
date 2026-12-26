@@ -2,24 +2,36 @@
 # Provision the product-owned Hermes runtime (S5/S7, hermes-core-runtime T4).
 #
 # Windows parity of scripts/provision-hermes.sh. The runtime is the pinned
-# Demiurgos fork installed under the product root, never the user's personal
+# Demiurgos fork, installed under the product root, never the user's personal
 # %USERPROFILE%\.hermes and never whatever `hermes` happens to be on PATH:
 #
-#   <install root>\hermes-agent   pinned git checkout (exact launcher at
+#   <install root>\hermes-agent   pinned pruned source tree + product patches
+#                                 (exact launcher at
 #                                 <checkout>\.hermes\bin\hermes.exe)
 #   <install root>\hermes         dedicated HERMES_HOME (skills, tools store)
 #   <install root>\hermes\tools   HERMES_RUNTIME_DIR (pm tool store)
 #
+# The source comes from the signed channel as a pruned, product-built archive
+# (`hermes-runtime-<pin12>.tar.gz`) whose SHA-256 is read from the channel
+# SHA256SUMS (the installer passes the verified manifest path) and verified
+# before extraction. No git and no MinGit are required. The tree carries the
+# `.demiurgos-pin` marker with the pinned commit; boot/--check verify it (a
+# legacy git checkout at the pin is still accepted).
+#
 # A pre-existing Hermes is reported, never modified. The checkout's exact
-# launcher is the product entry point; the setup script publishes Windows
-# conveniences inside the dedicated HERMES_HOME, not the user profile.
+# launcher is the product entry point; the patched setup runs in Demiurgos
+# runtime mode (`-DemiurgosRuntime`) so only the tool closure plus the minimal
+# runtime extras (web, mcp, telegram, edge-tts) install: no Hermes test
+# environment, no developer profile/shell writes. The uv download cache is
+# removed after provisioning.
 #
 # Usage:
 #   powershell.exe -NoProfile -File provision-hermes.ps1 [-InstallRoot PATH]
 #   powershell.exe -NoProfile -File provision-hermes.ps1 -Check [-InstallRoot PATH]
 #
-# Test seams: DEMIURGOS_HERMES_FORK_URL, DEMIURGOS_HERMES_PIN,
-# DEMIURGOS_HERMES_SKIP=1, DEMIURGOS_GIT.
+# Test seams: DEMIURGOS_HERMES_PIN, DEMIURGOS_HERMES_RUNTIME_URL,
+# DEMIURGOS_HERMES_RUNTIME_SHA256, DEMIURGOS_URL_BASE, DEMIURGOS_SUMS_FILE,
+# DEMIURGOS_HERMES_SKIP=1, DEMIURGOS_GIT (legacy checkouts).
 #
 # ASCII-only on purpose: Windows PowerShell 5.1 mis-decodes BOM-less UTF-8.
 # ---------------------------------------------------------------------------
@@ -31,8 +43,12 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$forkUrl = if ($env:DEMIURGOS_HERMES_FORK_URL) { $env:DEMIURGOS_HERMES_FORK_URL } else { "https://github.com/maar1223/hermes-agent-demiurgos.git" }
 $pin = if ($env:DEMIURGOS_HERMES_PIN) { $env:DEMIURGOS_HERMES_PIN } else { "d046ff9905b8470c4a0cfd5e9da566986056b438" }
+$channelBase = if ($env:DEMIURGOS_URL_BASE) { $env:DEMIURGOS_URL_BASE } else { "https://raw.githubusercontent.com/maar1223/demiurgos-releases/main" }
+$archiveName = if ($pin -match '^[0-9a-fA-F]{40}$') { "hermes-runtime-" + $pin.Substring(0, 12) + ".tar.gz" } else { "hermes-runtime.tar.gz" }
+$archiveUrl = if ($env:DEMIURGOS_HERMES_RUNTIME_URL) { $env:DEMIURGOS_HERMES_RUNTIME_URL } else { "$channelBase/$archiveName" }
+$archiveShaOverride = if ($env:DEMIURGOS_HERMES_RUNTIME_SHA256) { $env:DEMIURGOS_HERMES_RUNTIME_SHA256 } else { "" }
+$sumsFile = if ($env:DEMIURGOS_SUMS_FILE) { $env:DEMIURGOS_SUMS_FILE } else { "" }
 $gitBin = if ($env:DEMIURGOS_GIT) { $env:DEMIURGOS_GIT } else { "git" }
 
 if ($InstallRoot) {
@@ -57,15 +73,36 @@ function Test-ValidPin([string]$value) {
     return ($value -match '^[0-9a-fA-F]{40}$')
 }
 
-function Get-CheckoutHead([string]$dir) {
+function Get-LegacyCheckoutHead([string]$dir) {
     if (-not (Test-Path -LiteralPath (Join-Path $dir ".git") -PathType Container)) { return "" }
+    $gitCmd = Get-Command $gitBin -ErrorAction SilentlyContinue
+    if (-not $gitCmd) { return "" }
     $head = & $gitBin -C $dir rev-parse HEAD 2>$null
     if ($LASTEXITCODE -ne 0) { return "" }
     return ([string]$head).Trim()
 }
 
-function Test-CheckoutAtPin([string]$dir) {
-    return ((Get-CheckoutHead $dir) -eq $pin)
+function Get-RuntimeFoundPin([string]$dir) {
+    $marker = Join-Path $dir ".demiurgos-pin"
+    if (Test-Path -LiteralPath $marker -PathType Leaf) {
+        return ([string](Get-Content -LiteralPath $marker -Raw)).Trim()
+    }
+    # Legacy installs: a pinned git checkout from before the pruned archive.
+    $legacy = Get-LegacyCheckoutHead $dir
+    if ($legacy) { return $legacy }
+    return "nothing"
+}
+
+function Test-RuntimeAtPin {
+    if (-not (Test-Path -LiteralPath $agentRoot -PathType Container)) { return $false }
+    return ((Get-RuntimeFoundPin $agentRoot) -eq $pin)
+}
+
+function Test-RuntimeMarkerAtPin {
+    $marker = Join-Path $agentRoot ".demiurgos-pin"
+    if (-not (Test-Path -LiteralPath $marker -PathType Leaf)) { return $false }
+    $value = ([string](Get-Content -LiteralPath $marker -Raw)).Trim()
+    return ($value -eq $pin)
 }
 
 function Get-RuntimeLauncher {
@@ -73,7 +110,10 @@ function Get-RuntimeLauncher {
 }
 
 function Test-Provisioned {
-    return ((Test-CheckoutAtPin $agentRoot) -and (Test-Path -LiteralPath (Get-RuntimeLauncher) -PathType Leaf))
+    # Only the pruned archive tree (marker) is the current provisioned shape;
+    # a legacy git checkout at the pin is still accepted by -Check/boot but
+    # gets migrated (replaced) on the next provisioning run.
+    return ((Test-RuntimeMarkerAtPin) -and (Test-Path -LiteralPath (Get-RuntimeLauncher) -PathType Leaf))
 }
 
 function Report-PriorInstall {
@@ -94,13 +134,13 @@ function Report-PriorInstall {
 }
 
 function Test-Runtime {
-    if (-not (Test-Path -LiteralPath (Join-Path $agentRoot ".git") -PathType Container)) {
+    if (-not (Test-Path -LiteralPath $agentRoot -PathType Container)) {
         Write-Host "provision-hermes: expected the product runtime at $agentRoot (pin $pin), found nothing; re-run the installer or this script." -ForegroundColor Red
         return $false
     }
-    $head = Get-CheckoutHead $agentRoot
-    if ($head -ne $pin) {
-        Write-Host "provision-hermes: expected pin $pin at $agentRoot, found $(if ($head) { $head } else { 'unknown' }); re-run the installer or this script." -ForegroundColor Red
+    $found = Get-RuntimeFoundPin $agentRoot
+    if ($found -ne $pin) {
+        Write-Host "provision-hermes: expected pin $pin at $agentRoot, found $(if ($found) { $found } else { 'unknown' }); re-run the installer or this script." -ForegroundColor Red
         return $false
     }
     $launcher = Get-RuntimeLauncher
@@ -111,44 +151,111 @@ function Test-Runtime {
     return $true
 }
 
-function Invoke-FetchPinnedCheckout([string]$dest) {
-    if (-not (Test-ValidPin $pin)) {
-        Fail "invalid pinned commit '$pin' (expected 40 hexadecimal characters)"
+function Get-ExpectedArchiveSha256 {
+    if ($archiveShaOverride) { return $archiveShaOverride.ToLowerInvariant() }
+    if (-not $sumsFile -or -not (Test-Path -LiteralPath $sumsFile -PathType Leaf)) {
+        Fail "no verified checksum manifest for the runtime archive (expected DEMIURGOS_SUMS_FILE from the installer, or DEMIURGOS_HERMES_RUNTIME_SHA256 for a hermetic run); re-run the Demiurgos installer"
     }
-    & $gitBin init -q $dest
-    if ($LASTEXITCODE -ne 0) { Fail "cannot initialise the runtime checkout at $dest (expected a usable git on PATH); install git, or fix permissions at $dest, and re-run" }
-    & $gitBin -C $dest remote add origin $forkUrl
-    if ($LASTEXITCODE -ne 0) { Fail "cannot configure the runtime fork remote in $dest (expected origin $forkUrl); fix permissions or disk space at $dest and re-run" }
-    & $gitBin -C $dest fetch --depth 1 origin $pin
-    if ($LASTEXITCODE -ne 0) { Fail "cannot fetch the pinned commit $pin from $forkUrl (expected the fork to serve that commit); check network access and re-run" }
-    & $gitBin -C $dest checkout -q FETCH_HEAD
-    if ($LASTEXITCODE -ne 0) { Fail "cannot check out the pinned commit $pin in $dest (expected the fetched tree to contain it); re-run" }
-    if ((Get-CheckoutHead $dest) -ne $pin) {
-        Fail "expected pin $pin, the fetched checkout reports $(Get-CheckoutHead $dest); fix the pin or the fork and re-run"
+    foreach ($line in Get-Content -LiteralPath $sumsFile) {
+        $trimmed = "$line".Trim()
+        if (-not $trimmed) { continue }
+        $parts = $trimmed -split '\s+', 2
+        if ($parts.Count -eq 2 -and $parts[1].Trim() -eq $archiveName) {
+            if ($parts[0] -match '^[0-9a-fA-F]{64}$') { return $parts[0].ToLowerInvariant() }
+        }
     }
-    # S3: the Demiurgos patch (tool_choice "none" -> empty toolset) must be in
-    # the pinned tree, not merely in the fork's history.
-    $server = Join-Path $dest "gateway\platforms\api_server.py"
-    if (-not (Select-String -LiteralPath $server -Pattern "no_tools" -Quiet)) {
-        Fail "expected the Demiurgos no_tools patch in the tree at $dest, found none; fix the pin and re-run"
+    Fail "SHA256SUMS has no entry for $archiveName; fix the channel and re-run"
+}
+
+function Get-FileSha256Hex([string]$path) {
+    return (Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash.ToLowerInvariant()
+}
+
+function Invoke-DownloadArchive([string]$dest) {
+    $parent = Split-Path -Parent $dest
+    if ($parent) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
+    if ($archiveUrl -like 'file://*') {
+        $local = ([uri]$archiveUrl).LocalPath
+        try {
+            Copy-Item -LiteralPath $local -Destination $dest -Force
+        } catch {
+            Fail "cannot copy the runtime archive from $archiveUrl; check the path or channel and re-run"
+        }
+    } elseif ($archiveUrl -match '^https?://') {
+        try {
+            Invoke-WebRequest -Uri $archiveUrl -OutFile $dest -UseBasicParsing
+        } catch {
+            Fail "cannot download the runtime archive $archiveName from $archiveUrl; check network access and re-run"
+        }
+    } else {
+        Fail "unsupported runtime archive URL scheme: $archiveUrl (use https:// or file://)"
     }
 }
 
-function Install-PinnedCheckout {
-    if (Test-CheckoutAtPin $agentRoot) {
-        Write-Log "runtime checkout already at the pinned commit $pin"
+function Test-RuntimeTree([string]$tree) {
+    $marker = Join-Path $tree ".demiurgos-pin"
+    if (-not (Test-Path -LiteralPath $marker -PathType Leaf)) {
+        return "expected the runtime archive to carry .demiurgos-pin, found none; fix the pin and the channel archive"
+    }
+    $foundPin = ([string](Get-Content -LiteralPath $marker -Raw)).Trim()
+    if ($foundPin -ne $pin) {
+        return "expected pin $pin in the runtime archive, found $(if ($foundPin) { $foundPin } else { 'nothing' }); fix the pin and the channel archive"
+    }
+    $apiServer = Join-Path $tree "gateway\platforms\api_server.py"
+    if (-not (Test-Path -LiteralPath $apiServer -PathType Leaf) -or
+        -not (Select-String -LiteralPath $apiServer -Pattern "no_tools" -Quiet)) {
+        return "expected the Demiurgos no_tools patch in the tree at $tree, found none; fix the pin and the channel archive"
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $tree "setup-hermes.ps1") -PathType Leaf)) {
+        return "expected the runtime setup script at $tree\setup-hermes.ps1, found none; fix the pin and the channel archive"
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $tree "pm\lock.json") -PathType Leaf)) {
+        return "expected the runtime package lock at $tree\pm\lock.json, found none; fix the pin and the channel archive"
+    }
+    return ""
+}
+
+function Install-RuntimeTree {
+    if (Test-RuntimeMarkerAtPin) {
+        Write-Log "runtime tree already at the pinned commit $pin"
         return
+    }
+    if (-not (Test-ValidPin $pin)) {
+        Fail "invalid pinned commit '$pin' (expected 40 hexadecimal characters)"
     }
     New-Item -ItemType Directory -Force -Path $root | Out-Null
     $staging = Join-Path $root (".provision-hermes-" + $PID)
     if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
-    New-Item -ItemType Directory -Force -Path $staging | Out-Null
     $tree = Join-Path $staging "tree"
-    Invoke-FetchPinnedCheckout $tree
+    New-Item -ItemType Directory -Force -Path $tree | Out-Null
+    $archive = Join-Path $staging "runtime.tar.gz"
+    Invoke-DownloadArchive $archive
+    $expected = Get-ExpectedArchiveSha256
+    $actual = Get-FileSha256Hex $archive
+    if (-not $expected -or $actual -ne $expected) {
+        Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
+        Fail "checksum mismatch for $archiveName (got $actual, expected $(if ($expected) { $expected } else { 'none' })); the download is corrupt or tampered - fix the channel and re-run"
+    }
+    $tar = Get-Command tar.exe -ErrorAction SilentlyContinue
+    if (-not $tar) {
+        Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
+        Fail "tar.exe is required to extract $archiveName; install Windows 10 1803+ or fix PATH and re-run"
+    }
+    & $tar.Source -xzf $archive -C $tree
+    if ($LASTEXITCODE -ne 0) {
+        Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
+        Fail "cannot extract the runtime archive $archiveName; the download is corrupt - fix the channel and re-run"
+    }
+    Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue
+    $treeError = Test-RuntimeTree $tree
+    if ($treeError) {
+        Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
+        Fail $treeError
+    }
     if (Test-Path -LiteralPath $agentRoot) {
         $backup = Join-Path $root ("hermes-agent.previous-" + (Get-Date -Format "yyyyMMddHHmmss"))
         Move-Item -LiteralPath $agentRoot -Destination $backup
-        Write-Warn "previous runtime checkout moved to $backup"
+        Write-Warn "previous runtime tree moved to $backup"
     }
     Move-Item -LiteralPath $tree -Destination $agentRoot
     Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
@@ -157,12 +264,12 @@ function Install-PinnedCheckout {
 function Invoke-HermesSetup {
     $setup = Join-Path $agentRoot "setup-hermes.ps1"
     if (-not (Test-Path -LiteralPath $setup -PathType Leaf)) {
-        Fail "the pinned tree at $agentRoot has no setup-hermes.ps1; fix the pin and re-run"
+        Fail "the pinned tree at $agentRoot has no setup-hermes.ps1; fix the pin and the channel archive"
     }
     $scratch = Join-Path $root (".provision-hermes-home-" + $PID)
     if (Test-Path -LiteralPath $scratch) { Remove-Item -LiteralPath $scratch -Recurse -Force }
     New-Item -ItemType Directory -Force -Path $scratch | Out-Null
-    Write-Log "installing the runtime (first run can take 1-5 minutes)"
+    Write-Log "installing the runtime (runtime mode: minimal extras, no test environment)"
     # Scratch HOME + uv caches so no user cache or shell profile is touched;
     # the dedicated HERMES_HOME/RUNTIME_DIR keep the install product-owned.
     $env:HOME = $scratch
@@ -173,14 +280,25 @@ function Invoke-HermesSetup {
     $env:HERMES_AGENT_ROOT = $agentRoot
     Push-Location $agentRoot
     try {
-        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $setup
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $setup -DemiurgosRuntime
         $code = $LASTEXITCODE
     } finally {
         Pop-Location
     }
     Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue
     if ($code -ne 0) {
-        Fail "setup-hermes.ps1 failed; expected pin $pin at $agentRoot - fix the error above and re-run"
+        Fail "setup-hermes.ps1 -DemiurgosRuntime failed; expected pin $pin at $agentRoot - fix the error above and re-run"
+    }
+}
+
+function Invoke-CleanUvCache {
+    $cache = Join-Path $hermesHome "cache\uv"
+    if (-not (Test-Path -LiteralPath $cache)) { return }
+    try {
+        Remove-Item -LiteralPath $cache -Recurse -Force
+        Write-Log "removed the uv download cache at $cache"
+    } catch {
+        Write-Warn "could not remove the uv download cache at $cache"
     }
 }
 
@@ -213,7 +331,7 @@ function Invoke-SeedDeclinedPackages {
     # them. An existing record is the user's explicit choice and is never
     # overwritten. web_search/web_extract (research) need neither binary.
     if (-not (Test-Path -LiteralPath $agentRoot -PathType Container)) {
-        Write-Warn "cannot resolve the runtime checkout; optional-package declines not recorded"
+        Write-Warn "cannot resolve the runtime tree; optional-package declines not recorded"
         return
     }
     $agentAbs = (Resolve-Path -LiteralPath $agentRoot).Path
@@ -239,7 +357,7 @@ function Invoke-SeedDeclinedPackages {
 function Invoke-Provision {
     Report-PriorInstall
     if (Test-Provisioned) {
-        # Checkout exists: record the declines even on the fast path so a later
+        # Tree exists: record the declines even on the fast path so a later
         # update of an existing install never re-adds the packages.
         Invoke-SeedDeclinedPackages
         Write-Log "runtime already provisioned at $agentRoot (pin $pin)"
@@ -249,11 +367,12 @@ function Invoke-Provision {
     if (-not (Test-ValidPin $pin)) {
         Fail "invalid pinned commit '$pin' (expected 40 hexadecimal characters)"
     }
-    Install-PinnedCheckout
-    # The checkout now exists (PM keys its state by its path), so the decline
-    # lands before the bare pm install that the setup runs.
+    Install-RuntimeTree
+    # The tree now exists (PM keys its state by its path), so the decline
+    # lands before the tool closure install that the setup runs.
     Invoke-SeedDeclinedPackages
     Invoke-HermesSetup
+    Invoke-CleanUvCache
     if (-not (Test-Runtime)) {
         Fail "post-install verification failed; the assistant runtime is not usable"
     }
