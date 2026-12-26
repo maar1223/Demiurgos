@@ -209,7 +209,7 @@ export const messages = {
     "locale.inherit": "Igual que la interfaz",
     "locale.region":
       "Región (opcional; sugiere valores, nunca impone dialecto)",
-    "locale.regionPlaceholder": "AR, MX, US…",
+    "locale.regionNone": "Sin especificar",
     "locale.regionExplicit": "Confirmo la región de forma explícita (override)",
     "locale.timezone": "Zona horaria (los timestamps se guardan en UTC)",
 
@@ -2951,7 +2951,7 @@ export const messages = {
     "locale.content": "Content language (world prose)",
     "locale.inherit": "Same as interface",
     "locale.region": "Region (optional; suggests values, never imposes a dialect)",
-    "locale.regionPlaceholder": "AR, MX, US…",
+    "locale.regionNone": "Not specified",
     "locale.regionExplicit": "I explicitly confirm the region (override)",
     "locale.timezone": "Time zone (timestamps are stored in UTC)",
 

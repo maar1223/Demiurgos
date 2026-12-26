@@ -332,7 +332,7 @@ describe("ProfilePage", () => {
     expect(within(section).getByLabelText(tEs("locale.ui"))).toBeInTheDocument();
     expect(within(section).getByLabelText(tEs("locale.conversation"))).toBeInTheDocument();
     expect(within(section).getByLabelText(tEs("locale.content"))).toBeInTheDocument();
-    expect(within(section).getByLabelText(/Región \(opcional/)).toBeInTheDocument();
+    expect(within(section).getByLabelText(/Región \(opcional/)).toHaveRole("combobox");
     expect(within(section).getByLabelText(/Confirmo la región/)).toBeInTheDocument();
     // The timezone is a dropdown (zone + city), not a free-text field.
     expect(within(section).getByLabelText(/Zona horaria/)).toHaveRole("combobox");

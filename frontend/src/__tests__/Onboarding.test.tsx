@@ -182,7 +182,9 @@ describe("Onboarding page (ONB-1.1/ONB-1.4 + account step R-AC-01)", () => {
 
     await screen.findByRole("heading", { name: /idioma, región y zona horaria/i });
     await user.selectOptions(screen.getByLabelText("Idioma de la interfaz"), "en");
-    await user.type(screen.getByLabelText(/Región \(opcional/), "AR");
+    const regionSelect = screen.getByLabelText(/Región \(opcional/);
+    expect(regionSelect).toHaveRole("combobox");
+    await user.selectOptions(regionSelect, "AR");
     await user.click(screen.getByLabelText(/Confirmo la región/));
     await user.selectOptions(
       screen.getByLabelText(/Zona horaria/),
