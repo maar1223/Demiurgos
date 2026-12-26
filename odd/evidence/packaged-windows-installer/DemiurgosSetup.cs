@@ -51,6 +51,7 @@ class InstallerForm : Form
     private DateTime stageBegan = DateTime.MinValue;
     private string stageMessage = "";
     private string lastProgressLine = "";
+    private string stageDir;
     private bool autoClose;
     public int ExitCodeValue;
 
@@ -357,6 +358,24 @@ class InstallerForm : Form
         }
     }
 
+    private static void EnsureLongPaths()
+    {
+        try
+        {
+            using (var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
+                @"SYSTEM\CurrentControlSet\Control\FileSystem", true))
+            {
+                if (key == null) return;
+                object current = key.GetValue("LongPathsEnabled");
+                if (current == null || Convert.ToInt32(current) != 1)
+                {
+                    key.SetValue("LongPathsEnabled", 1, Microsoft.Win32.RegistryValueKind.DWord);
+                }
+            }
+        }
+        catch { }
+    }
+
     private void WorkerMain()
     {
         int code = 1;
@@ -366,16 +385,18 @@ class InstallerForm : Form
             tempDir = Path.Combine(Path.GetTempPath(), "DemiurgosInstaller-" + Guid.NewGuid().ToString("N").Substring(0, 8));
             Directory.CreateDirectory(tempDir);
             string zip = Path.Combine(tempDir, "payload.zip");
-            string payload = Path.Combine(tempDir, "payload");
-            Directory.CreateDirectory(payload);
             logFile = Path.Combine(tempDir, "install.log");
             progressFile = Path.Combine(tempDir, "progress.txt");
+            EnsureLongPaths();
             ExtractPayload(zip);
-            RunTool("tar.exe", "-xf \"" + zip + "\" -C \"" + payload + "\"");
-            string script = Path.Combine(payload, "install-offline.ps1");
+            Directory.CreateDirectory(installRoot);
+            stageDir = Path.Combine(installRoot, ".setup-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            Directory.CreateDirectory(stageDir);
+            RunTool("tar.exe", "-xf \"" + zip + "\" -C \"" + stageDir + "\"");
+            string script = Path.Combine(stageDir, "install-offline.ps1");
             if (!File.Exists(script)) throw new Exception("falta install-offline.ps1 en el payload");
             var psi = new ProcessStartInfo("powershell.exe",
-                "-NoProfile -ExecutionPolicy Bypass -File \"" + script + "\" -PayloadDir \"" + payload + "\" -ProgressFile \"" + progressFile + "\"");
+                "-NoProfile -ExecutionPolicy Bypass -File \"" + script + "\" -PayloadDir \"" + stageDir + "\" -InstallRoot \"" + installRoot + "\" -ProgressFile \"" + progressFile + "\"");
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
             psi.RedirectStandardOutput = true;
@@ -442,6 +463,10 @@ class InstallerForm : Form
         ShowPage(3);
         btnFinish.Enabled = true;
         btnFinish.Focus();
+        if (success && !string.IsNullOrEmpty(stageDir))
+        {
+            try { Directory.Delete(stageDir, true); } catch { }
+        }
         if (success && !string.IsNullOrEmpty(tempDir))
         {
             try { Directory.Delete(tempDir, true); } catch { }
