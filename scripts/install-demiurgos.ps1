@@ -156,6 +156,11 @@ function Remove-WorkDirs {
     if ($script:stageDir -and (Test-Path -LiteralPath $script:stageDir)) {
         Remove-Item -LiteralPath $script:stageDir -Recurse -Force -ErrorAction SilentlyContinue
     }
+    # Leave no empty `.staging` shell behind once every work dir is gone.
+    if ((Test-Path -LiteralPath $stagingRoot -PathType Container) -and
+        -not (Get-ChildItem -LiteralPath $stagingRoot -Force -ErrorAction SilentlyContinue)) {
+        Remove-Item -LiteralPath $stagingRoot -Force -ErrorAction SilentlyContinue
+    }
 }
 
 # --- OS / arch --------------------------------------------------------------
@@ -396,6 +401,11 @@ function Invoke-HermesProvision {
     if (-not (Verify-Sha256 -FilePath $script -Expected $expected)) {
         Fail "checksum mismatch for scripts/provision-hermes.ps1; the download is corrupt or tampered - fix the channel and re-run"
     }
+    # The provisioner reads the runtime archive checksum from the channel
+    # manifest this core already verified (signed), so pass both the base URL
+    # and the verified manifest path.
+    $env:DEMIURGOS_URL_BASE = $urlBase
+    $env:DEMIURGOS_SUMS_FILE = $script:sumsFile
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script -InstallRoot $installRoot
     if ($LASTEXITCODE -ne 0) {
         Fail "Hermes runtime provisioning failed; the assistant is required by default - see the error above and re-run"
@@ -1049,6 +1059,7 @@ try {
         # the re-run's documented contract stays "nothing to do" / exit 0.
         Invoke-DataRootRepair
         Remove-OldVersions
+        Remove-WorkDirs
         if ($env:DEMIURGOS_RESTART_AFTER_INSTALL -eq "1") {
             Restart-StackAfterInstall
         }
@@ -1068,6 +1079,7 @@ try {
     Register-UninstallEntry
     Install-AutoStartTask
     Remove-OldVersions
+    Remove-WorkDirs
 
     if ($env:DEMIURGOS_RESTART_AFTER_INSTALL -eq "1") {
         Restart-StackAfterInstall

@@ -213,6 +213,7 @@ function Bridge-GatewayKey {
 # HERMES_HOME only when provisioned, and the checkout root only when present so
 # the project plugin imports the bundled adapter from the pinned runtime.
 if ((Test-Path -LiteralPath (Join-Path $productHermesHome "config.yaml") -PathType Leaf) -or
+    (Test-Path -LiteralPath (Join-Path $productAgentRoot ".demiurgos-pin") -PathType Leaf) -or
     (Test-Path -LiteralPath (Join-Path $productAgentRoot ".git") -PathType Container)) {
     $env:HERMES_HOME = $productHermesHome
 } else {

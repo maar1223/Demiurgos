@@ -128,14 +128,28 @@ check_prerequisites() {
 install_hermes() {
     step "Instalando el runtime de Hermes de Demiurgos..."
 
-    local here provision
+    local here provision workdir sums
     here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
     provision="$here/scripts/provision-hermes.sh"
     if [ ! -f "$provision" ]; then
         fail "No se encontró scripts/provision-hermes.sh en este checkout. Ejecuta el instalador desde el checkout de Demiurgos."
     fi
-
-    bash "$provision" --install-root "$DEMIURGOS_HOME" || fail "No se pudo provisionar el runtime de Hermes."
+    sums="${DEMIURGOS_SUMS_FILE:-}"
+    workdir=""
+    if [ -z "$sums" ] || [ ! -f "$sums" ]; then
+        workdir="$(mktemp -d "${TMPDIR:-/tmp}/demiurgos-hermes-manifest.XXXXXX")"
+        fetch "$DEMIURGOS_URL_BASE/SHA256SUMS" "$workdir/SHA256SUMS"
+        fetch "$DEMIURGOS_URL_BASE/SHA256SUMS.minisig" "$workdir/SHA256SUMS.minisig" 2>/dev/null || true
+        step "Verificando la firma del manifiesto del canal (minisign)"
+        verify_minisig "$workdir/SHA256SUMS" "$workdir/SHA256SUMS.minisig"
+        sums="$workdir/SHA256SUMS"
+    fi
+    if ! DEMIURGOS_URL_BASE="$DEMIURGOS_URL_BASE" DEMIURGOS_SUMS_FILE="$sums" \
+            bash "$provision" --install-root "$DEMIURGOS_HOME"; then
+        [ -n "$workdir" ] && rm -rf "$workdir"
+        fail "No se pudo provisionar el runtime de Hermes."
+    fi
+    [ -n "$workdir" ] && rm -rf "$workdir"
 
     ok "Runtime de Hermes instalado en $DEMIURGOS_HOME/hermes-agent"
 }

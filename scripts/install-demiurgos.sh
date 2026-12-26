@@ -431,7 +431,11 @@ provision_hermes_runtime() {
         || fail "SHA256SUMS has no entry for scripts/provision-hermes.sh; fix the channel and re-run"
     verify_sha256 "$script" "$expected" \
         || fail "checksum mismatch for scripts/provision-hermes.sh; the download is corrupt or tampered — fix the channel and re-run"
-    bash "$script" --install-root "$INSTALL_ROOT" \
+    # The provisioner reads the runtime archive checksum from the channel
+    # manifest this core already verified (signed), so pass both the base URL
+    # and the verified manifest path.
+    DEMIURGOS_URL_BASE="$URL_BASE" DEMIURGOS_SUMS_FILE="$SUMS_FILE" \
+        bash "$script" --install-root "$INSTALL_ROOT" \
         || fail "Hermes runtime provisioning failed; the assistant is required by default — see the error above and re-run"
 }
 

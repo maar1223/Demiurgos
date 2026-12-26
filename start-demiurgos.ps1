@@ -564,6 +564,7 @@ $env:DEMIURGOS_DATA_ROOT = $dataRoot
 # Dedicated product profile/checkout (S5): export HERMES_HOME to the API child
 # only when the product profile/checkout is provisioned, mirroring POSIX.
 if ((Test-Path -LiteralPath (Join-Path $productHermesHome "config.yaml") -PathType Leaf) -or
+    (Test-Path -LiteralPath (Join-Path $productAgentRoot ".demiurgos-pin") -PathType Leaf) -or
     (Test-Path -LiteralPath (Join-Path $productAgentRoot ".git") -PathType Container)) {
     $env:HERMES_HOME = $productHermesHome
 }
