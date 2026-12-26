@@ -427,6 +427,9 @@ jobs:
           )) {
             [scriptblock]::Create((Get-Content -Raw -LiteralPath $f)) | Out-Null
           }
+          $cmdText = Get-Content -Raw -LiteralPath 'install.cmd'
+          if ($cmdText -notmatch '#PS_START#') { throw 'install.cmd missing #PS_START# marker' }
+          [scriptblock]::Create((($cmdText -split '#PS_START#', 2)[1])) | Out-Null
           Write-Output 'PS 5.1 parse OK'
 
       - name: Desktop shortcut contract (real .lnk on Windows)

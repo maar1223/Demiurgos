@@ -128,7 +128,7 @@ No. If you already have a workflow that works, Demiurgos does not force you to m
 
 ## Install Demiurgos
 
-It installs into your user folder and opens in the browser. **You do not need Python, Node or a compiler.** You only need to prepare two tools once: `git` (to download the assistant) and `minisign` (to verify the signature of the files). The Demiurgos installer does not ask for administrator rights; the preparation block may ask for your password to install those system tools.
+It installs into your user folder and opens in the browser. **You do not need Python, Node or a compiler.** You only need to prepare two tools once: `git` (to download the assistant) and `minisign` (to verify the signature of the files). The Demiurgos installer does not ask for administrator rights to install; the preparation block may ask for your password to install those system tools. On Windows, the first time may show a single administrator prompt (UAC) only to enable Windows long paths, which ship disabled by default.
 
 The installation script is public and readable: it verifies signatures and checksums before running anything.
 

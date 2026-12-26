@@ -128,7 +128,7 @@ No. Si ya tienes un flujo que funciona, Demiurgos no te obliga a migrar: tus arc
 
 ## Instalar Demiurgos
 
-Se instala en tu carpeta de usuario y se abre en el navegador. **No necesitas Python, Node ni compilador.** Solo preparar dos herramientas una vez: `git` (para descargar el asistente) y `minisign` (para verificar la firma de los archivos). El instalador de Demiurgos no pide administrador; el bloque de preparación puede pedir tu contraseña para instalar esas herramientas.
+Se instala en tu carpeta de usuario y se abre en el navegador. **No necesitas Python, Node ni compilador.** Solo preparar dos herramientas una vez: `git` (para descargar el asistente) y `minisign` (para verificar la firma de los archivos). El instalador de Demiurgos no pide administrador para instalar; el bloque de preparación puede pedir tu contraseña para instalar esas herramientas. En Windows, la primera vez puede aparecer un único aviso de administrador (UAC) solo para activar las rutas largas del sistema, que vienen desactivadas de fábrica.
 
 El script de instalación es público y legible: verifica firmas y checksums antes de ejecutar nada.
 
