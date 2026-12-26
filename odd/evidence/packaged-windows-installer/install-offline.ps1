@@ -1,0 +1,198 @@
+param([string]$PayloadDir = $PSScriptRoot)
+
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+
+$pin = 'd046ff9905b8470c4a0cfd5e9da566986056b438'
+$appVersion = '0.20.0'
+$pubkey = 'RWQdqd98tlup59btDeYDvHFjoEvPHzy81MKYGyicpPcD/TkvzJG1++bm'
+$hermesArchive = 'hermes-runtime-d046ff9905b8.tar.gz'
+$toolsPython = 'python-3.14.9+20261021-win32-x64'
+$officialChannel = 'https://raw.githubusercontent.com/maar1223/demiurgos-releases/main'
+
+function Write-Step([string]$message) { Write-Host "[Demiurgos] $message" }
+function Fail([string]$message) { Write-Host ("ERROR: " + $message) -ForegroundColor Red; exit 1 }
+
+$payload = (Resolve-Path -LiteralPath $PayloadDir).Path
+if (-not (Test-Path -LiteralPath (Join-Path $payload 'install-offline.ps1') -PathType Leaf)) {
+    Fail "payload incompleto en $payload"
+}
+$installRoot = if ($env:DEMIURGOS_HOME) { $env:DEMIURGOS_HOME } else { Join-Path $env:LOCALAPPDATA 'Demiurgos' }
+New-Item -ItemType Directory -Force -Path $installRoot | Out-Null
+$work = Join-Path $installRoot ('.offline-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory -Force -Path $work | Out-Null
+
+try {
+    # 1) Application: run the verified core installer fully offline.
+    $pyDest = Join-Path $installRoot 'python'
+    if (-not (Test-Path -LiteralPath (Join-Path $pyDest 'cpython-3.12.8-windows-x86_64-none') -PathType Container)) {
+        Write-Step 'Preparando Python 3.12...'
+        New-Item -ItemType Directory -Force -Path $pyDest | Out-Null
+        $rc = robocopy (Join-Path $payload 'python312') $pyDest /E /NFL /NDL /NJH /NJS /NP
+        if ($LASTEXITCODE -ge 8) { Fail "no se pudo copiar Python 3.12 (robocopy $LASTEXITCODE)" }
+    }
+    $channel = Join-Path $payload 'channel'
+    $wheelhouse = Join-Path $payload 'app-wheels'
+    $names = @('DEMIURGOS_HOME','DEMIURGOS_DATA_ROOT','DEMIURGOS_VERSION','DEMIURGOS_URL_BASE','MINISIGN_PUBKEY','DEMIURGOS_HERMES_SKIP','DEMIURGOS_NO_BROWSER','UV_NO_INDEX','UV_OFFLINE','UV_FIND_LINKS','UV_CACHE_DIR','PATH')
+    $saved = @{}
+    foreach ($n in $names) { $saved[$n] = [Environment]::GetEnvironmentVariable($n, 'Process') }
+    try {
+        $env:DEMIURGOS_HOME = $installRoot
+        $env:DEMIURGOS_VERSION = $appVersion
+        $env:DEMIURGOS_URL_BASE = 'file://' + ($channel -replace '\\', '/')
+        $env:MINISIGN_PUBKEY = $pubkey
+        $env:DEMIURGOS_HERMES_SKIP = '1'
+        $env:DEMIURGOS_NO_BROWSER = '1'
+        $env:UV_NO_INDEX = '1'
+        $env:UV_OFFLINE = '1'
+        $env:UV_FIND_LINKS = $wheelhouse
+        $env:UV_CACHE_DIR = Join-Path $work 'app-uv-cache'
+        $env:PATH = (Join-Path $channel 'tools') + ';' + $env:PATH
+        if ($saved['DEMIURGOS_DATA_ROOT']) { $env:DEMIURGOS_DATA_ROOT = $saved['DEMIURGOS_DATA_ROOT'] }
+        else { Remove-Item Env:DEMIURGOS_DATA_ROOT -ErrorAction SilentlyContinue }
+
+        Write-Step 'Instalando la aplicacion Demiurgos (offline)...'
+        $coreLog = Join-Path $work 'core.log'
+        $ErrorActionPreference = 'Continue'
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $channel 'scripts\install-demiurgos.ps1') *> $coreLog
+        $coreRc = $LASTEXITCODE
+        $ErrorActionPreference = 'Stop'
+        if ($coreRc -ne 0) {
+            Get-Content -LiteralPath $coreLog -Tail 30
+            Fail "el instalador de la aplicacion fallo (rc=$coreRc)"
+        }
+        $channelRecord = @{ schema_version = 1; url_base = $officialChannel } | ConvertTo-Json
+        [IO.File]::WriteAllText((Join-Path $installRoot 'channel.json'), $channelRecord + "`n", (New-Object System.Text.UTF8Encoding($false)))
+    } finally {
+        foreach ($n in $names) {
+            if ($null -eq $saved[$n]) { Remove-Item -Path ("Env:" + $n) -ErrorAction SilentlyContinue }
+            else { Set-Item -Path ("Env:" + $n) -Value $saved[$n] }
+        }
+    }
+
+    $current = Join-Path $installRoot 'current'
+    if (-not (Test-Path -LiteralPath (Join-Path $current '.venv\Scripts\python.exe') -PathType Leaf)) {
+        Fail 'la aplicacion no quedo instalada'
+    }
+
+    # 2) Assistant runtime: pruned archive + prebuilt tools store + offline wheels.
+    $hermesHome = if ($env:DEMIURGOS_HERMES_HOME) { $env:DEMIURGOS_HERMES_HOME } else { Join-Path $installRoot 'hermes' }
+    $agentRoot = if ($env:DEMIURGOS_HERMES_AGENT_ROOT) { $env:DEMIURGOS_HERMES_AGENT_ROOT } else { Join-Path $installRoot 'hermes-agent' }
+    $marker = Join-Path $agentRoot '.demiurgos-pin'
+    $already = $false
+    if (Test-Path -LiteralPath $marker -PathType Leaf) {
+        $found = ([string](Get-Content -LiteralPath $marker -Raw)).Trim()
+        if ($found -eq $pin -and (Test-Path -LiteralPath (Join-Path $agentRoot '.hermes\bin\hermes.exe') -PathType Leaf)) {
+            $already = $true
+        }
+    }
+    if (-not $already) {
+        Write-Step 'Instalando el runtime del asistente (offline)...'
+        $hermesStage = Join-Path $work 'hermes-agent'
+        New-Item -ItemType Directory -Force -Path $hermesStage | Out-Null
+        & tar.exe -xzf (Join-Path $payload ("hermes-runtime\" + $hermesArchive)) -C $hermesStage
+        if ($LASTEXITCODE -ne 0) { Fail 'no se pudo extraer el runtime del asistente' }
+        $stageMarker = Join-Path $hermesStage '.demiurgos-pin'
+        if (-not (Test-Path -LiteralPath $stageMarker -PathType Leaf)) { Fail 'el runtime del asistente no trae .demiurgos-pin' }
+        if (([string](Get-Content -LiteralPath $stageMarker -Raw)).Trim() -ne $pin) { Fail 'el runtime del asistente no coincide con el pin esperado' }
+        $apiServer = Join-Path $hermesStage 'gateway\platforms\api_server.py'
+        if (-not (Select-String -LiteralPath $apiServer -Pattern 'no_tools' -Quiet)) { Fail 'el runtime del asistente no trae el parche no_tools' }
+        if (Test-Path -LiteralPath $agentRoot) {
+            $backup = Join-Path $installRoot ('hermes-agent.previous-' + (Get-Date -Format 'yyyyMMddHHmmss'))
+            Move-Item -LiteralPath $agentRoot -Destination $backup
+        }
+        Move-Item -LiteralPath $hermesStage -Destination $agentRoot
+        New-Item -ItemType Directory -Force -Path $hermesHome | Out-Null
+        $toolsDest = Join-Path $hermesHome 'tools'
+        if (Test-Path -LiteralPath $toolsDest) { Remove-Item -LiteralPath $toolsDest -Recurse -Force }
+        $rc = robocopy (Join-Path $payload 'hermes-tools') $toolsDest /E /NFL /NDL /NJH /NJS /NP
+        if ($LASTEXITCODE -ge 8) { Fail "no se pudieron copiar las herramientas del asistente (robocopy $LASTEXITCODE)" }
+
+        $agentAbs = (Resolve-Path -LiteralPath $agentRoot).Path
+        $hasher = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            $hashBytes = $hasher.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($agentAbs))
+            $key = (-join ($hashBytes | ForEach-Object { $_.ToString('x2') })).Substring(0, 16)
+        } finally { $hasher.Dispose() }
+        $state = Join-Path $hermesHome ("installs\" + $key)
+        New-Item -ItemType Directory -Force -Path $state | Out-Null
+        Set-Content -LiteralPath (Join-Path $state 'declined-packages.json') -Value '{"schema": 1, "declined": ["chromium", "cua-driver"]}' -Encoding ascii
+
+        $names2 = @('HERMES_HOME','HERMES_RUNTIME_DIR','HERMES_AGENT_ROOT','UV_CACHE_DIR','UV_OFFLINE','UV_NO_INDEX','UV_FIND_LINKS')
+        $saved2 = @{}
+        foreach ($n in $names2) { $saved2[$n] = [Environment]::GetEnvironmentVariable($n, 'Process') }
+        try {
+            $env:HERMES_HOME = $hermesHome
+            $env:HERMES_RUNTIME_DIR = $toolsDest
+            $env:HERMES_AGENT_ROOT = $agentRoot
+            $env:UV_CACHE_DIR = Join-Path $work 'hermes-uv-cache'
+            $env:UV_OFFLINE = '1'
+            $env:UV_NO_INDEX = '1'
+            $env:UV_FIND_LINKS = Join-Path $payload 'hermes-wheels'
+            $py = Join-Path $toolsDest ($toolsPython + '\python.exe')
+            if (-not (Test-Path -LiteralPath $py -PathType Leaf)) { Fail 'falta el interprete del runtime del asistente' }
+            $pmLog = Join-Path $work 'hermes-pm.log'
+            Push-Location $agentRoot
+            try {
+                $ErrorActionPreference = 'Continue'
+                & $py -m pm.cli install --tools-only --trust-recorded *> $pmLog
+                $pm1 = $LASTEXITCODE
+                if ($pm1 -eq 0) {
+                    & $py -m pm.cli install --extra web --extra mcp --extra telegram --extra edge-tts *>> $pmLog
+                    $pm2 = $LASTEXITCODE
+                } else { $pm2 = 1 }
+                $ErrorActionPreference = 'Stop'
+            } finally { Pop-Location }
+            if ($pm1 -ne 0 -or $pm2 -ne 0) {
+                if (Test-Path -LiteralPath $pmLog) { Get-Content -LiteralPath $pmLog -Tail 30 }
+                Fail "la instalacion offline del asistente fallo (tools=$pm1 extras=$pm2)"
+            }
+        } finally {
+            foreach ($n in $names2) {
+                if ($null -eq $saved2[$n]) { Remove-Item -Path ("Env:" + $n) -ErrorAction SilentlyContinue }
+                else { Set-Item -Path ("Env:" + $n) -Value $saved2[$n] }
+            }
+        }
+    }
+
+    $config = Join-Path $hermesHome 'config.yaml'
+    if (-not (Test-Path -LiteralPath $config -PathType Leaf)) { Set-Content -LiteralPath $config -Value 'model: {}' -Encoding ASCII }
+    $envFile = Join-Path $hermesHome '.env'
+    $lines = @()
+    if (Test-Path -LiteralPath $envFile -PathType Leaf) { $lines = @(Get-Content -LiteralPath $envFile) }
+    $hasEnabled = $false
+    foreach ($line in $lines) { if ($line -match '^API_SERVER_ENABLED=') { $hasEnabled = $true; break } }
+    if (-not $hasEnabled) {
+        $lines += 'API_SERVER_ENABLED=true'
+        Set-Content -LiteralPath $envFile -Value $lines -Encoding ASCII
+    }
+    $launcher = Join-Path $agentRoot '.hermes\bin\hermes.exe'
+    if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) { Fail 'no se genero el lanzador del asistente' }
+
+    # 3) Graph MCP wiring (same merge the core runs after provisioning).
+    Write-Step 'Conectando el grafo del mundo al asistente...'
+    $appPy = Join-Path $current '.venv\Scripts\python.exe'
+    $wiki = Join-Path $current 'src\tools\demiurgos-suite\wiki'
+    $program = @'
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from hermes_profile_config import merge_disabled_toolsets, merge_graph_mcp_server, remove_engram_mcp_server
+config = Path(sys.argv[2])
+merge_graph_mcp_server(config)
+merge_disabled_toolsets(config)
+remove_engram_mcp_server(config)
+'@
+    $program | & $appPy - $wiki $config
+    if ($LASTEXITCODE -ne 0) { Fail 'no se pudo conectar el MCP del grafo al asistente' }
+
+    Write-Step 'Listo: Demiurgos quedo instalado.'
+    Write-Host "  Instalacion: $installRoot"
+    Write-Host '  Abri Demiurgos desde el acceso directo del escritorio o del menu Inicio.'
+} catch {
+    Write-Host ("ERROR: " + $_.Exception.Message) -ForegroundColor Red
+    exit 1
+} finally {
+    Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+}
+exit 0
