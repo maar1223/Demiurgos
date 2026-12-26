@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$PayloadDir = $PSScriptRoot,
     [string]$ProgressFile = ''
 )
@@ -30,11 +30,11 @@ function Start-Stage([int]$pct, [int]$cap, [int]$seconds, [string]$message) {
     Write-Host ("[Demiurgos] " + $message)
 }
 function Write-Step([string]$message) { Write-Host "[Demiurgos] $message" }
-function Fail([string]$message) { Write-Host ("ERROR: " + $message) -ForegroundColor Red; exit 1 }
+function Fail([string]$message) { Write-ProgressEvent ("E|" + (Clean $message)); Write-Host ("ERROR: " + $message) -ForegroundColor Red; exit 1 }
 
 $payload = (Resolve-Path -LiteralPath $PayloadDir).Path
 if (-not (Test-Path -LiteralPath (Join-Path $payload 'install-offline.ps1') -PathType Leaf)) {
-    Fail "payload incompleto en $payload"
+    Fail "No se encontraron los archivos necesarios del instalador."
 }
 $installRoot = if ($env:DEMIURGOS_HOME) { $env:DEMIURGOS_HOME } else { Join-Path $env:LOCALAPPDATA 'Demiurgos' }
 New-Item -ItemType Directory -Force -Path $installRoot | Out-Null
@@ -42,17 +42,17 @@ $work = Join-Path $installRoot ('.offline-' + [guid]::NewGuid().ToString('N').Su
 New-Item -ItemType Directory -Force -Path $work | Out-Null
 
 try {
-    Report-Milestone 1 'Iniciando instalacion...'
+    Report-Milestone 1 'Preparando la instalación...'
 
     # 1) Application: run the verified core installer fully offline.
     $pyDest = Join-Path $installRoot 'python'
     if (-not (Test-Path -LiteralPath (Join-Path $pyDest 'cpython-3.12.8-windows-x86_64-none') -PathType Container)) {
-        Start-Stage 4 9 20 'Preparando Python 3.12...'
+        Start-Stage 4 9 20 'Preparando los archivos necesarios...'
         New-Item -ItemType Directory -Force -Path $pyDest | Out-Null
         $rc = robocopy (Join-Path $payload 'python312') $pyDest /E /NFL /NDL /NJH /NJS /NP
-        if ($LASTEXITCODE -ge 8) { Fail "no se pudo copiar Python 3.12 (robocopy $LASTEXITCODE)" }
+        if ($LASTEXITCODE -ge 8) { Fail "No se pudieron preparar los archivos necesarios." }
     }
-    Report-Milestone 10 'Python 3.12 listo.'
+    Report-Milestone 10 'Archivos listos.'
 
     $channel = Join-Path $payload 'channel'
     $wheelhouse = Join-Path $payload 'app-wheels'
@@ -74,7 +74,7 @@ try {
         if ($saved['DEMIURGOS_DATA_ROOT']) { $env:DEMIURGOS_DATA_ROOT = $saved['DEMIURGOS_DATA_ROOT'] }
         else { Remove-Item Env:DEMIURGOS_DATA_ROOT -ErrorAction SilentlyContinue }
 
-        Start-Stage 10 32 90 'Instalando la aplicacion Demiurgos (Windows puede pedir un permiso de administrador)...'
+        Start-Stage 10 32 90 'Instalando Demiurgos... Si Windows pide un permiso de administrador, acéptalo.'
         $coreLog = Join-Path $work 'core.log'
         $ErrorActionPreference = 'Continue'
         & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $channel 'scripts\install-demiurgos.ps1') *> $coreLog
@@ -82,7 +82,7 @@ try {
         $ErrorActionPreference = 'Stop'
         if ($coreRc -ne 0) {
             Get-Content -LiteralPath $coreLog -Tail 30
-            Fail "el instalador de la aplicacion fallo (rc=$coreRc)"
+            Fail "No se pudo instalar la aplicación. Vuelve a intentarlo."
         }
         $channelRecord = @{ schema_version = 1; url_base = $officialChannel } | ConvertTo-Json
         [IO.File]::WriteAllText((Join-Path $installRoot 'channel.json'), $channelRecord + "`n", (New-Object System.Text.UTF8Encoding($false)))
@@ -95,9 +95,9 @@ try {
 
     $current = Join-Path $installRoot 'current'
     if (-not (Test-Path -LiteralPath (Join-Path $current '.venv\Scripts\python.exe') -PathType Leaf)) {
-        Fail 'la aplicacion no quedo instalada'
+        Fail 'No se pudo completar la instalación. Vuelve a intentarlo.'
     }
-    Report-Milestone 35 'Aplicacion Demiurgos instalada.'
+    Report-Milestone 35 'Aplicación instalada.'
 
     # 2) Assistant runtime: pruned archive + prebuilt tools store + offline wheels.
     $hermesHome = if ($env:DEMIURGOS_HERMES_HOME) { $env:DEMIURGOS_HERMES_HOME } else { Join-Path $installRoot 'hermes' }
@@ -111,27 +111,27 @@ try {
         }
     }
     if (-not $already) {
-        Start-Stage 36 42 12 'Preparando el runtime del asistente...'
+        Start-Stage 36 42 12 'Preparando el asistente...'
         $hermesStage = Join-Path $work 'hermes-agent'
         New-Item -ItemType Directory -Force -Path $hermesStage | Out-Null
         & tar.exe -xzf (Join-Path $payload ("hermes-runtime\" + $hermesArchive)) -C $hermesStage
-        if ($LASTEXITCODE -ne 0) { Fail 'no se pudo extraer el runtime del asistente' }
+        if ($LASTEXITCODE -ne 0) { Fail 'No se pudo preparar el asistente. Vuelve a intentarlo.' }
         $stageMarker = Join-Path $hermesStage '.demiurgos-pin'
-        if (-not (Test-Path -LiteralPath $stageMarker -PathType Leaf)) { Fail 'el runtime del asistente no trae .demiurgos-pin' }
-        if (([string](Get-Content -LiteralPath $stageMarker -Raw)).Trim() -ne $pin) { Fail 'el runtime del asistente no coincide con el pin esperado' }
+        if (-not (Test-Path -LiteralPath $stageMarker -PathType Leaf)) { Fail 'No se pudo preparar el asistente. Vuelve a intentarlo.' }
+        if (([string](Get-Content -LiteralPath $stageMarker -Raw)).Trim() -ne $pin) { Fail 'No se pudo preparar el asistente. Vuelve a intentarlo.' }
         $apiServer = Join-Path $hermesStage 'gateway\platforms\api_server.py'
-        if (-not (Select-String -LiteralPath $apiServer -Pattern 'no_tools' -Quiet)) { Fail 'el runtime del asistente no trae el parche no_tools' }
+        if (-not (Select-String -LiteralPath $apiServer -Pattern 'no_tools' -Quiet)) { Fail 'No se pudo preparar el asistente. Vuelve a intentarlo.' }
         if (Test-Path -LiteralPath $agentRoot) {
             $backup = Join-Path $installRoot ('hermes-agent.previous-' + (Get-Date -Format 'yyyyMMddHHmmss'))
             Move-Item -LiteralPath $agentRoot -Destination $backup
         }
         Move-Item -LiteralPath $hermesStage -Destination $agentRoot
         New-Item -ItemType Directory -Force -Path $hermesHome | Out-Null
-        Start-Stage 42 55 25 'Copiando herramientas del asistente...'
+        Start-Stage 42 55 25 'Configurando el asistente...'
         $toolsDest = Join-Path $hermesHome 'tools'
         if (Test-Path -LiteralPath $toolsDest) { Remove-Item -LiteralPath $toolsDest -Recurse -Force }
         $rc = robocopy (Join-Path $payload 'hermes-tools') $toolsDest /E /NFL /NDL /NJH /NJS /NP
-        if ($LASTEXITCODE -ge 8) { Fail "no se pudieron copiar las herramientas del asistente (robocopy $LASTEXITCODE)" }
+        if ($LASTEXITCODE -ge 8) { Fail "No se pudo preparar el asistente. Vuelve a intentarlo." }
 
         $agentAbs = (Resolve-Path -LiteralPath $agentRoot).Path
         $hasher = [System.Security.Cryptography.SHA256]::Create()
@@ -155,16 +155,16 @@ try {
             $env:UV_NO_INDEX = '1'
             $env:UV_FIND_LINKS = Join-Path $payload 'hermes-wheels'
             $py = Join-Path $toolsDest ($toolsPython + '\python.exe')
-            if (-not (Test-Path -LiteralPath $py -PathType Leaf)) { Fail 'falta el interprete del runtime del asistente' }
+            if (-not (Test-Path -LiteralPath $py -PathType Leaf)) { Fail 'No se pudo preparar el asistente. Vuelve a intentarlo.' }
             $pmLog = Join-Path $work 'hermes-pm.log'
             Push-Location $agentRoot
             try {
-                Start-Stage 55 66 35 'Verificando herramientas del asistente...'
+                Start-Stage 55 66 35 'Verificando el asistente...'
                 $ErrorActionPreference = 'Continue'
                 & $py -m pm.cli install --tools-only --trust-recorded *> $pmLog
                 $pm1 = $LASTEXITCODE
                 if ($pm1 -eq 0) {
-                    Start-Stage 66 91 150 'Instalando dependencias del asistente...'
+                    Start-Stage 66 91 150 'Terminando de instalar el asistente...'
                     & $py -m pm.cli install --extra web --extra mcp --extra telegram --extra edge-tts *>> $pmLog
                     $pm2 = $LASTEXITCODE
                 } else { $pm2 = 1 }
@@ -172,7 +172,7 @@ try {
             } finally { Pop-Location }
             if ($pm1 -ne 0 -or $pm2 -ne 0) {
                 if (Test-Path -LiteralPath $pmLog) { Get-Content -LiteralPath $pmLog -Tail 30 }
-                Fail "la instalacion offline del asistente fallo (tools=$pm1 extras=$pm2)"
+                Fail "No se pudo terminar de instalar el asistente. Vuelve a intentarlo."
             }
         } finally {
             foreach ($n in $names2) {
@@ -181,7 +181,7 @@ try {
             }
         }
     }
-    Report-Milestone 93 'Runtime del asistente instalado.'
+    Report-Milestone 93 'Asistente instalado.'
 
     $config = Join-Path $hermesHome 'config.yaml'
     if (-not (Test-Path -LiteralPath $config -PathType Leaf)) { Set-Content -LiteralPath $config -Value 'model: {}' -Encoding ASCII }
@@ -195,10 +195,10 @@ try {
         Set-Content -LiteralPath $envFile -Value $lines -Encoding ASCII
     }
     $launcher = Join-Path $agentRoot '.hermes\bin\hermes.exe'
-    if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) { Fail 'no se genero el lanzador del asistente' }
+    if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) { Fail 'No se pudo terminar de instalar el asistente. Vuelve a intentarlo.' }
 
     # 3) Graph MCP wiring (same merge the core runs after provisioning).
-    Start-Stage 95 99 15 'Conectando el grafo del mundo al asistente...'
+    Start-Stage 95 99 15 'Finalizando la configuración...'
     $appPy = Join-Path $current '.venv\Scripts\python.exe'
     $wiki = Join-Path $current 'src\tools\demiurgos-suite\wiki'
     $program = @'
@@ -212,13 +212,13 @@ merge_disabled_toolsets(config)
 remove_engram_mcp_server(config)
 '@
     $program | & $appPy - $wiki $config
-    if ($LASTEXITCODE -ne 0) { Fail 'no se pudo conectar el MCP del grafo al asistente' }
+    if ($LASTEXITCODE -ne 0) { Fail 'No se pudo finalizar la configuración. Vuelve a intentarlo.' }
 
-    Report-Milestone 100 'Instalacion completada.'
-    Write-Step "Listo: Demiurgos quedo instalado en $installRoot"
-    Write-Step 'Abri Demiurgos desde el acceso directo del escritorio o del menu Inicio.'
+    Report-Milestone 100 '¡Listo! La instalación terminó correctamente.'
+    Write-Step "Listo: Demiurgos se instaló en $installRoot"
+    Write-Step 'Puedes abrir Demiurgos desde el acceso directo del escritorio o del menú Inicio.'
 } catch {
-    Write-ProgressEvent ("E|" + (Clean $_.Exception.Message))
+    Write-ProgressEvent "E|No se pudo completar la instalación. Vuelve a intentarlo."
     Write-Host ("ERROR: " + $_.Exception.Message) -ForegroundColor Red
     exit 1
 } finally {

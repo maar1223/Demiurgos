@@ -136,7 +136,7 @@ class InstallerForm : Form
             }
             var title = MakeLabel("Instalador de Demiurgos", 88, 14, 500, 30, 15.5F, FontStyle.Bold);
             headerPanel.Controls.Add(title);
-            var subtitle = MakeLabel("Instalacion sin conexion: la aplicacion y el asistente Hermes ya estan incluidos.", 90, 46, 500, 24, 9F, FontStyle.Regular);
+            var subtitle = MakeLabel("Instalación sin conexión: todo lo necesario ya está incluido.", 90, 46, 500, 24, 9F, FontStyle.Regular);
             subtitle.ForeColor = Color.FromArgb(80, 80, 80);
             headerPanel.Controls.Add(subtitle);
         }
@@ -148,7 +148,7 @@ class InstallerForm : Form
         BuildFinishPage();
 
         btnCancel = MakeButton("Cancelar", 16, 20, 92);
-        btnBack = MakeButton("< Atras", 392, 20, 98);
+        btnBack = MakeButton("< Atrás", 392, 20, 98);
         btnNext = MakeButton("Siguiente >", 498, 20, 104);
         btnFinish = MakeButton("Finalizar", 498, 20, 104);
         footerPanel.Controls.Add(btnCancel);
@@ -178,15 +178,16 @@ class InstallerForm : Form
     private void BuildWelcomePage()
     {
         pageWelcome = MakePage();
-        pageWelcome.Controls.Add(MakeLabel("Bienvenido al asistente de instalacion", 0, 4, 560, 30, 12.5F, FontStyle.Bold));
+        pageWelcome.Controls.Add(MakeLabel("Bienvenido al asistente de instalación", 0, 4, 560, 30, 12.5F, FontStyle.Bold));
         pageWelcome.Controls.Add(MakeLabel(
-            "Este asistente instalara Demiurgos y su asistente Hermes en este equipo.\n\n" +
-            "La instalacion no necesita conexion a internet: la aplicacion, Python y el runtime del asistente ya viajan dentro de este ejecutable (~371 MB).",
+            "Este asistente instalará Demiurgos en este equipo.\n\n" +
+            "La instalación no necesita conexión a internet: todo lo necesario ya está incluido.",
             0, 46, 560, 82, 9.5F, FontStyle.Regular));
         pageWelcome.Controls.Add(MakeLabel(
-            "Se instalara para el usuario actual. Windows puede pedir un unico permiso de administrador para habilitar las rutas largas.",
-            0, 136, 560, 42, 9F, FontStyle.Regular));
-        pageWelcome.Controls.Add(MakeLabel("Carpeta de instalacion:", 0, 190, 560, 20, 9F, FontStyle.Bold));
+            "Al finalizar tendrás un acceso directo en el escritorio y en el menú Inicio.\n" +
+            "Se instalará para el usuario actual. Windows puede pedir un único permiso de administrador.",
+            0, 134, 560, 58, 9F, FontStyle.Regular));
+        pageWelcome.Controls.Add(MakeLabel("Se instalará en:", 0, 194, 560, 18, 9F, FontStyle.Bold));
         var pathBox = new TextBox();
         pathBox.Text = installRoot;
         pathBox.Location = new Point(0, 214);
@@ -200,15 +201,14 @@ class InstallerForm : Form
     {
         pageConfirm = MakePage();
         pageConfirm.Controls.Add(MakeLabel("Listo para instalar", 0, 4, 560, 30, 12.5F, FontStyle.Bold));
-        pageConfirm.Controls.Add(MakeLabel("Hace clic en Instalar para comenzar. Se realizaran estas tareas:", 0, 46, 560, 24, 9.5F, FontStyle.Regular));
+        pageConfirm.Controls.Add(MakeLabel("Selecciona Instalar para comenzar. Esto es lo que se hará:", 0, 46, 560, 24, 9.5F, FontStyle.Regular));
         pageConfirm.Controls.Add(MakeLabel(
-            "  - Instalar la aplicacion Demiurgos y sus accesos directos\n" +
-            "  - Preparar los datos iniciales del usuario\n" +
-            "  - Instalar el runtime del asistente Hermes (incluido)\n" +
-            "  - Conectar el grafo del mundo al asistente",
+            "  - Instalar Demiurgos y crear los accesos directos\n" +
+            "  - Preparar el espacio para tus mundos\n" +
+            "  - Dejar el asistente listo para usar",
             12, 78, 548, 96, 9.5F, FontStyle.Regular));
         pageConfirm.Controls.Add(MakeLabel(
-            "La instalacion es para el usuario actual. No se descarga nada de internet.",
+            "La instalación es para el usuario actual y no usa internet.",
             0, 184, 560, 22, 9F, FontStyle.Regular));
         bodyPanel.Controls.Add(pageConfirm);
     }
@@ -217,7 +217,7 @@ class InstallerForm : Form
     {
         pageProgress = MakePage();
         pageProgress.Controls.Add(MakeLabel("Instalando Demiurgos", 0, 4, 560, 30, 12.5F, FontStyle.Bold));
-        lblStatus = MakeLabel("Iniciando...", 0, 46, 560, 44, 9.5F, FontStyle.Regular);
+        lblStatus = MakeLabel("Preparando la instalación...", 0, 46, 560, 44, 9.5F, FontStyle.Regular);
         pageProgress.Controls.Add(lblStatus);
         progressBar = new ProgressBar();
         progressBar.Location = new Point(0, 98);
@@ -229,19 +229,16 @@ class InstallerForm : Form
         lblPercent = MakeLabel("0 %", 480, 132, 80, 22, 9.5F, FontStyle.Bold);
         lblPercent.TextAlign = ContentAlignment.MiddleRight;
         pageProgress.Controls.Add(lblPercent);
-        lblDetail = MakeLabel("Esto puede tardar unos minutos. Podes dejar esta ventana abierta.", 0, 132, 470, 22, 9F, FontStyle.Regular);
+        lblDetail = MakeLabel("La instalación puede tardar unos minutos. No cierres esta ventana.", 0, 132, 470, 22, 9F, FontStyle.Regular);
         lblDetail.ForeColor = Color.FromArgb(90, 90, 90);
         pageProgress.Controls.Add(lblDetail);
-        var hint = MakeLabel("No cierres esta ventana hasta que la instalacion termine.", 0, 176, 560, 22, 9F, FontStyle.Regular);
-        hint.ForeColor = Color.FromArgb(90, 90, 90);
-        pageProgress.Controls.Add(hint);
         bodyPanel.Controls.Add(pageProgress);
     }
 
     private void BuildFinishPage()
     {
         pageFinish = MakePage();
-        lblFinishTitle = MakeLabel("Instalacion completada", 0, 4, 560, 30, 12.5F, FontStyle.Bold);
+        lblFinishTitle = MakeLabel("Instalación completada", 0, 4, 560, 30, 12.5F, FontStyle.Bold);
         pageFinish.Controls.Add(lblFinishTitle);
         lblFinishBody = MakeLabel("", 0, 46, 560, 120, 9.5F, FontStyle.Regular);
         pageFinish.Controls.Add(lblFinishBody);
@@ -302,9 +299,9 @@ class InstallerForm : Form
         ShowPage(2);
         progressBar.Style = ProgressBarStyle.Marquee;
         progressBar.MarqueeAnimationSpeed = 30;
-        lblStatus.Text = "Extrayendo componentes...";
+        lblStatus.Text = "Preparando la instalación...";
         lblPercent.Text = "";
-        lblDetail.Text = "Esto puede tardar unos minutos. Podes dejar esta ventana abierta.";
+        lblDetail.Text = "La instalación puede tardar unos minutos. No cierres esta ventana.";
         timer = new System.Windows.Forms.Timer();
         timer.Interval = 200;
         timer.Tick += delegate { OnTick(); };
@@ -427,19 +424,18 @@ class InstallerForm : Form
         }
         if (success)
         {
-            lblFinishTitle.Text = "Instalacion completada";
+            lblFinishTitle.Text = "Instalación completada";
             lblFinishTitle.ForeColor = Color.FromArgb(0, 105, 60);
-            lblFinishBody.Text = "Demiurgos se instalo correctamente en:\n" + installRoot +
-                "\n\nYa podes abrirlo desde el acceso directo del escritorio o del menu Inicio.";
+            lblFinishBody.Text = "Demiurgos se instaló correctamente en:\n" + installRoot +
+                "\n\nYa puedes abrirlo desde el acceso directo del escritorio o del menú Inicio.";
             chkLaunch.Visible = true;
             btnFinish.Text = "Finalizar";
         }
         else
         {
-            lblFinishTitle.Text = "No se pudo completar la instalacion";
+            lblFinishTitle.Text = "No se pudo completar la instalación";
             lblFinishTitle.ForeColor = Color.FromArgb(170, 30, 30);
-            lblFinishBody.Text = "Ocurrio un error durante la instalacion:\n" + (error ?? "error desconocido") +
-                "\n\nEl detalle quedo guardado en:\n" + Path.Combine(Path.GetTempPath(), "Demiurgos-instalador-error.log");
+            lblFinishBody.Text = "No se pudo completar la instalación.\n\nCierra esta ventana y vuelve a intentarlo. Si el problema continúa, comunícate con soporte.";
             chkLaunch.Visible = false;
             btnFinish.Text = "Cerrar";
         }
@@ -538,7 +534,7 @@ class InstallerForm : Form
         }
         else if (parts.Length >= 2 && parts[0] == "E")
         {
-            lblStatus.Text = "Error: " + parts[1];
+            lblStatus.Text = parts[1];
             stageBegan = DateTime.MinValue;
         }
     }
