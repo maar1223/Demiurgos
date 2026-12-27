@@ -388,6 +388,22 @@ owned_pid() {
     esac
 }
 
+# Liveness of the component's recorded pid. The readiness loop asks whether
+# the tracked process is still alive, not whether its command line already
+# matches: a freshly fork+exec'd child keeps the parent's shell command line
+# for a few milliseconds, and treating that pre-exec window as "exited"
+# aborted a healthy cold boot under load.
+component_pid_alive() {
+    local name="$1" file pid
+    file="$(pid_file "$name")"
+    [ -r "$file" ] || return 1
+    read -r pid < "$file" || return 1
+    case "$pid" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    kill -0 "$pid" 2>/dev/null
+}
+
 remove_pid_file() {
     rm -f "$(pid_file "$1")"
 }
@@ -488,8 +504,9 @@ wait_for_health() {
         # "Slow" and "dead" are different failures. A cold start may need a
         # minute (worlds, graph, warmup), so the budget is generous; but once
         # the tracked process is gone, waiting the whole budget only delays the
-        # notification and hides the real reason.
-        if [ -n "$name" ] && [ -r "$(pid_file "$name")" ] && ! owned_pid "$name"; then
+        # notification and hides the real reason. Liveness (not the cmdline
+        # match) decides "gone": a just-spawned child is still pre-exec.
+        if [ -n "$name" ] && [ -r "$(pid_file "$name")" ] && ! component_pid_alive "$name"; then
             log_event "component $name exited before port $port became healthy"
             return 1
         fi

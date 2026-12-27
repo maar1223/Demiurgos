@@ -299,12 +299,102 @@ def ensure_skills_toolset(config_path: Path, *, enabled: bool) -> bool:
     return True
 
 
-#: Toolsets the product never exposes to the assistant (Phase 3 T3.2, S4).
-#: Browser automation needs the Chromium build the installer now declines, and
-#: desktop control needs the cua-driver binary declined the same way. Research
-#: stays available through the separate ``web`` toolset (``web_search`` /
-#: ``web_extract``), which does not depend on either binary.
-PRODUCT_DISABLED_TOOLSETS = ("browser", "computer_use")
+#: Toolsets the product never exposes to the assistant.
+#:
+#: The Demiurgos assistant reads the world through the product MCP server
+#: (``demiurgos-graph``), captures ideas and proposes ficha edits through the
+#: product plugin, researches with ``web`` and reads native skills. Every
+#: capability that gives the model host access or unattended automation is
+#: removed here: shell/processes (``terminal``), filesystem read/write/search
+#: (``file``), arbitrary Python (``code_execution``), subagents
+#: (``delegation``), persistent jobs (``cronjob``), remote connectors
+#: (``connections``), plus browser automation, desktop control and the side
+#: capabilities with no Demiurgos feature attached. A live incident on the
+#: Windows VM showed the Telegram bot running shell commands and Python over
+#: ``%LOCALAPPDATA%`` because only browser/computer_use were disabled.
+PRODUCT_DISABLED_TOOLSETS = (
+    "terminal",
+    "file",
+    "code_execution",
+    "browser",
+    "computer_use",
+    "delegation",
+    "cronjob",
+    "kanban",
+    "connections",
+    "session_search",
+    "memory",
+    "todo",
+    "tts",
+    "image_gen",
+    "video",
+    "video_gen",
+    "x_search",
+)
+
+#: Default-deny allowlist of BUILT-IN toolsets per gateway platform the product
+#: serves. Hermes adds the product MCP server (``demiurgos-graph``) and plugin
+#: tools (``demiurgos``: ``capture_idea``) outside this built-in list; an
+#: explicit ``platform_toolsets.<platform>`` list replaces the platform's
+#: default full bundle (``hermes-telegram`` / ``hermes-api-server``), so a
+#: future Hermes default or a manual ``hermes tools`` edit cannot re-expose
+#: host tools without changing this allowlist. ``skills`` is NOT written here:
+#: the installer never enables it; the runtime writer
+#: (``ensure_skills_toolset``) appends it to ``api_server`` when the native
+#: channel decides.
+PRODUCT_PLATFORM_TOOLSETS = ("web", "clarify")
+PRODUCT_TOOLSET_PLATFORMS = ("api_server", "telegram")
+
+
+def merge_platform_tool_allowlist(
+    config_path: Path,
+    platforms: tuple[str, ...] = PRODUCT_TOOLSET_PLATFORMS,
+    toolsets: tuple[str, ...] = PRODUCT_PLATFORM_TOOLSETS,
+) -> bool:
+    """Pin each product platform's toolset list to *toolsets* (idempotent).
+
+    Sees the same contract as the other merges in this module: preserve every
+    sibling key and every other platform entry, coerce a scalar list, write
+    through a temp sibling with ``os.replace``, never crash on a
+    missing/empty/non-mapping config. Returns True when the file was written,
+    False when every platform already had the exact list.
+    """
+    import yaml
+
+    data = {}
+    if config_path.is_file():
+        loaded = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+        if isinstance(loaded, dict):
+            data = loaded
+    block = data.get("platform_toolsets")
+    if not isinstance(block, dict):
+        block = {}
+        data["platform_toolsets"] = block
+    desired = list(toolsets)
+    changed = False
+    for platform in platforms:
+        current = block.get(platform)
+        if not isinstance(current, list):
+            current = [current] if isinstance(current, str) else []
+        if current != desired:
+            block[platform] = list(desired)
+            changed = True
+    if not changed:
+        return False
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = config_path.with_name(f".{config_path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        tmp.write_text(
+            yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8"
+        )
+        os.replace(str(tmp), str(config_path))
+    except BaseException:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+    return True
 
 
 def merge_disabled_toolsets(
@@ -530,8 +620,9 @@ def provision_test_profile(root: Path, repo_root: Path) -> Path:
     root.mkdir(parents=True, exist_ok=True)
     config = root / "config.yaml"
     merge_plugins_enabled(config, PLUGIN_NAME)
-    ensure_skills_toolset(config, enabled=True)
     merge_disabled_toolsets(config)
+    merge_platform_tool_allowlist(config)
+    ensure_skills_toolset(config, enabled=True)
     merge_skills_external_dirs(config, resolve_skills_dir(repo_root))
     merge_platform_disabled(config, "telegram")
     merge_platform_hints(config, "api_server", replace=API_SERVER_PLATFORM_HINT)

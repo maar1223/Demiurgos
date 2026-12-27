@@ -66,6 +66,7 @@ import {
   setStatus,
 } from "@/api/wiki";
 import { fetchRelationQuality } from "@/api/graph";
+import { dismissPendingEdit } from "@/api/assistantEdits";
 import { downloadBlob } from "@/lib/downloadBlob";
 import type {
   ApiError,
@@ -145,6 +146,8 @@ export default function WikiEditor() {
   const [structureProposal, setStructureProposal] =
     useState<StructureProposal | null>(null);
   const [structureRefreshKey, setStructureRefreshKey] = useState(0);
+  const [editsRefreshKey, setEditsRefreshKey] = useState(0);
+  const [pendingEditCount, setPendingEditCount] = useState(0);
 
   // Textarea ref for wikilink cursor insertion
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -960,20 +963,36 @@ export default function WikiEditor() {
       navigate(`/wiki/${encodedMundo}/${encodedSection}/${encodedPath}`);
     }
     setPendingNewFile(proposal.is_new_file ? { path: targetPath } : null);
-    setEditedContent(proposal.proposed_content);
+    // Agent-owned frontmatter is hidden from the editor: an existing ficha's
+    // proposal carries the current frontmatter (server-merged) plus the new
+    // body, so only the body is shown/edited in the Diff. The stored proposal
+    // keeps the full content, so accepting persists the original frontmatter.
+    setEditedContent(
+      proposal.is_new_file
+        ? proposal.proposed_content
+        : splitFrontmatter(proposal.proposed_content).body,
+    );
     setIsEditing(true);
     setPreviewOpen(true);
     review.startReview(proposal);
   }, [filePath, mundo, navigate, review, section, t]);
 
   const handleRejectReview = useCallback(() => {
+    const proposalId = review.proposal?.proposal_id;
     review.reject();
     setPendingNewFile(null);
     setEditedContent(null);
     setPreviewOpen(false);
     setIsEditing(false);
     setSaveError(null);
-  }, [review]);
+    // A rejected proposal must not stay in the pending inbox.
+    if (mundo && proposalId) {
+      void dismissPendingEdit(mundo, proposalId).catch(() => {
+        /* fail-open: the review already closed */
+      });
+      setEditsRefreshKey((key) => key + 1);
+    }
+  }, [mundo, review]);
 
   const handleAcceptReview = useCallback(async () => {
     if (!mundo || !review.proposal || !reviewPath) return;
@@ -1014,6 +1033,11 @@ export default function WikiEditor() {
         setQualityTags([]);
       }
       review.reset();
+      // The approved proposal is no longer pending: drop it from the inbox.
+      void dismissPendingEdit(mundo, proposal.proposal_id).catch(() => {
+        /* fail-open: the write already succeeded */
+      });
+      setEditsRefreshKey((key) => key + 1);
       setPendingNewFile(null);
       setPreviewOpen(false);
       setIsEditing(false);
@@ -1208,7 +1232,10 @@ export default function WikiEditor() {
   // Right panel content — always visible
   const rightPanelContent = (
     <div className="flex h-full flex-col">
-      <TabBar onTabChange={setSidebarTab} />
+      <TabBar
+        onTabChange={setSidebarTab}
+        assistantBadgeCount={pendingEditCount}
+      />
       {sidebarTab === "asistente" ? (
         <AIAssistantSidebar
           mundo={mundo!}
@@ -1218,6 +1245,8 @@ export default function WikiEditor() {
           onGuidedReview={handleGuidedReview}
           onStructureProposal={handleStructureProposal}
           structureRefreshKey={structureRefreshKey}
+          editsRefreshKey={editsRefreshKey}
+          onPendingEditsCount={setPendingEditCount}
           onBusyChange={setAssistantBusy}
         />
       ) : (

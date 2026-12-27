@@ -751,6 +751,15 @@ jobs:
           if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "installer exe missing: $exe" }
           $size = (Get-Item -LiteralPath $exe).Length
           if ($size -lt 100MB) { throw "installer exe is suspiciously small: $size bytes" }
+          # Version resource invariant: Windows Properties must show this
+          # release's version and the Demiurgos product name, never 0.0.0.0.
+          $vi = (Get-Item -LiteralPath $exe).VersionInfo
+          if ($vi.ProductVersion -ne $version) {
+            throw "installer exe ProductVersion is '$($vi.ProductVersion)', expected '$version'"
+          }
+          if ($vi.ProductName -ne 'Demiurgos') {
+            throw "installer exe ProductName is '$($vi.ProductName)', expected 'Demiurgos'"
+          }
           $sha = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash.ToLowerInvariant()
           "$sha  $exe" | Set-Content -Encoding ascii "$exe.sha256"
           Write-Host "installer ready: $exe ($size bytes, sha256 $sha)"

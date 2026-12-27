@@ -8,10 +8,11 @@
 #   -Version      the app version installed there (app\<version> exists).
 #   -OutputPath   where the assembled Demiurgos-Instalador-<version>.exe lands.
 #
-# Output format: stub.exe + payload.zip + 8-byte little-endian zip length +
-# ASCII "DMGSFX01" footer (DemiurgosSetup.cs reads it back from its own exe
-# stream). The payload carries the prebuilt tree plus install-offline.ps1 and
-# template-meta.json with the placeholder root and Hermes install key.
+# Output format: the compiled stub (stamped with the Demiurgos version
+# resource) + payload.zip + 8-byte little-endian zip length + ASCII "DMGSFX01"
+# footer (DemiurgosSetup.cs reads it back from its own exe stream). The payload
+# carries the prebuilt tree plus install-offline.ps1 and template-meta.json
+# with the placeholder root and Hermes install key.
 #
 # ASCII-only on purpose: Windows PowerShell 5.1 mis-decodes BOM-less UTF-8.
 
@@ -145,11 +146,33 @@ foreach ($f in @('DemiurgosSetup.cs', 'app.manifest')) {
         Fail "installer source missing: $f"
     }
 }
-$stub = Join-Path $stageRoot 'stub.exe'
+# Win32 version resource shown in the .exe Properties dialog. Without these
+# attributes Windows reports 0.0.0.0 and no product name.
+$numericVersion = $Version -replace '^v', ''
+if ($numericVersion -notmatch '^\d+(\.\d+){0,3}$') {
+    Fail "version '$Version' is not numeric; cannot stamp the installer version resource"
+}
+while (@($numericVersion.Split('.')).Count -lt 4) { $numericVersion += '.0' }
+$assemblyInfo = Join-Path $stageRoot 'AssemblyInfo.cs'
+$assemblyInfoSource = @"
+using System.Reflection;
+
+[assembly: AssemblyTitle("Instalador de Demiurgos")]
+[assembly: AssemblyDescription("Instalador de Demiurgos")]
+[assembly: AssemblyProduct("Demiurgos")]
+[assembly: AssemblyCompany("maar1223")]
+[assembly: AssemblyCopyright("Copyright (c) 2026 maar1223")]
+[assembly: AssemblyVersion("$numericVersion")]
+[assembly: AssemblyFileVersion("$numericVersion")]
+[assembly: AssemblyInformationalVersion("$Version")]
+"@
+[IO.File]::WriteAllText($assemblyInfo, $assemblyInfoSource, (New-Object System.Text.UTF8Encoding($false)))
+
+$stub = Join-Path $stageRoot 'Demiurgos-Instalador.exe'
 & $csc /nologo /optimize+ /target:winexe /codepage:65001 `
     /r:System.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.Windows.Forms.dll `
     "/win32icon:$IconPath" "/win32manifest:$(Join-Path $SourcesDir 'app.manifest')" `
-    "/out:$stub" (Join-Path $SourcesDir 'DemiurgosSetup.cs')
+    "/out:$stub" $assemblyInfo (Join-Path $SourcesDir 'DemiurgosSetup.cs')
 if ($LASTEXITCODE -ne 0) { Fail "csc failed ($LASTEXITCODE)" }
 
 # --- pack the payload + assemble stub + zip + footer -------------------------

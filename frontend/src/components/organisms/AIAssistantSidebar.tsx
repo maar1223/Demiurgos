@@ -62,12 +62,16 @@ interface AIAssistantSidebarProps {
   onStructureProposal?: (proposal: StructureProposal) => void;
   /** Bump to re-fetch pending structural proposals after apply/reject/undo. */
   structureRefreshKey?: number;
+  /** Bump to re-fetch the pending ficha-edit proposals inbox. */
+  editsRefreshKey?: number;
+  /** Reports the pending ficha-edit proposal count for the tab badge. */
+  onPendingEditsCount?: (count: number) => void;
   /** Reports whether a response is in flight, so the editor shell can hold the
    *  panel open while the answer streams. */
   onBusyChange?: (busy: boolean) => void;
 }
 
-type Screen = "chat" | "history";
+type Screen = "chat" | "history" | "proposals";
 
 const SAFE_SOURCE_ROOTS = new Set([
   "lore",
@@ -208,6 +212,10 @@ interface ChatScreenProps {
   whisperError: string | null;
   onHistoryClick: () => void;
   onNewChat: () => void;
+  /** Pending ficha-edit proposals count, for the header trigger. */
+  pendingEditCount: number;
+  /** Switch the panel to the full-panel pending proposals screen. */
+  onProposalsClick: () => void;
   resolveGuidedProposal: (accept: boolean) => Promise<void>;
   resolveGuidedConsent: (
     accept: boolean,
@@ -473,6 +481,8 @@ function ChatScreen({
   whisperError,
   onHistoryClick,
   onNewChat,
+  pendingEditCount,
+  onProposalsClick,
   onGuidedReview,
   resolveGuidedProposal,
   resolveGuidedConsent,
@@ -1068,6 +1078,25 @@ function ChatScreen({
             aria-label={t("assistant.header.newChat")}
           >
             <Icon name="plus" size={14} />
+          </button>
+          <button
+            type="button"
+            onClick={onProposalsClick}
+            className="relative flex h-7 items-center gap-1 rounded-md px-1.5 text-muted hover:text-primary hover:bg-surface-hover transition-colors shrink-0"
+            title={t("assistant.proposals.trigger")}
+            aria-label={
+              pendingEditCount > 0
+                ? t("assistant.proposals.triggerCount", { count: pendingEditCount })
+                : t("assistant.proposals.trigger")
+            }
+            data-testid="proposals-trigger"
+          >
+            <Icon name="diff" size={14} />
+            {pendingEditCount > 0 && (
+              <span className="inline-flex min-w-[1rem] items-center justify-center rounded-full bg-action px-1 py-0.5 text-[10px] font-semibold leading-none text-action-text">
+                {pendingEditCount}
+              </span>
+            )}
           </button>
           <button
             type="button"
@@ -2065,6 +2094,92 @@ function HistoryScreen({
 }
 
 /* ================================================================== */
+/*  Proposals screen                                                   */
+/* ================================================================== */
+
+interface ProposalsScreenProps {
+  proposals: EditProposal[];
+  onOpenProposal?: (proposal: EditProposal) => void;
+  onBack: () => void;
+}
+
+/** Full-panel list of the world's pending ficha-edit proposals (any channel). */
+function ProposalsScreen({
+  proposals,
+  onOpenProposal,
+  onBack,
+}: ProposalsScreenProps) {
+  const { t } = useAppLanguage();
+  return (
+    <>
+      <div className="flex items-center justify-between border-b border-edge px-4 py-3 shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={onBack}
+            className="flex h-7 w-7 items-center justify-center rounded-md text-muted hover:text-primary hover:bg-surface-hover transition-colors shrink-0"
+            title={t("assistant.proposals.back")}
+            aria-label={t("assistant.proposals.back")}
+          >
+            <Icon name="chevron-left" size={16} />
+          </button>
+          <div className="flex h-7 w-7 items-center justify-center rounded-md text-action shrink-0">
+            <Icon name="diff" size={16} />
+          </div>
+          <h2 className="truncate text-body font-medium text-primary">
+            {t("assistant.proposals.title")}
+          </h2>
+          {proposals.length > 0 && (
+            <span className="inline-flex min-w-[1.25rem] shrink-0 items-center justify-center rounded-full bg-action px-1.5 py-0.5 text-[10px] font-semibold leading-none text-action-text">
+              {proposals.length}
+            </span>
+          )}
+        </div>
+      </div>
+      <div className="flex-1 overflow-y-auto px-3 py-3">
+        {proposals.length === 0 ? (
+          <div className="flex h-full flex-col items-center justify-center px-4 text-center">
+            <p className="text-xs text-muted">
+              {t("assistant.proposals.empty")}
+            </p>
+          </div>
+        ) : (
+          <ul className="space-y-2" data-testid="pending-edit-proposals">
+            {proposals.map((proposal) => (
+              <li
+                key={proposal.proposal_id}
+                className="rounded-lg border border-edge bg-surface-raised p-3"
+              >
+                <p className="break-all text-xs font-medium text-primary">
+                  {proposal.target}
+                </p>
+                {proposal.rationale && (
+                  <p className="mt-1 text-xs leading-snug text-muted">
+                    {proposal.rationale}
+                  </p>
+                )}
+                <div className="mt-2 flex items-center justify-end">
+                  <button
+                    type="button"
+                    onClick={() => onOpenProposal?.(proposal)}
+                    disabled={!onOpenProposal}
+                    className="rounded-md bg-action px-2.5 py-1 text-xs font-medium text-action-text transition-colors hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {onOpenProposal
+                      ? t("assistant.proposals.review")
+                      : t("assistant.proposals.openUnavailable")}
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </>
+  );
+}
+
+/* ================================================================== */
 /*  Main Sidebar                                                       */
 /* ================================================================== */
 
@@ -2083,6 +2198,8 @@ export function AIAssistantSidebar({
   onEditProposal,
   onStructureProposal,
   structureRefreshKey,
+  editsRefreshKey,
+  onPendingEditsCount,
   onBusyChange,
 }: AIAssistantSidebarProps) {
   const [screen, setScreen] = useState<Screen>("chat");
@@ -2110,6 +2227,34 @@ export function AIAssistantSidebar({
   useEffect(() => {
     refreshStructureProposals();
   }, [refreshStructureProposals, structureRefreshKey]);
+
+  // Pending ficha-edit proposals inbox: lists the world's pending proposals
+  // from ANY channel (app or Telegram) on mount/focus/refresh, not only after
+  // an in-app turn. Read-only: opening one routes to the existing Diff.
+  const [pendingEdits, setPendingEdits] = useState<EditProposal[]>([]);
+  const refreshPendingEdits = useCallback(() => {
+    if (!mundo) {
+      setPendingEdits([]);
+      return;
+    }
+    void fetchPendingEdits(mundo, 0)
+      .then((response) => setPendingEdits(response.items))
+      .catch(() => {
+        /* fail-open: a missing inbox never breaks the chat */
+      });
+  }, [mundo]);
+  useEffect(() => {
+    refreshPendingEdits();
+  }, [refreshPendingEdits, editsRefreshKey]);
+  useEffect(() => {
+    if (!mundo) return;
+    const onFocus = () => refreshPendingEdits();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [mundo, refreshPendingEdits]);
+  useEffect(() => {
+    onPendingEditsCount?.(pendingEdits.length);
+  }, [pendingEdits.length, onPendingEditsCount]);
   // Assistant-driven ficha edits: when a turn finishes, fetch the pending
   // proposal it produced (created at/after the turn start) and open its Diff.
   // Read-only here; the author still confirms the confirmation-gated write.
@@ -2120,6 +2265,7 @@ export function AIAssistantSidebar({
       turnStartedAtRef.current = Date.now();
     } else if (!isSending && wasSendingRef.current && mundo) {
       refreshStructureProposals();
+      refreshPendingEdits();
       if (onEditProposal) {
         const since = turnStartedAtRef.current;
         void fetchPendingEdits(mundo, since)
@@ -2133,7 +2279,7 @@ export function AIAssistantSidebar({
       }
     }
     wasSendingRef.current = isSending;
-  }, [isSending, mundo, onEditProposal, refreshStructureProposals]);
+  }, [isSending, mundo, onEditProposal, refreshStructureProposals, refreshPendingEdits]);
   const [guidedMethods, setGuidedMethods] = useState<GuidedMethodOption[]>([]);
   const [guidedMethodDefault, setGuidedMethodDefault] = useState<
     { skill_id: string; version: string } | null
@@ -2178,6 +2324,10 @@ export function AIAssistantSidebar({
 
   const switchToChat = useCallback(() => setScreen("chat"), []);
   const switchToHistory = useCallback(() => setScreen("history"), []);
+  const switchToProposals = useCallback(() => {
+    refreshPendingEdits();
+    setScreen("proposals");
+  }, [refreshPendingEdits]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -2205,6 +2355,8 @@ export function AIAssistantSidebar({
           whisperError={whisper.error}
           onHistoryClick={switchToHistory}
           onNewChat={sessions.createSession}
+          pendingEditCount={pendingEdits.length}
+          onProposalsClick={switchToProposals}
           onGuidedReview={onGuidedReview}
           structureProposals={structureProposals}
           onStructureProposal={onStructureProposal}
@@ -2219,7 +2371,7 @@ export function AIAssistantSidebar({
           editLastMessage={sessions.editLastMessage}
           rewindLastTurn={sessions.rewindLastTurn}
         />
-      ) : (
+      ) : screen === "history" ? (
         <HistoryScreen
           sessions={sessions.sessions}
           activeSessionId={sessions.activeSessionId}
@@ -2227,6 +2379,12 @@ export function AIAssistantSidebar({
           createSession={sessions.createSession}
           onChatClick={switchToChat}
           forkSession={sessions.forkSession}
+        />
+      ) : (
+        <ProposalsScreen
+          proposals={pendingEdits}
+          onOpenProposal={onEditProposal}
+          onBack={switchToChat}
         />
       )}
     </div>

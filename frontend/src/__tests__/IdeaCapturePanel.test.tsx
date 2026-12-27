@@ -203,14 +203,15 @@ describe("IdeaCapturePanel — wizard navigation", () => {
 
     const cont = await screen.findByRole("button", { name: tEs("ideaCapture.continue") });
     expect(cont).toBeDisabled();
+    expect(cont).not.toHaveClass("bg-action");
     expect(screen.getByText(tEs("ideaCapture.saveTokenToContinue"))).toBeInTheDocument();
 
     await user.type(await screen.findByLabelText(tEs("ideaCapture.tokenAria")), "123:AA");
     await user.click(screen.getByRole("button", { name: tEs("ideaCapture.saveToken") }));
 
-    expect(
-      await screen.findByRole("button", { name: tEs("ideaCapture.continue") }),
-    ).toBeEnabled();
+    const ready = await screen.findByRole("button", { name: tEs("ideaCapture.continue") });
+    expect(ready).toBeEnabled();
+    expect(ready).toHaveClass("bg-action");
   });
 
   it("walks forward one step at a time and back with Volver", async () => {

@@ -316,8 +316,14 @@ def _demiurgos_language() -> str:
 
 
 def _build_guidance_context() -> str:
-    """Compose the capture guidance + Demiurgos language instruction."""
+    """Compose the capture guidance + product channel guidance + language."""
     lang = _demiurgos_language()
+    try:
+        from assistant_guidance import channel_guidance
+
+        product_guidance = channel_guidance(str(lang))
+    except Exception:  # noqa: BLE001 — guidance must never break a turn
+        product_guidance = ""
     lang_instr = (
         f"Always respond in Demiurgos' configured language ({lang})."
         if lang
@@ -334,7 +340,8 @@ def _build_guidance_context() -> str:
             "(use 'tú' forms such as 'elige', 'cuéntame', 'envía'), never "
             "Rioplatense phrasing."
         )
-    return f"{_CAPTURE_GUIDANCE} {_UPDATE_IDEA_GUIDANCE} {lang_instr}"
+    parts = [_CAPTURE_GUIDANCE, _UPDATE_IDEA_GUIDANCE, product_guidance, lang_instr]
+    return " ".join(part for part in parts if part)
 
 _CAPTURE_IDEA_SCHEMA = {
     "name": "capture_idea",
@@ -448,6 +455,18 @@ def _veto_skill_manage_hook(**kwargs) -> dict | None:
     return skill_manage_veto(str(kwargs.get("tool_name") or ""))
 
 
+def _product_tool_allowlist_hook(**kwargs) -> dict | None:
+    """``pre_tool_call``: block every tool outside the product surface.
+
+    Fail-closed second wall behind the profile config: even if a Hermes update,
+    ``hermes tools`` or a manual config edit re-adds shell/code/filesystem
+    toolsets, the assistant cannot call them.
+    """
+    from hermes_gateway_hooks import product_tool_allowlist_veto
+
+    return product_tool_allowlist_veto(str(kwargs.get("tool_name") or ""))
+
+
 def _invalidate_skills_cache_hook(**kwargs) -> None:
     """``pre_llm_call``: invalidate the skills cache on a marker change only.
 
@@ -528,6 +547,9 @@ def register(ctx) -> None:
     # (plugin not loaded) is fail-open with the documented shell-hook fallback
     # (see hermes_gateway_hooks.py docstring).
     ctx.register_hook("pre_tool_call", _veto_skill_manage_hook)
+    # Fail-closed product surface allowlist (defense in depth over the profile
+    # toolset cut): only product/web/skills/meta tools may be called.
+    ctx.register_hook("pre_tool_call", _product_tool_allowlist_hook)
     ctx.register_hook("pre_llm_call", _invalidate_skills_cache_hook)
 
     if _CAPTURE_MODE == "ai":

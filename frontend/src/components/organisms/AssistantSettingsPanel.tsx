@@ -529,7 +529,7 @@ export function AssistantSettingsPanel({
         <div className="flex flex-col items-end gap-1">
           {currentIndex < steps.length - 1 && (
             <Button
-              variant="secondary"
+              variant={canAdvance ? "primary" : "secondary"}
               onClick={() => move(1)}
               disabled={!canAdvance || busy || discovering}
               aria-describedby={footerHint ? "assistant-footer-hint" : undefined}

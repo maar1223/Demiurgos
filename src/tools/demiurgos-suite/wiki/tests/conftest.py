@@ -166,6 +166,28 @@ def quiet_skill_router(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def quiet_assistant_convergence(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep tests hermetic: a pending assistant status read must not spawn the
+    background acceptance convergence, because that runs a real ``/v1/runs``
+    probe against the operator's running gateway. Tests that exercise the
+    trigger replace the seam explicitly."""
+    api_server = sys.modules.get("api_server")
+    if api_server is not None:
+        monkeypatch.setattr(
+            api_server,
+            "_schedule_assistant_convergence",
+            lambda: None,
+            raising=False,
+        )
+        monkeypatch.setattr(
+            api_server,
+            "_ASSISTANT_CONVERGENCE_NEXT_REQUEST_AT",
+            0.0,
+            raising=False,
+        )
+
+
+@pytest.fixture(autouse=True)
 def quiet_direct_oneshot(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep one-shot calls on the gateway seam in tests (Phase 4, T4.2).
 

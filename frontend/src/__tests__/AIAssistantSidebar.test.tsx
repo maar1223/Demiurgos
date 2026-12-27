@@ -149,6 +149,8 @@ describe("AIAssistantSidebar edit action", () => {
   beforeEach(() => {
     useSessionsMock.mockReturnValue(createSessionsState());
     useAppLanguageMock.mockReturnValue(lang("es"));
+    fetchPendingEditsMock.mockReset();
+    fetchPendingEditsMock.mockResolvedValue({ count: 0, items: [] });
   });
 
   it("focuses the assistant composer when the Author starts typing outside an input", async () => {
@@ -328,7 +330,7 @@ describe("AIAssistantSidebar edit action", () => {
 
   it("opens the assistant's pending proposal when the turn finishes", async () => {
     const onEditProposal = vi.fn();
-    fetchPendingEditsMock.mockResolvedValueOnce({
+    fetchPendingEditsMock.mockResolvedValue({
       count: 1,
       items: [
         {
@@ -361,7 +363,7 @@ describe("AIAssistantSidebar edit action", () => {
 
   it("does not open anything when the turn produced no proposal", async () => {
     const onEditProposal = vi.fn();
-    fetchPendingEditsMock.mockResolvedValueOnce({ count: 0, items: [] });
+    fetchPendingEditsMock.mockResolvedValue({ count: 0, items: [] });
 
     useSessionsMock.mockReturnValue({ ...createSessionsState(), isSending: true });
     const { rerender } = render(
@@ -374,6 +376,101 @@ describe("AIAssistantSidebar edit action", () => {
 
     await waitFor(() => expect(fetchPendingEditsMock).toHaveBeenCalled());
     expect(onEditProposal).not.toHaveBeenCalled();
+  });
+});
+
+describe("AIAssistantSidebar pending edit proposals inbox", () => {
+  const proposal = {
+    proposal_id: "edit-1",
+    target: "personajes/ilse-farera.md",
+    base_revision: "rev",
+    proposed_content: "# Ilse\n",
+    proposed_digest: "d".repeat(64),
+    rationale: "Cambiar la edad a 28",
+    is_new_file: false,
+  };
+
+  beforeEach(() => {
+    useSessionsMock.mockReturnValue(createSessionsState());
+    useAppLanguageMock.mockReturnValue(lang("es"));
+    fetchPendingEditsMock.mockReset();
+    fetchPendingEditsMock.mockResolvedValue({ count: 0, items: [] });
+  });
+
+  it("opens the full proposals screen from the header and launches the Diff on click", async () => {
+    const onEditProposal = vi.fn();
+    fetchPendingEditsMock.mockResolvedValue({ count: 1, items: [proposal] });
+    const user = userEvent.setup();
+
+    render(
+      <AIAssistantSidebar mundo="Marescalia" onEditProposal={onEditProposal} />,
+    );
+
+    const trigger = await screen.findByTestId("proposals-trigger");
+    await waitFor(() => expect(trigger).toHaveTextContent("1"));
+    await user.click(trigger);
+
+    expect(
+      await screen.findByRole("heading", { name: "Propuestas pendientes" }),
+    ).toBeInTheDocument();
+    expect(await screen.findByTestId("pending-edit-proposals")).toHaveTextContent(
+      "personajes/ilse-farera.md",
+    );
+    expect(screen.getByText("Cambiar la edad a 28")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Revisar" }));
+    expect(onEditProposal).toHaveBeenCalledWith(proposal);
+  });
+
+  it("refreshes the inbox on window focus so proposals from other channels appear", async () => {
+    let items: typeof proposal[] = [];
+    fetchPendingEditsMock.mockImplementation(async () => ({
+      count: items.length,
+      items,
+    }));
+    const user = userEvent.setup();
+    render(<AIAssistantSidebar mundo="Marescalia" onEditProposal={vi.fn()} />);
+
+    await waitFor(() =>
+      expect(fetchPendingEditsMock).toHaveBeenCalledWith("Marescalia", 0),
+    );
+    expect(screen.getByTestId("proposals-trigger")).not.toHaveTextContent("1");
+
+    items = [proposal];
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() =>
+      expect(fetchPendingEditsMock.mock.calls.length).toBeGreaterThanOrEqual(2),
+    );
+
+    await user.click(screen.getByTestId("proposals-trigger"));
+    expect(await screen.findByTestId("pending-edit-proposals")).toHaveTextContent(
+      "personajes/ilse-farera.md",
+    );
+  });
+
+  it("shows an empty state on the proposals screen when nothing is pending", async () => {
+    const user = userEvent.setup();
+    render(<AIAssistantSidebar mundo="Marescalia" onEditProposal={vi.fn()} />);
+    await user.click(screen.getByTestId("proposals-trigger"));
+    expect(
+      await screen.findByText("No hay propuestas pendientes."),
+    ).toBeInTheDocument();
+  });
+
+  it("reports the pending count for the tab badge", async () => {
+    const onPendingEditsCount = vi.fn();
+    fetchPendingEditsMock.mockResolvedValue({ count: 1, items: [proposal] });
+    render(
+      <AIAssistantSidebar
+        mundo="Marescalia"
+        onEditProposal={vi.fn()}
+        onPendingEditsCount={onPendingEditsCount}
+      />,
+    );
+
+    await waitFor(() => expect(onPendingEditsCount).toHaveBeenCalledWith(1));
   });
 });
 

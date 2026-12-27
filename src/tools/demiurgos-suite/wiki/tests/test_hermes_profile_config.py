@@ -1004,3 +1004,118 @@ def test_merge_disabled_toolsets_coerces_a_scalar_and_ignores_non_mappings(tmp_p
     broken.write_text("- just\n- a list\n", encoding="utf-8")
     assert merge_disabled_toolsets(broken, ("browser",)) is True
     assert _read_yaml(broken)["agent"]["disabled_toolsets"] == ["browser"]
+
+
+# -- product tool surface cut (security: no host access from the assistant) ---
+
+
+def test_product_disabled_toolsets_removes_host_and_automation_capabilities():
+    """The product profile must never expose shell, code execution, filesystem
+    access, background automation/fan-out or connector tools to the assistant."""
+    from hermes_profile_config import PRODUCT_DISABLED_TOOLSETS
+
+    required = {
+        "terminal",
+        "file",
+        "code_execution",
+        "browser",
+        "computer_use",
+        "delegation",
+        "cronjob",
+        "connections",
+        "session_search",
+        "memory",
+        "tts",
+        "image_gen",
+        "todo",
+    }
+    assert required <= set(PRODUCT_DISABLED_TOOLSETS)
+
+
+def test_merge_platform_tool_allowlist_sets_default_deny_lists(tmp_path):
+    """api_server and telegram keep ONLY the designed built-in toolsets (web,
+    skills, clarify); MCP/plugin tools are added by Hermes outside this list."""
+    from hermes_profile_config import (
+        PRODUCT_PLATFORM_TOOLSETS,
+        merge_platform_tool_allowlist,
+    )
+
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        textwrap.dedent(
+            """\
+            model: test-model
+            platform_toolsets:
+              api_server:
+                - terminal
+                - file
+                - skills
+              cli:
+                - terminal
+            platform_hints:
+              api_server:
+                replace: keep me
+            """
+        ),
+        encoding="utf-8",
+    )
+
+    assert merge_platform_tool_allowlist(config) is True
+    data = _read_yaml(config)
+    assert data["platform_toolsets"]["api_server"] == list(PRODUCT_PLATFORM_TOOLSETS)
+    assert data["platform_toolsets"]["telegram"] == list(PRODUCT_PLATFORM_TOOLSETS)
+    # Other platforms and every sibling key stay untouched.
+    assert data["platform_toolsets"]["cli"] == ["terminal"]
+    assert data["platform_hints"]["api_server"] == {"replace": "keep me"}
+    assert data["model"] == "test-model"
+
+    # Idempotent: a second run is a byte-preserving no-op.
+    assert merge_platform_tool_allowlist(config) is False
+
+
+def test_merge_platform_tool_allowlist_creates_missing_blocks(tmp_path):
+    from hermes_profile_config import merge_platform_tool_allowlist
+
+    config = tmp_path / "nested" / "config.yaml"
+    assert merge_platform_tool_allowlist(config) is True
+    data = _read_yaml(config)
+    assert data["platform_toolsets"]["api_server"] == ["web", "clarify"]
+    assert data["platform_toolsets"]["telegram"] == ["web", "clarify"]
+
+
+def test_merge_platform_tool_allowlist_tolerates_scalar_and_non_mapping(
+    tmp_path,
+):
+    from hermes_profile_config import merge_platform_tool_allowlist
+
+    scalar = tmp_path / "scalar.yaml"
+    scalar.write_text("platform_toolsets:\n  telegram: terminal\n", encoding="utf-8")
+    assert merge_platform_tool_allowlist(scalar) is True
+    assert _read_yaml(scalar)["platform_toolsets"]["telegram"] == [
+        "web",
+        "clarify",
+    ]
+
+    broken = tmp_path / "list.yaml"
+    broken.write_text("- just\n- a list\n", encoding="utf-8")
+    assert merge_platform_tool_allowlist(broken) is True
+    assert _read_yaml(broken)["platform_toolsets"]["api_server"] == [
+        "web",
+        "clarify",
+    ]
+
+
+def test_provision_applies_the_platform_toolset_allowlist(tmp_path):
+    from hermes_profile_config import (
+        PRODUCT_PLATFORM_TOOLSETS,
+        provision_test_profile,
+    )
+
+    root = tmp_path / "profile"
+    provision_test_profile(root, tmp_path / "repo")
+    data = _read_yaml(root / "config.yaml")
+    assert data["platform_toolsets"]["api_server"] == [
+        *PRODUCT_PLATFORM_TOOLSETS,
+        "skills",
+    ]
+    assert data["platform_toolsets"]["telegram"] == list(PRODUCT_PLATFORM_TOOLSETS)

@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import logging
 import os
 import re
 import stat
@@ -437,6 +438,32 @@ class TestImportWorldPackage:
         result = wp.import_world_package(archive, mundos, "Destino")
 
         assert result["status"] == "created"
+        assert (mundos / "Destino" / "lore").is_dir()
+
+    def test_import_retries_transient_publish_rename(
+            self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+        """A brief sharing violation on the publish rename (antivirus or the
+        search indexer holding a freshly extracted file on Windows) must be
+        retried instead of failing the import."""
+        mundos = tmp_path / "mundos"
+        _build_world(mundos, "Origen")
+        archive = tmp_path / "pkg.zip"
+        wp.export_world_package(mundos, "Origen", archive, app_version="dev")
+        real_rename = os.rename
+        calls = {"n": 0}
+
+        def flaky_rename(src, dst):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise PermissionError("WinError 32: sharing violation")
+            return real_rename(src, dst)
+
+        monkeypatch.setattr(wp.os, "rename", flaky_rename)
+        monkeypatch.setattr(wp.time, "sleep", lambda _seconds: None)
+        result = wp.import_world_package(archive, mundos, "Destino")
+
+        assert result["status"] == "created"
+        assert calls["n"] == 2
         assert (mundos / "Destino" / "lore").is_dir()
 
     @pytest.mark.skipif(os.name == "nt", reason="POSIX mode bits only")
@@ -934,6 +961,49 @@ def test_import_route_invalid_name_returns_400_and_keeps_spool_for_retry(
     assert resp.status_code == 400
     assert (_spool_dir(state) / f"{package_id}.zip").exists()
     assert _tree_snapshot(mundos) == before
+
+    retried = client.post(
+        "/api/worlds/package/import",
+        json={"package_id": package_id, "name": "Nuevo"},
+    )
+    assert retried.status_code == 201, retried.text
+    assert not (_spool_dir(state) / f"{package_id}.zip").exists()
+    assert (mundos / "Nuevo" / "lore" / "a.md").is_file()
+
+
+def test_import_route_transient_io_error_logs_cause_and_keeps_spool(
+        route_env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog):
+    client, mundos, state = route_env
+    archive = tmp_path / "pkg.zip"
+    _write_native_zip(archive, {"lore/a.md": b"# A\n"})
+    inspected = client.post(
+        "/api/worlds/package/inspect",
+        files={"file": ("pkg.zip", archive.read_bytes(), "application/zip")},
+    ).json()
+    package_id = inspected["package_id"]
+    real_import = wp.import_world_package
+    failures = {"n": 0}
+
+    def flaky_import(*args, **kwargs):
+        failures["n"] += 1
+        if failures["n"] == 1:
+            raise wp.PackageIOError(
+                "No se pudo publicar el mundo importado: WinError 32"
+            )
+        return real_import(*args, **kwargs)
+
+    monkeypatch.setattr(wp, "import_world_package", flaky_import)
+    with caplog.at_level(logging.WARNING, logger="demiurgos-api"):
+        failed = client.post(
+            "/api/worlds/package/import",
+            json={"package_id": package_id, "name": "Nuevo"},
+        )
+    assert failed.status_code == 500
+    # The real cause reaches the backend log, not only the generic status copy.
+    assert "WinError 32" in caplog.text
+    # A transient IO failure is retryable with the same spooled upload.
+    assert (_spool_dir(state) / f"{package_id}.zip").exists()
+    assert not (mundos / "Nuevo").exists()
 
     retried = client.post(
         "/api/worlds/package/import",

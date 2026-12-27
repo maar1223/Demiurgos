@@ -234,6 +234,21 @@ describe("AssistantSettingsPanel", () => {
     expect(screen.getByRole("button", { name: "Siguiente" })).toBeDisabled();
   });
 
+  it("switches Siguiente to the primary action style once the step is complete", async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await screen.findByRole("heading", { name: "Conexión" });
+
+    const next = screen.getByRole("button", { name: "Siguiente" });
+    expect(next).toBeDisabled();
+    expect(next).not.toHaveClass("bg-action");
+
+    await user.click(screen.getByRole("button", { name: "Validar conexión" }));
+    await screen.findByText("Conexión validada.");
+
+    expect(screen.getByRole("button", { name: "Siguiente" })).toHaveClass("bg-action");
+  });
+
   it("offers the manual fallback and requires both probes before saving", async () => {
     const user = userEvent.setup();
     mocked.discoverAssistantModels.mockResolvedValue({
@@ -267,6 +282,27 @@ describe("AssistantSettingsPanel", () => {
     expect(await screen.findByText("Prueba de texto superada.")).toBeInTheDocument();
     expect(await screen.findByText("Prueba de visión superada.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Guardar configuración" })).toBeEnabled();
+  });
+
+  it("moves the primary action style along the probes step", async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await walkToProbes(user);
+
+    const run = screen.getByRole("button", { name: "Probar texto + visión" });
+    const save = screen.getByRole("button", { name: "Guardar configuración" });
+    expect(run).toHaveClass("bg-action");
+    expect(save).not.toHaveClass("bg-action");
+
+    await user.click(run);
+    await screen.findByText("Prueba de visión superada.");
+
+    expect(
+      screen.getByRole("button", { name: "Guardar configuración" }),
+    ).toHaveClass("bg-action");
+    expect(
+      screen.getByRole("button", { name: "Probar texto + visión" }),
+    ).not.toHaveClass("bg-action");
   });
 
   it("runs the text probe before the vision probe in the combined step", async () => {

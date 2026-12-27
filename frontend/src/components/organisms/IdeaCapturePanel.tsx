@@ -1048,7 +1048,7 @@ export function IdeaCapturePanel({
             {step < LAST_STEP && (
               <div className="flex flex-col items-end gap-1">
                 <Button
-                  variant="secondary"
+                  variant={canContinue ? "primary" : "secondary"}
                   onClick={goNext}
                   disabled={!canContinue || busy}
                 >

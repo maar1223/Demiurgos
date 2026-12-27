@@ -69,6 +69,84 @@ SKILL_MANAGE_BLOCK_MESSAGE = (
     "skill_manage is disabled in the Demiurgos product profile: native skills are read-only."
 )
 
+#: Tool names the Demiurgos assistant is allowed to call (product surface).
+#: Everything else is blocked fail-closed at the hook layer: the profile config
+#: already removes the host toolsets, and this allowlist is the second wall so
+#: a Hermes update, a ``hermes tools`` edit or a manual config change cannot
+#: silently re-expose shell, code execution, filesystem or connector tools to
+#: the Telegram bot or the in-app assistant.
+PRODUCT_ALLOWED_TOOLS = frozenset(
+    {
+        # Web research (the one non-product tool the Owner kept).
+        "web_search",
+        "web_extract",
+        # Native narrative skills, read-only (skill_manage stays blocked).
+        "skills_list",
+        "skill_view",
+        # Hermes clarifying-question tool.
+        "clarify",
+        # Product plugin tool (demiurgos-idea-capture).
+        "capture_idea",
+        # Hermes tool-search bridge meta tools (they only reach tools that
+        # are already in this session's tool catalog).
+        "tool_search",
+        "tool_describe",
+        "tool_call",
+        # Product MCP graph tools, bare and MCP-prefixed spellings.
+        "graph_search",
+        "graph_read",
+        "graph_links",
+        "graph_status",
+        "graph_rebuild",
+        "propose_structure_change",
+        "propose_ficha_edit",
+        "lore_search",
+        "lore_conflicts",
+        "lore_format",
+        "auto_tag",
+        "idea_link",
+        "ideas_list",
+        "ideas_read",
+        "ideas_search",
+        "update_idea",
+        "idea_history",
+        "pending_list",
+    }
+)
+
+#: Prefix of the product MCP server's tools (any spelling Hermes may use).
+PRODUCT_ALLOWED_TOOL_PREFIXES = ("mcp__demiurgos_graph__",)
+
+TOOL_NOT_ALLOWED_BLOCK_MESSAGE = (
+    "Tool '{tool}' is not available in the Demiurgos assistant profile: "
+    "the assistant only uses the product world tools, idea capture, skills "
+    "and web research."
+)
+
+
+def product_tool_allowlist_veto(tool_name: str) -> dict | None:
+    """Block every tool outside the Demiurgos product surface (fail-closed).
+
+    Returns ``None`` (allow) for an allowlisted tool and a block directive with
+    a non-empty message for anything else — including an empty/unknown name —
+    so a config regression can never hand the model host capabilities. Never
+    raises.
+    """
+    try:
+        name = str(tool_name or "").strip()
+        if name in PRODUCT_ALLOWED_TOOLS or any(
+            name.startswith(prefix) for prefix in PRODUCT_ALLOWED_TOOL_PREFIXES
+        ):
+            return None
+        return {
+            "action": "block",
+            "message": TOOL_NOT_ALLOWED_BLOCK_MESSAGE.format(tool=name or "<empty>"),
+        }
+    except Exception:  # noqa: BLE001 — a hook must never raise
+        return {"action": "block", "message": TOOL_NOT_ALLOWED_BLOCK_MESSAGE.format(
+            tool="<unknown>"
+        )}
+
 
 def skill_manage_veto(tool_name: str) -> dict | None:
     """Block the native ``skill_manage`` tool; allow everything else.

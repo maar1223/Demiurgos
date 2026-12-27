@@ -87,6 +87,20 @@ vi.mock("@/components/organisms/AIAssistantSidebar", () => ({
           >
             Probar propuesta en otra ficha
           </button>
+          <button
+            type="button"
+            onClick={() => onEditProposal({
+              proposal_id: "assistant-proposal-fm",
+              target: "lore/capitulos/cap1.md",
+              base_revision: "base-revision",
+              proposed_content: "---\ntype: personaje\ntitle: Ilse Farera\n---\n# Ilse revisada",
+              proposed_digest: "ai-digest-fm",
+              rationale: "Editar cuerpo",
+              is_new_file: false,
+            })}
+          >
+            Probar propuesta con frontmatter
+          </button>
         </>
       )}
       {onGuidedReview && (
@@ -134,6 +148,11 @@ vi.mock("@/components/organisms/AIAssistantSidebar", () => ({
 // setStatus backs the file-bar status chip (item 14).
 vi.mock("@/api/graph", () => ({
   fetchRelationQuality: vi.fn(),
+}));
+
+vi.mock("@/api/assistantEdits", () => ({
+  fetchPendingEdits: vi.fn(async () => ({ count: 0, items: [] })),
+  dismissPendingEdit: vi.fn(async () => ({ removed: true })),
 }));
 
 vi.mock("@/api/wiki", () => ({
@@ -214,6 +233,7 @@ import {
   listTrash,
 } from "@/api/wiki";
 import { fetchRelationQuality } from "@/api/graph";
+import { dismissPendingEdit } from "@/api/assistantEdits";
 import { ApiError } from "@/api/types";
 import { CATALOGUE } from "@/i18n/messages";
 import type { Mock } from "vitest";
@@ -1067,6 +1087,75 @@ describe("WikiEditor", () => {
     expect(saveFile).not.toHaveBeenCalled();
     expect(saveFileConfirmed).not.toHaveBeenCalled();
     expect(suggestEdit).not.toHaveBeenCalled();
+  });
+
+  it("dismisses the pending proposal when the author rejects it", async () => {
+    (useFileContent as Mock).mockReturnValue({
+      file: mockFileContent,
+      isLoading: false,
+      error: null,
+      mutate: vi.fn(),
+    });
+    vi.mocked(dismissPendingEdit).mockClear();
+
+    const user = userEvent.setup();
+    renderWikiEditor(["/wiki/Vibrantes/lore/capitulos/cap1.md"]);
+
+    await user.click(
+      screen.getByRole("button", { name: "Probar propuesta del asistente" }),
+    );
+    expect(await screen.findByTestId("live-diff-editor")).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: CATALOGUE.es["wiki.review.reject"] }),
+    );
+
+    await waitFor(() =>
+      expect(dismissPendingEdit).toHaveBeenCalledWith(
+        "Vibrantes",
+        "assistant-proposal",
+      ),
+    );
+  });
+
+  it("shows only the body of an assistant proposal in the Diff and keeps the frontmatter for saving", async () => {
+    (useFileContent as Mock).mockReturnValue({
+      file: mockFileContent,
+      revision: "base-revision",
+      isLoading: false,
+      error: null,
+      mutate: vi.fn(),
+    });
+    const user = userEvent.setup();
+    renderWikiEditor(["/wiki/Vibrantes/lore/capitulos/cap1.md"]);
+
+    await user.click(
+      screen.getByRole("button", { name: "Probar propuesta con frontmatter" }),
+    );
+    const diff = await screen.findByLabelText("Diff editor content");
+    expect(diff).toHaveValue("# Ilse revisada");
+
+    await user.click(
+      screen.getByRole("button", { name: CATALOGUE.es["wiki.review.accept"] }),
+    );
+    await waitFor(() => {
+      expect(requestConfirmation).toHaveBeenCalledWith(
+        "Vibrantes",
+        "lore",
+        "capitulos/cap1.md",
+        expect.objectContaining({
+          proposed_content: expect.stringContaining("title: Ilse Farera"),
+        }),
+      );
+      expect(requestConfirmation).toHaveBeenCalledWith(
+        "Vibrantes",
+        "lore",
+        "capitulos/cap1.md",
+        expect.objectContaining({
+          proposed_content: expect.stringContaining("# Ilse revisada"),
+        }),
+      );
+    });
   });
 
   it("keeps the proposed content when the proposal navigates to another ficha", async () => {
