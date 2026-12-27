@@ -1,0 +1,80 @@
+# -*- coding: utf-8 -*-
+"""Official Windows installer (.exe) release contract.
+
+The .exe built from windows-installer/ is the official Windows installer:
+the release workflow provisions a prebuilt tree at the placeholder root,
+scripts/build-windows-installer.ps1 assembles it, and the publish job
+uploads the versioned and stable-named .exe as release assets (the channel
+repo rejects files over 100 MB). Docs point Windows users at that asset.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import yaml
+
+_HERE = Path(__file__).resolve().parent
+_WIKI = _HERE.parent
+REPO_ROOT = _WIKI.parents[3]
+
+WINDOWS_INSTALLER_DIR = REPO_ROOT / "windows-installer"
+BUILDER = REPO_ROOT / "scripts" / "build-windows-installer.ps1"
+WORKFLOW = REPO_ROOT / ".github" / "workflows" / "release.yml"
+
+
+def test_installer_sources_live_at_the_production_path():
+    for name in ("DemiurgosSetup.cs", "install-offline.ps1", "app.manifest"):
+        path = WINDOWS_INSTALLER_DIR / name
+        assert path.is_file(), f"missing production installer source: {path}"
+    icon = (
+        REPO_ROOT
+        / "docs"
+        / "Logos-Demiurgos"
+        / "dorado"
+        / "03_ico_dorado"
+        / "demiurgos.ico"
+    )
+    assert icon.is_file()
+
+
+def test_builder_script_assembles_the_expected_payload_and_format():
+    text = BUILDER.read_text(encoding="utf-8")
+    assert "DMGSFX01" in text
+    assert "template-meta.json" in text
+    assert "install-offline.ps1" in text
+    assert "hermes\\installs" in text
+    assert "*.exe" in text and "python.exe" in text and "pythonw.exe" in text
+    # The stub must be compiled with the manifest and the real icon.
+    assert "/win32manifest:" in text and "/win32icon:" in text
+
+
+def test_builder_normalizes_tar_dot_slash_entries():
+    setup = (WINDOWS_INSTALLER_DIR / "DemiurgosSetup.cs").read_text(encoding="utf-8")
+    assert 'relative.StartsWith(".\\\\")' in setup
+
+
+def test_release_workflow_builds_and_publishes_the_official_exe():
+    data = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    jobs = data["jobs"]
+    assert "hermes-runtime" in jobs
+    exe_job = jobs["windows-installer-exe"]
+    assert exe_job["needs"] == ["package", "hermes-runtime"]
+    step_text = yaml.safe_dump(exe_job)
+    assert "build-windows-installer.ps1" in step_text
+    assert "DemiurgosTemplate" in step_text
+    assert "windows-installer" in step_text
+
+    publish = jobs["publish"]
+    assert "windows-installer-exe" in publish["needs"]
+    publish_text = yaml.safe_dump(publish)
+    assert "Demiurgos-Instalador" in publish_text
+    assert "installer_exe" in publish_text
+    assert "Demiurgos-Instalador.exe.sha256" in publish_text
+
+
+def test_docs_point_windows_users_to_the_release_exe():
+    for name in ("README.md", "README.en.md", "docs/install/ONE_SCREEN_GUIDE.md"):
+        text = (REPO_ROOT / name).read_text(encoding="utf-8")
+        assert "releases/latest/download/Demiurgos-Instalador.exe" in text, name
+        assert "install.ps1 | iex" not in text, name

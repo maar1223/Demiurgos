@@ -2,16 +2,16 @@
 
 ## Antes de empezar
 
-- Necesitas una terminal abierta.
+- **Windows** usa un único instalador `.exe` que ya incluye todo: no necesitas
+  terminal ni preparar herramientas.
+- **Linux y macOS** necesitan una terminal abierta y preparar **`git`** y
+  **`minisign`** una sola vez (abajo).
 - **No** hace falta ser administrador para instalar, ni tener Python, ni Node,
   ni compilador. En Windows puede aparecer **un único aviso de administrador**
   la primera vez, solo para activar las rutas largas del sistema.
-- Sí necesitas **`git`** y **`minisign`** una sola vez (abajo).
-- En Linux/macOS es un solo comando. En Windows son dos: primero Scoop +
-  `minisign`, después Demiurgos.
 - Sistemas soportados: ver [`SUPPORT_MATRIX.md`](SUPPORT_MATRIX.md).
 
-## Prepara `git` y `minisign` (solo la primera vez)
+## Prepara `git` y `minisign` (Linux y macOS)
 
 **Linux:**
 
@@ -29,8 +29,6 @@ sudo apt install git minisign      # Debian / Ubuntu
 brew install git minisign
 ```
 
-**Windows:** se instalan junto con Scoop en el paso 1 de la sección de Windows.
-
 ## Linux y macOS
 
 ```bash
@@ -39,44 +37,27 @@ curl -fsSL https://raw.githubusercontent.com/maar1223/demiurgos-releases/main/in
 
 ## Windows
 
-Abre **PowerShell** (sin administrador) y ejecuta dos pasos.
+Descarga el instalador oficial (un único archivo `.exe` de unos 335 MB con
+todo incluido; la instalación no necesita internet):
 
-### 1. Instala Scoop, `git` y `minisign` (solo la primera vez)
+[Descargar Demiurgos para Windows](https://github.com/maar1223/demiurgos-releases/releases/latest/download/Demiurgos-Instalador.exe)
 
-```powershell
-Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser -Force; irm get.scoop.sh | iex; scoop install git minisign
-```
-
-`minisign` verifica la firma del instalador y `git` descarga el asistente. Si ya
-tienes Scoop, la línea lo detecta y sigue con las herramientas; si ya tienes
-ambas, no rompe nada. Deja Scoop instalado, que además sirve para otras
-herramientas.
-
-### 2. Instala Demiurgos
-
-```powershell
-irm https://raw.githubusercontent.com/maar1223/demiurgos-releases/main/install.ps1 | iex
-```
-
-Las dos líneas van en la **misma ventana** de PowerShell.
+Hacé doble clic en `Demiurgos-Instalador.exe` y seguí el asistente. La barra
+muestra el progreso real de la extracción y el tiempo transcurrido.
 
 > **Aviso de administrador (solo la primera vez).** Windows 10/11 viene con las
-> rutas largas desactivadas de fábrica. Si están apagadas, Demiurgos te va a
-> pedir permiso de administrador (UAC) una sola vez para activarlas; aceptá el
-> aviso y la instalación sigue sola, en tu carpeta de usuario y sin
-> administrador. Si cancelás el aviso, la instalación se detiene sin escribir
-> nada y te muestra el comando exacto para activarlas a mano y reintentar.
+> rutas largas desactivadas de fábrica. Al empezar, Windows pide permiso de
+> administrador (UAC) una sola vez para activarlas; el resto de la instalación
+> queda en tu carpeta de usuario. Si cancelás el aviso, la instalación se detiene
+> sin escribir nada y te muestra el comando exacto para activarlas a mano.
 
 ### Si Windows bloquea el archivo
 
-Windows marca los archivos descargados de internet. Si el comando se queja:
-
-```powershell
-Unblock-File .
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-```
-
-Después **cierra y vuelve a abrir la terminal** y prueba de nuevo.
+El instalador todavía no tiene firma Authenticode, así que es normal que el
+navegador o SmartScreen avisen. En Edge o Chrome, elegí «Conservar» o
+«Mantener»; si aparece «Windows protegió tu PC», elegí «Más información» y
+después «Ejecutar de todas formas». El SHA-256 publicado viaja al lado de la
+descarga (`Demiurgos-Instalador.exe.sha256`).
 
 ## Se instala aquí
 

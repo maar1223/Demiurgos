@@ -128,9 +128,9 @@ No. Si ya tienes un flujo que funciona, Demiurgos no te obliga a migrar: tus arc
 
 ## Instalar Demiurgos
 
-Se instala en tu carpeta de usuario y se abre en el navegador. **No necesitas Python, Node ni compilador.** Solo preparar dos herramientas una vez: `git` (para descargar el asistente) y `minisign` (para verificar la firma de los archivos). El instalador de Demiurgos no pide administrador para instalar; el bloque de preparación puede pedir tu contraseña para instalar esas herramientas. En Windows, la primera vez puede aparecer un único aviso de administrador (UAC) solo para activar las rutas largas del sistema, que vienen desactivadas de fábrica.
+Se instala en tu carpeta de usuario y se abre en el navegador. **No necesitas Python, Node ni compilador.** En Windows la instalación es un único archivo `.exe` que ya trae todo lo necesario: no hay que preparar herramientas. En Linux y macOS hay que preparar una vez `git` (para descargar el asistente) y `minisign` (para verificar la firma de los archivos). El instalador de Demiurgos no pide administrador para instalar; en Windows la primera vez aparece un único aviso de administrador (UAC) solo para activar las rutas largas del sistema, que vienen desactivadas de fábrica.
 
-El script de instalación es público y legible: verifica firmas y checksums antes de ejecutar nada.
+El instalador de Windows y el script de Linux/macOS son públicos y legibles: verifican firmas y checksums antes de ejecutar nada.
 
 | Sistema | ¿Funciona? |
 | --- | --- |
@@ -139,7 +139,9 @@ El script de instalación es público y legible: verifica firmas y checksums ant
 | Linux 64 bits (x86_64 o ARM64), glibc 2.28 o superior | Sí |
 | macOS Intel, macOS anterior a 13, Linux musl / Alpine | No |
 
-### 1. Prepara `git` y `minisign` (solo la primera vez)
+### 1. Prepara `git` y `minisign` (solo Linux y macOS)
+
+**Windows** no necesita este paso: el instalador `.exe` incluye todo.
 
 **Linux**
 
@@ -158,15 +160,13 @@ sudo apt install git minisign
 brew install git minisign
 ```
 
-**Windows 10/11** — abre PowerShell y ejecuta el bloque completo:
-
-```powershell
-Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser -Force
-irm get.scoop.sh | iex
-scoop install git minisign
-```
-
 ### 2. Instala Demiurgos
+
+**Windows 10/11** — descarga y ejecuta el instalador oficial:
+
+[Descargar Demiurgos para Windows](https://github.com/maar1223/demiurgos-releases/releases/latest/download/Demiurgos-Instalador.exe)
+
+Es un único archivo `.exe` (unos 335 MB) con todo incluido: no hace falta internet durante la instalación. Hacé doble clic, seguí los pasos del asistente y mira el progreso real de la extracción. Al terminar, Windows pide un único aviso de administrador para activar las rutas largas. Todavía no tiene firma Authenticode: es normal que Windows o el navegador avisen; elegí «Conservar» o «Más información → Ejecutar de todas formas». El SHA-256 publicado viaja al lado de la descarga (`Demiurgos-Instalador.exe.sha256`).
 
 **Linux / macOS**
 
@@ -174,13 +174,7 @@ scoop install git minisign
 curl -fsSL https://raw.githubusercontent.com/maar1223/demiurgos-releases/main/install.sh | bash
 ```
 
-**Windows (PowerShell)** — en la misma ventana donde preparaste las herramientas:
-
-```powershell
-irm https://raw.githubusercontent.com/maar1223/demiurgos-releases/main/install.ps1 | iex
-```
-
-El instalador verifica las firmas y los checksums antes de ejecutar nada. Tarda unos minutos según tu conexión; no cierres la ventana.
+El instalador de Linux/macOS verifica las firmas y los checksums antes de ejecutar nada. Tarda unos minutos según tu conexión; no cierres la ventana.
 
 ### 3. Abre Demiurgos
 
