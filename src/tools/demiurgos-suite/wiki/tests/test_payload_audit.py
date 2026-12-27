@@ -693,6 +693,14 @@ class TestPayloadAuditPowerShellParity:
         assert "$payload" in ps
         assert "Test-Allowed" in ps
 
+    def test_ps_preserves_leading_dot_paths(self):
+        """PowerShell's TrimStart('./') strips every leading dot, so a manifest
+        path like .hermes/plugins/x/plugin.yaml became hermes/plugins/... and
+        was denied as not in the allow-list during the release packaging."""
+        ps = _PAYLOAD_AUDIT_PS1.read_text(encoding="ascii")
+        assert "$rel.TrimStart('./')" not in ps
+        assert "$rel.StartsWith('./')" in ps
+
     def test_ps_has_content_scan_skip_parity(self):
         ps = _PAYLOAD_AUDIT_PS1.read_text(encoding="ascii")
         assert "ContentScanSkip" in ps

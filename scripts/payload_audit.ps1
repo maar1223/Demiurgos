@@ -242,7 +242,7 @@ $denyCount = 0
 $script:findings = 0
 $allowedList = @()
 foreach ($rel in $candidates) {
-    $rel = $rel.TrimStart('./')
+    if ($rel.StartsWith('./')) { $rel = $rel.Substring(2) }
     $reason = ''
     if (Test-DenyExact $rel) { $reason = 'explicit deny path' }
     elseif (Test-DenyDir $rel) { $reason = 'explicit deny directory' }
