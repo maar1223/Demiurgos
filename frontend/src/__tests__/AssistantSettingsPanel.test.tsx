@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { tEs } from "@/__tests__/i18nTestUtils";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import type { Mock } from "vitest";
@@ -82,7 +82,7 @@ const walkToProbes = async (user: ReturnType<typeof userEvent.setup>) => {
   expect(await screen.findByText("Conexión validada.")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Siguiente" }));
   await screen.findByRole("heading", { name: "Modelo" });
-  await user.click(screen.getByRole("button", { name: "Descubrir modelos" }));
+  // The catalog is fetched automatically on arrival; there is no manual step.
   await screen.findByRole("combobox", { name: "Modelo descubierto" });
   await user.click(screen.getByRole("button", { name: "Siguiente" }));
   expect(screen.getByRole("heading", { name: "Pruebas" })).toBeInTheDocument();
@@ -160,7 +160,9 @@ describe("AssistantSettingsPanel", () => {
     };
     renderPanel();
     await screen.findByRole("heading", { name: "Conexión" });
-    // Discovery is not reachable before the connection validates.
+    // Discovery is not triggered before the connection validates, and there
+    // is no manual discover button anywhere.
+    expect(mocked.discoverAssistantModels).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Descubrir modelos" })).not.toBeInTheDocument();
 
     await user.clear(screen.getByLabelText("Endpoint"));
@@ -169,11 +171,14 @@ describe("AssistantSettingsPanel", () => {
     await user.click(screen.getByRole("button", { name: "Validar conexión" }));
     expect(mocked.validateAssistantConnection).toHaveBeenLastCalledWith(expectedPayload);
 
-    // The transient key survives the step change and feeds discovery.
+    // The transient key survives the step change and feeds the automatic
+    // discovery that runs on entering Modelo.
     await user.click(screen.getByRole("button", { name: "Siguiente" }));
     await screen.findByRole("heading", { name: "Modelo" });
-    await user.click(screen.getByRole("button", { name: "Descubrir modelos" }));
-    expect(mocked.discoverAssistantModels).toHaveBeenLastCalledWith(expectedPayload);
+    await waitFor(() =>
+      expect(mocked.discoverAssistantModels).toHaveBeenLastCalledWith(expectedPayload),
+    );
+    expect(screen.queryByRole("button", { name: "Descubrir modelos" })).not.toBeInTheDocument();
     expect(await screen.findByRole("combobox", { name: "Modelo descubierto" })).toHaveValue("gpt-5.6-luna");
     expect(localStorage.length).toBe(0);
     expect(window.location.search).not.toContain("api_key");
@@ -244,8 +249,11 @@ describe("AssistantSettingsPanel", () => {
     expect(await screen.findByText("Conexión validada.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Siguiente" }));
     await screen.findByRole("heading", { name: "Modelo" });
-    await user.click(screen.getByRole("button", { name: "Descubrir modelos" }));
-    expect(screen.getByText(/No usable models/)).toBeInTheDocument();
+    // Automatic discovery failed: the error is shown with a retry action.
+    expect(await screen.findByText(/No usable models/)).toBeInTheDocument();
+    expect(mocked.discoverAssistantModels).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("button", { name: "Volver a buscar" }));
+    await waitFor(() => expect(mocked.discoverAssistantModels).toHaveBeenCalledTimes(2));
     await user.type(screen.getByLabelText("ID de modelo manual"), "manual-model");
     await user.click(screen.getByRole("button", { name: "Usar modelo manual" }));
     await user.click(screen.getByRole("button", { name: "Siguiente" }));
@@ -504,8 +512,8 @@ describe("AssistantSettingsPanel", () => {
     expect(screen.queryByLabelText("Clave API")).not.toBeInTheDocument();
     expect(screen.getByText(/Usando la clave guardada/)).toBeInTheDocument();
 
-    // Save the new model: the connection is never revalidated.
-    await user.click(screen.getByRole("button", { name: "Descubrir modelos" }));
+    // Save the new model: the connection is never revalidated, and the
+    // catalog is discovered automatically on entering Modelo.
     await screen.findByRole("combobox", { name: "Modelo descubierto" });
     await user.click(screen.getByRole("button", { name: "Siguiente" }));
     await user.click(screen.getByRole("button", { name: "Probar texto + visión" }));
@@ -537,7 +545,50 @@ describe("AssistantSettingsPanel", () => {
     await screen.findByText("Conexión validada.");
     await user.click(screen.getByRole("button", { name: "Siguiente" }));
 
+    await waitFor(() => expect(mocked.discoverAssistantModels).toHaveBeenCalled());
     const select = await screen.findByRole("combobox", { name: "Modelo descubierto" });
     expect(within(select).getByRole("option", { name: "DeepSeek V4.1 Flash" })).toBeInTheDocument();
+    // Automatic discovery never silently replaces a real saved selection.
+    expect(select).toHaveValue("deepseek-v4.1-flash");
+  });
+
+  it("discovers the catalog automatically once, without a manual discover button", async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await screen.findByRole("heading", { name: "Conexión" });
+    await user.click(screen.getByRole("button", { name: "Validar conexión" }));
+    await screen.findByText("Conexión validada.");
+    await user.click(screen.getByRole("button", { name: "Siguiente" }));
+    await screen.findByRole("heading", { name: "Modelo" });
+
+    expect(await screen.findByRole("combobox", { name: "Modelo descubierto" })).toBeInTheDocument();
+    expect(mocked.discoverAssistantModels).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "Descubrir modelos" })).not.toBeInTheDocument();
+  });
+
+  it("shows an honest busy state while auto-discovering the catalog", async () => {
+    const user = userEvent.setup();
+    let resolveModels!: (result: unknown) => void;
+    mocked.discoverAssistantModels.mockImplementation(
+      () => new Promise((resolve) => { resolveModels = resolve; }),
+    );
+    renderPanel();
+    await screen.findByRole("heading", { name: "Conexión" });
+    await user.click(screen.getByRole("button", { name: "Validar conexión" }));
+    await screen.findByText("Conexión validada.");
+    await user.click(screen.getByRole("button", { name: "Siguiente" }));
+    await screen.findByRole("heading", { name: "Modelo" });
+
+    expect(await screen.findByTestId("assistant-model-discovering")).toHaveTextContent(
+      tEs("assistantSettings.discoveringModels"),
+    );
+    // Advancing stays blocked until the catalog resolves.
+    expect(screen.getByRole("button", { name: "Siguiente" })).toBeDisabled();
+
+    await act(async () => {
+      resolveModels({ outcome: "discovered", models });
+    });
+    expect(await screen.findByRole("combobox", { name: "Modelo descubierto" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Siguiente" })).toBeEnabled();
   });
 });
