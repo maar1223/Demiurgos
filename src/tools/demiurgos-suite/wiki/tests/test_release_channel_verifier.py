@@ -75,14 +75,16 @@ def _job_runs(job: str) -> str:
 
 
 def test_every_release_matrix_cell_is_reachable_by_the_installer():
-    """S8: the core derives exactly the cells the release matrix publishes."""
+    """S8: the core derives exactly the cells the release matrix publishes.
+
+    macOS packaging is paused (no test machine; artifacts are not published),
+    so the matrix stays on Windows + Linux cells. The core still maps
+    Darwin/arm64 to macos-arm64 for a future re-enable.
+    """
     cells = _matrix_cells()
-    assert cells == {
-        "linux-x86_64", "linux-aarch64", "macos-arm64", "windows-amd64",
-    }
+    assert cells == {"linux-x86_64", "linux-aarch64", "windows-amd64"}
     assert _payload_cell("Linux", "x86_64") == "linux-x86_64"
     assert _payload_cell("Linux", "aarch64") == "linux-aarch64"
-    # The uv triple says aarch64, the channel publishes macos-arm64.
     assert _payload_cell("Darwin", "arm64") == "macos-arm64"
 
 
