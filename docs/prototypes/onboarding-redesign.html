@@ -1,0 +1,1429 @@
+<!doctype html>
+<html lang="es" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Demiurgos · Prototipo de onboarding</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    --surface:#12110f; --raised:#1d1b18; --hover:#252320; --active:#2e2b27;
+    --primary:#e8e3d8; --detail:#d8be98; --muted:#7a756a; --edge:#2a2722;
+    --action:#c7933f; --action-hover:#a26a1f; --action-text:#1c1a21;
+    --success:#6b9b5e; --error:#cd5e54;
+    --action-soft:rgba(199,147,63,.12); --action-edge:rgba(199,147,63,.38);
+    --success-soft:rgba(107,155,94,.14); --error-soft:rgba(205,94,84,.14);
+    --shadow:0 18px 50px -24px rgba(0,0,0,.6);
+  }
+  html[data-theme="light"]{
+    --surface:#fffffc; --raised:#f5f4f2; --hover:#ededeb; --active:#e4e4e2;
+    --primary:#1c1a21; --detail:#524f56; --muted:#8a878e; --edge:#e5e3e0;
+    --action:#c7933f; --action-hover:#a26a1f; --action-text:#1c1a21;
+    --success:#4a6b3e; --error:#8b2d24;
+    --action-soft:rgba(199,147,63,.14); --action-edge:rgba(162,106,31,.4);
+    --success-soft:rgba(74,107,62,.12); --error-soft:rgba(139,45,36,.1);
+    --shadow:0 18px 40px -28px rgba(28,26,33,.35);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;min-height:100%}
+  body{font-family:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;background:var(--surface);color:var(--primary);font-size:14px;line-height:1.6;-webkit-font-smoothing:antialiased}
+  h1,h2,h3,.brand-name{font-family:'Space Grotesk','Inter',sans-serif;margin:0}
+  button{font:inherit;color:inherit;cursor:pointer}
+  input,select{font:inherit}
+  code{font-family:ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;font-size:.85em;background:var(--hover);padding:2px 6px;border-radius:6px;color:var(--detail);word-break:break-all}
+  :focus-visible{outline:2px solid var(--action);outline-offset:2px}
+  .icon{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
+
+  /* Layout */
+  .app{display:grid;grid-template-columns:288px minmax(0,1fr);min-height:100vh}
+  .stage{padding:52px 44px 100px;background:radial-gradient(900px 420px at 72% -8%,var(--action-soft),transparent 62%)}
+  .wrap{max-width:700px;margin:0 auto}
+  body.app-mode .app{grid-template-columns:1fr}
+  body.app-mode .stage{padding:0;background:var(--surface)}
+  body.app-mode .wrap{max-width:none;margin:0}
+
+  /* Rail */
+  .rail{position:sticky;top:0;height:100vh;overflow-y:auto;padding:26px 20px 22px;border-right:1px solid var(--edge);display:flex;flex-direction:column;gap:22px;background:var(--surface)}
+  .rail[hidden]{display:none}
+  .rail-brand{display:flex;align-items:center;gap:11px}
+  .brand-mark{width:36px;height:36px;border-radius:10px;background:var(--action-soft);border:1px solid var(--action-edge);display:inline-flex;align-items:center;justify-content:center;color:var(--action);flex:none}
+  .brand-name{font-size:17px;font-weight:700;letter-spacing:-.01em;line-height:1.15}
+  .brand-sub{font-size:11.5px;color:var(--muted)}
+  .rail-progress{display:flex;flex-direction:column;gap:8px}
+  .rail-progress-row{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:12px;color:var(--muted)}
+  .rail-progress-row strong{color:var(--primary);font-weight:600;font-size:12.5px}
+  .progress-track{height:4px;border-radius:99px;background:var(--hover);overflow:hidden}
+  .progress-fill{height:100%;border-radius:99px;background:var(--action);transition:width .35s ease}
+  .rail-group-title{font-size:10.5px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
+  .steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+  .step{display:flex;align-items:center;gap:10px;padding:7px 9px;border-radius:9px;font-size:13px;color:var(--muted)}
+  .step.current{background:var(--raised);border:1px solid var(--edge);color:var(--primary);font-weight:600}
+  .step.done,.step.configured{color:var(--primary)}
+  .step-dot{width:20px;height:20px;flex:none;border-radius:50%;border:1.5px solid var(--edge);display:inline-flex;align-items:center;justify-content:center;color:transparent}
+  .step-dot .icon{width:11px;height:11px;stroke-width:2.6}
+  .step.current .step-dot{border-color:var(--action);background:var(--action-soft);color:var(--action)}
+  .step.done .step-dot,.step.configured .step-dot{border-color:var(--success);background:var(--success-soft);color:var(--success)}
+  .step-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .step-tag{font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--success)}
+  .rail-note{margin:auto 0 0;display:flex;gap:9px;align-items:flex-start;font-size:11.5px;color:var(--muted);border-top:1px solid var(--edge);padding-top:14px}
+  .rail-note .icon{width:15px;height:15px;margin-top:1px}
+
+  /* Screen chrome */
+  .eyebrow{display:flex;align-items:center;gap:8px;font-size:11.5px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--action);margin-bottom:12px}
+  .eyebrow-dot{width:6px;height:6px;border-radius:50%;background:var(--action);box-shadow:0 0 0 3px var(--action-soft)}
+  .screen h1{font-size:clamp(24px,3.1vw,32px);line-height:1.15;letter-spacing:-.015em;font-weight:600;margin:0 0 10px}
+  .screen.wide{max-width:760px}
+  .lead{font-size:14.5px;color:var(--detail);margin:0 0 22px;max-width:62ch}
+  .card{background:var(--raised);border:1px solid var(--edge);border-radius:14px;padding:20px;box-shadow:var(--shadow)}
+  .screen .card>h2{font-size:15px;font-weight:600;margin:0 0 6px}
+  .help{font-size:12px;color:var(--muted);margin:0}
+
+  /* Buttons */
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:9px;border:1px solid transparent;padding:9px 16px;font-weight:600;font-size:13.5px;line-height:1.2;transition:background .15s,border-color .15s,transform .05s;white-space:nowrap}
+  .btn .icon{width:16px;height:16px}
+  .btn:active{transform:translateY(1px)}
+  .btn.primary{background:var(--action);color:var(--action-text);border-color:var(--action)}
+  .btn.primary:hover{background:var(--action-hover);border-color:var(--action-hover)}
+  .btn.primary:disabled{opacity:.4;cursor:not-allowed}
+  .btn.secondary{background:var(--raised);border-color:var(--edge);color:var(--primary)}
+  .btn.secondary:hover{background:var(--hover);border-color:var(--muted)}
+  .btn.ghost{background:transparent;color:var(--muted)}
+  .btn.ghost:hover{color:var(--primary);background:var(--hover)}
+  .btn.sm{padding:6px 11px;font-size:12.5px;border-radius:8px}
+  .actions{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}
+  .actions.split{justify-content:space-between}
+
+  /* Fields */
+  .field{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
+  .field:last-of-type{margin-bottom:0}
+  .field>label{font-size:12.5px;font-weight:600;color:var(--primary)}
+  .field input,.field select{width:100%;background:var(--surface);border:1px solid var(--edge);border-radius:9px;padding:9px 11px;color:var(--primary);font-size:13.5px;transition:border-color .15s}
+  .field input:focus,.field select:focus{border-color:var(--action);outline:none}
+  .field input::placeholder{color:var(--muted)}
+  .input-wrap{position:relative;display:flex}
+  .input-wrap input{padding-right:42px}
+  .eye{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:34px;height:34px;display:inline-flex;align-items:center;justify-content:center;background:transparent;border:0;border-radius:7px;color:var(--muted)}
+  .eye:hover{color:var(--primary);background:var(--hover)}
+  .eye[aria-pressed="true"]{color:var(--action)}
+  .grid{display:grid;gap:12px;margin-bottom:14px}
+  .grid .field{margin-bottom:0}
+  .grid-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .grid-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+
+  /* Misc */
+  .callout{display:flex;gap:11px;align-items:flex-start;padding:12px 14px;border-radius:11px;background:var(--action-soft);border:1px solid var(--action-edge);margin:14px 0}
+  .callout .icon{color:var(--action);margin-top:1px}
+  .callout p{margin:0;font-size:12.5px;color:var(--primary);line-height:1.5}
+  .checkbox{display:flex;align-items:flex-start;gap:10px;font-size:13px;color:var(--primary);cursor:pointer;margin:12px 0}
+  .checkbox input{width:17px;height:17px;margin:2px 0 0;accent-color:var(--action)}
+  .checkbox.big{font-size:13.5px;padding:12px 14px;border:1px solid var(--edge);border-radius:11px;background:var(--raised)}
+  .chip{font-size:11px;font-weight:600;padding:3px 9px;border-radius:99px;border:1px solid var(--edge);color:var(--muted);white-space:nowrap}
+  .chip.ok{color:var(--success);border-color:var(--success);background:var(--success-soft)}
+  .chip.warm{color:var(--action);border-color:var(--action-edge);background:var(--action-soft)}
+  .pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:5px 11px;border-radius:99px;border:1px solid var(--edge)}
+  .pill.ok{color:var(--success);border-color:var(--success);background:var(--success-soft)}
+  .pill.warm{color:var(--action);border-color:var(--action-edge);background:var(--action-soft)}
+  .plan-strip{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin-top:20px;padding:13px 16px;border-radius:12px;border:1px dashed var(--edge);font-size:12.5px;color:var(--muted)}
+  .plan-label{font-weight:700;text-transform:uppercase;letter-spacing:.08em;font-size:10.5px;color:var(--action)}
+  .plan-step{color:var(--primary)}
+  .plan-arrow{color:var(--muted)}
+  .plan-optional{color:var(--muted)}
+  .link{background:none;border:0;padding:0;color:var(--action);text-decoration:underline;text-underline-offset:2px;font-size:12.5px}
+  .link:hover{color:var(--action-hover)}
+  .subtle-link{margin:18px 0 0}
+  .note-text{font-size:12.5px;color:var(--muted);margin:14px 0 0}
+
+  /* Words */
+  .words-grid{list-style:none;margin:0 0 16px;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  .words-grid li{display:flex;align-items:center;gap:8px;padding:9px 11px;border-radius:9px;background:var(--surface);border:1px solid var(--edge)}
+  .word-num{font-size:10.5px;color:var(--muted);font-variant-numeric:tabular-nums;min-width:14px}
+  .word-text{font-family:'Space Grotesk',monospace;font-weight:600;color:var(--primary);font-size:14px}
+
+  /* Folder */
+  .folder-path{display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:10px;background:var(--surface);border:1px solid var(--edge);margin-bottom:14px;flex-wrap:wrap}
+  .folder-path code{background:transparent;padding:0;flex:1;min-width:0;color:var(--primary)}
+  .folder-ico{color:var(--action);display:inline-flex}
+  .folder-stats{display:flex;gap:26px;margin-bottom:12px;flex-wrap:wrap}
+  .folder-stats div{display:flex;flex-direction:column}
+  .folder-stats strong{font-size:15px;font-weight:600;font-family:'Space Grotesk',sans-serif}
+  .folder-stats span{font-size:11.5px;color:var(--muted)}
+  .folder-edit{margin-top:16px;padding-top:16px;border-top:1px solid var(--edge)}
+  .kv{display:flex;flex-direction:column;gap:2px;padding:11px 13px;border-radius:10px;background:var(--surface);border:1px solid var(--edge);margin-bottom:12px}
+  .kv-key{font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}
+  .kv-val{background:transparent;padding:0;color:var(--primary)}
+
+  /* Choice cards */
+  .choice-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px}
+  .choice-card{position:relative;display:flex;flex-direction:column;gap:4px;padding:16px;border-radius:13px;border:1.5px solid var(--edge);background:var(--raised);cursor:pointer;transition:border-color .15s,background .15s}
+  .choice-card input{position:absolute;opacity:0;pointer-events:none}
+  .choice-card:hover{border-color:var(--muted)}
+  .choice-card.selected{border-color:var(--action);background:var(--action-soft);box-shadow:0 0 0 1px var(--action-edge)}
+  .choice-ico{width:34px;height:34px;border-radius:9px;background:var(--action-soft);display:inline-flex;align-items:center;justify-content:center;color:var(--action);flex:none;margin-bottom:4px}
+  .choice-ico.ok{background:var(--success-soft);color:var(--success)}
+  .choice-title{font-weight:600;font-size:14px;color:var(--primary);font-family:'Space Grotesk',sans-serif}
+  .choice-desc{font-size:12.5px;color:var(--muted);line-height:1.45}
+  .choice-list{display:flex;flex-direction:column;gap:10px;margin:16px 0}
+  .choice-row{display:flex;align-items:center;gap:13px;text-align:left;padding:15px 16px;border-radius:13px;border:1px solid var(--edge);background:var(--raised);width:100%}
+  .choice-row:hover{border-color:var(--action);background:var(--hover)}
+  .choice-row .choice-body{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}
+  .dropzone{display:flex;flex-direction:column;align-items:center;gap:8px;padding:30px 20px;text-align:center;border-style:dashed}
+  .drop-icon{width:44px;height:44px;border-radius:12px;background:var(--action-soft);color:var(--action);display:inline-flex;align-items:center;justify-content:center}
+  .details{margin-top:10px;font-size:12.5px;color:var(--muted)}
+  .details summary{cursor:pointer;color:var(--action);font-weight:600}
+  .details p{margin:8px 0 0}
+
+  /* Summary checklist */
+  .status-card{padding:16px 18px;border-radius:13px;border:1px solid var(--edge);background:var(--raised);margin-bottom:16px}
+  .status-head{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+  .status-note{margin:0;font-size:12.5px;color:var(--muted)}
+  .checklist{margin-bottom:14px}
+  .checklist h2{font-size:15px;font-weight:600;margin-bottom:12px;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+  .h2-sub{font-size:11.5px;font-weight:400;color:var(--muted);font-family:'Inter',sans-serif}
+  .rows{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+  .row{display:flex;align-items:center;gap:12px;padding:11px 0;border-top:1px solid var(--edge)}
+  .row:first-child{border-top:0}
+  .row-ico{width:32px;height:32px;border-radius:9px;background:var(--hover);color:var(--muted);display:inline-flex;align-items:center;justify-content:center;flex:none}
+  .row-ico.ok{background:var(--success-soft);color:var(--success)}
+  .row-ico.warm{background:var(--action-soft);color:var(--action)}
+  .row-body{flex:1;min-width:0}
+  .row-title{font-weight:600;font-size:13px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .row-sub{margin:1px 0 0;font-size:12px;color:var(--muted);line-height:1.45}
+  .row-sub code{background:transparent;padding:0}
+  .row-actions{flex:none}
+
+  /* Steps list (telegram) */
+  .step-list{list-style:none;margin:0 0 16px;padding:0;display:flex;flex-direction:column;gap:10px}
+  .step-list li{display:flex;gap:10px;align-items:flex-start;font-size:13px}
+  .step-list .num{width:22px;height:22px;border-radius:50%;background:var(--action-soft);color:var(--action);display:inline-flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:700;flex:none}
+  .test-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:6px}
+  .test-status{font-size:12.5px;color:var(--success);font-weight:500}
+  .test-status.pending{color:var(--muted)}
+
+  /* Notes drawer */
+  .notes{position:fixed;top:64px;right:16px;width:320px;max-height:calc(100vh - 96px);overflow:auto;background:var(--raised);border:1px solid var(--action-edge);border-radius:13px;padding:16px;box-shadow:var(--shadow);z-index:40}
+  .notes[hidden]{display:none}
+  .notes-head{display:flex;flex-direction:column;gap:2px;margin-bottom:10px}
+  .notes-head strong{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--action)}
+  .notes-head span{font-size:12px;color:var(--primary);font-weight:600}
+  .notes ul{margin:0;padding-left:16px;display:flex;flex-direction:column;gap:8px;font-size:12px;color:var(--detail);line-height:1.5}
+
+  /* Prototype controls */
+  .proto{position:fixed;right:16px;bottom:16px;z-index:50;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+  .proto-panel{width:270px;background:var(--raised);border:1px dashed var(--action);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px;box-shadow:var(--shadow)}
+  .proto-panel[hidden]{display:none}
+  .proto-field{display:flex;flex-direction:column;gap:4px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+  .proto-field select{background:var(--surface);border:1px solid var(--edge);border-radius:8px;padding:6px 8px;font-size:12.5px;color:var(--primary);text-transform:none;letter-spacing:0}
+  .proto-check{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--primary);cursor:pointer}
+  .proto-check input{accent-color:var(--action)}
+  .proto-toggle{border:1px dashed var(--action);background:var(--raised);color:var(--action);font-size:11.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;border-radius:99px;padding:7px 14px}
+  .proto-toggle:hover{background:var(--action-soft)}
+
+  /* App mock — mirrors the real shell (Navbar + WikiWorld /wiki/:mundo) */
+  .appmock{min-height:100vh;background:var(--surface)}
+  .navbar{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:16px;height:56px;padding:0 20px;border-bottom:1px solid var(--edge);background:var(--surface)}
+  .nav-inner{width:100%;max-width:1280px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:16px}
+  .nav-left{display:flex;align-items:center;gap:18px;min-width:0}
+  .nav-wordmark{background:transparent;border:0;padding:0;font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:16px;letter-spacing:.14em;text-transform:uppercase;color:var(--action)}
+  html[data-theme="light"] .nav-wordmark{color:var(--muted)}
+  .nav-links{display:flex;align-items:center;gap:4px}
+  .nav-link{font-size:13px;font-weight:700;padding:6px 14px;border-radius:99px;color:var(--primary);background:transparent;border:0}
+  .nav-link:hover{background:var(--hover)}
+  .nav-link.active{background:var(--action);color:var(--action-text)}
+  .nav-right{display:flex;align-items:center;gap:8px}
+  .world-selector{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:600;padding:6px 11px;border-radius:9px;border:1px solid var(--edge);background:var(--raised);color:var(--primary);text-transform:capitalize}
+  .world-selector:hover{border-color:var(--muted)}
+  .nav-icon-btn{width:32px;height:32px;border-radius:9px;border:0;background:transparent;color:var(--muted);display:inline-flex;align-items:center;justify-content:center}
+  .nav-icon-btn:hover{background:var(--hover);color:var(--primary)}
+  .config-pill{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:600;padding:6px 12px;border-radius:99px;border:1px solid var(--action-edge);background:var(--action-soft);color:var(--action);white-space:nowrap}
+  .config-pill:hover{border-color:var(--action)}
+  .config-pill.complete{border-color:var(--success);background:var(--success-soft);color:var(--success)}
+  .config-pill .pill-dot{width:7px;height:7px;border-radius:50%;background:var(--action)}
+  .config-pill.complete .pill-dot{background:var(--success)}
+  .avatar{width:30px;height:30px;border-radius:50%;background:var(--hover);border:1px solid var(--edge);display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700}
+  .wiki-main{max-width:1280px;margin:0 auto;padding:32px 16px 90px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+  .handoff{grid-column:1/-1}
+  .handoff-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+  .handoff h2{font-size:17px;font-weight:600;margin:0}
+  .handoff-world{font-size:13px;color:var(--muted);margin:4px 0 0;text-transform:capitalize}
+  .handoff-intro{font-size:14px;color:var(--muted);margin:12px 0 0}
+  .handoff-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:20px}
+  .handoff-tile{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:16px;border-radius:10px;border:1px solid var(--edge);background:var(--surface)}
+  .handoff-tile p{margin:0;font-size:12.5px;color:var(--muted);line-height:1.45}
+  .section-card{display:flex;flex-direction:column;gap:12px;padding:20px;border-radius:12px;border:1px solid var(--edge);background:var(--raised);text-align:left;color:var(--primary);transition:border-color .15s,background .15s}
+  .section-card:hover{border-color:var(--action-edge);background:var(--hover)}
+  .section-card-icon{height:128px;display:flex;align-items:center;justify-content:center;border-radius:9px;background:var(--surface);color:var(--action)}
+  .section-card-icon .icon{width:48px;height:48px;stroke-width:1.4}
+  .section-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .section-card h3{font-family:'Space Grotesk',sans-serif;font-size:17px;font-weight:600;margin:0}
+  .section-card p{margin:0;font-size:12.5px;color:var(--muted)}
+  .section-card-hint{font-size:11px;color:var(--action)}
+
+  @media (max-width:920px){
+    .app{grid-template-columns:1fr}
+    .rail{position:static;height:auto;border-right:0;border-bottom:1px solid var(--edge);padding:16px 18px;gap:14px}
+    .rail .rail-group:nth-of-type(2){display:none}
+    .rail-note{display:none}
+    .steps{flex-direction:row;flex-wrap:wrap;gap:4px}
+    .step-label{white-space:normal}
+    .stage{padding:28px 18px 96px}
+    .grid-3,.grid-2{grid-template-columns:1fr 1fr}
+    .choice-grid{grid-template-columns:1fr}
+    .words-grid{grid-template-columns:1fr 1fr}
+    .notes{left:12px;right:12px;width:auto;top:auto;bottom:70px;max-height:50vh}
+    .wiki-main{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .handoff-grid{grid-template-columns:1fr}
+    .nav-links{display:none}
+    .config-pill{font-size:11px;padding:5px 9px}
+  }
+</style>
+</head>
+<body>
+  <div class="app" id="app">
+    <aside class="rail" id="rail" aria-label="Progreso de la configuración"></aside>
+    <main class="stage">
+      <div class="wrap" id="stage"></div>
+    </main>
+  </div>
+  <aside class="notes" id="notes" hidden></aside>
+  <div class="proto">
+    <div class="proto-panel" id="proto-panel" hidden>
+      <label class="proto-field">Pantalla
+        <select id="proto-screen"></select>
+      </label>
+      <label class="proto-check"><input type="checkbox" id="proto-notes" /> Notas de diseño</label>
+      <label class="proto-check"><input type="checkbox" id="proto-light" /> Tema claro</label>
+    </div>
+    <button class="proto-toggle" type="button" data-action="toggle-proto">Prototipo</button>
+  </div>
+  <noscript>Este prototipo necesita JavaScript para funcionar.</noscript>
+<script>
+(function () {
+  'use strict';
+
+  var ICONS = {
+    eye: '<path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+    eyeOff: '<path d="M3 3l18 18"/><path d="M10.6 6.1A10.8 10.8 0 0 1 12 6c6.5 0 10 6 10 6a17.6 17.6 0 0 1-3.2 3.9"/><path d="M6.5 7.6C4 9.3 2 12 2 12s3.5 6.5 10 6.5c1.5 0 2.9-.3 4.1-.8"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
+    check: '<path d="M4 12.5l5 5L20 6.5"/>',
+    globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18Z"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/>',
+    folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
+    sparkles: '<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8Z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9Z"/>',
+    send: '<path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4Z"/>',
+    cloud: '<path d="M7 18a5 5 0 0 1-.8-9.9A6 6 0 0 1 18 9.5a4.5 4.5 0 0 1-.5 8.5Z"/>',
+    arrowRight: '<path d="M5 12h14"/><path d="M13 6l6 6-6 6"/>',
+    copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
+    download: '<path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 21h16"/>',
+    lock: '<rect x="4" y="11" width="16" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+    map: '<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2Z"/><path d="M9 4v14"/><path d="M15 6v14"/>',
+    chevronDown: '<path d="M6 9l6 6 6-6"/>',
+    moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z"/>'
+  };
+
+  function icon(name, extraClass) {
+    return '<svg class="icon ' + (extraClass || '') + '" aria-hidden="true" viewBox="0 0 24 24">' + (ICONS[name] || '') + '</svg>';
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function slug(v) {
+    return String(v || '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  }
+
+  var RECOVERY_WORDS = ['faro', 'colina', 'sendero', 'bronce', 'mapa', 'río', 'farol', 'tintero', 'brújula', 'leyenda', 'roble', 'estrella'];
+
+  var REQUIRED_STEPS = [
+    { id: 'welcome', label: 'Bienvenida e idioma' },
+    { id: 'account', label: 'Tu cuenta' },
+    { id: 'folder', label: 'Dónde viven tus mundos' },
+    { id: 'world', label: 'Tu primer mundo' }
+  ];
+
+  var OPTIONAL_ORDER = ['ai', 'telegram', 'backup'];
+  var OPTIONAL_META = {
+    ai: {
+      label: 'Asistente',
+      title: 'Asistente de Demiurgos',
+      desc: 'Conversa con tu mundo y pídele que escriba contigo. Requiere un modelo que entienda texto e imágenes.',
+      icon: 'sparkles'
+    },
+    telegram: {
+      label: 'Telegram',
+      title: 'Telegram',
+      desc: 'Envíate ideas desde el teléfono y que aparezcan en Demiurgos.',
+      icon: 'send'
+    },
+    backup: {
+      label: 'Respaldo',
+      title: 'Respaldo',
+      desc: 'Una copia de seguridad de tus mundos y ajustes en una carpeta sincronizada.',
+      icon: 'cloud'
+    }
+  };
+
+  var SCREEN_OPTIONS = [
+    ['welcome', '1 · Bienvenida e idioma'],
+    ['account', '2 · Tu cuenta'],
+    ['words', '2b · Palabras de recuperación'],
+    ['folder', '3 · Dónde viven tus mundos'],
+    ['restart', '3b · Reinicio pendiente'],
+    ['world', '4 · Tu primer mundo'],
+    ['summary', '5 · Resumen: Lo esencial está listo'],
+    ['ai', 'Opcional · Asistente'],
+    ['telegram', 'Opcional · Telegram'],
+    ['backup', 'Opcional · Respaldo'],
+    ['wiki', 'App: Mi mundo (después del onboarding)'],
+    ['existing', 'Rama: reinstalación con datos'],
+    ['existing-pick', 'Rama: reinstalación → carpeta nueva']
+  ];
+
+  var SCREEN_TITLES = {};
+  SCREEN_OPTIONS.forEach(function (o) { SCREEN_TITLES[o[0]] = o[1]; });
+
+  var LANGUAGE_OPTIONS = [
+    { value: 'es', label: 'Español' },
+    { value: 'en', label: 'English' }
+  ];
+  function languageLabel(code) {
+    for (var i = 0; i < LANGUAGE_OPTIONS.length; i++) {
+      if (LANGUAGE_OPTIONS[i].value === code) return LANGUAGE_OPTIONS[i].label;
+    }
+    return code;
+  }
+
+  /* Same ISO 3166-1 alpha-2 list the app ships in frontend/src/lib/regionOptions.ts. */
+  var REGION_CODES = [
+    'AD', 'AE', 'AF', 'AG', 'AI', 'AL', 'AM', 'AO', 'AQ', 'AR', 'AS', 'AT', 'AU', 'AW', 'AX', 'AZ',
+    'BA', 'BB', 'BD', 'BE', 'BF', 'BG', 'BH', 'BI', 'BJ', 'BL', 'BM', 'BN', 'BO', 'BQ', 'BR', 'BS',
+    'BT', 'BV', 'BW', 'BY', 'BZ', 'CA', 'CC', 'CD', 'CF', 'CG', 'CH', 'CI', 'CK', 'CL', 'CM', 'CN',
+    'CO', 'CR', 'CU', 'CV', 'CW', 'CX', 'CY', 'CZ', 'DE', 'DJ', 'DK', 'DM', 'DO', 'DZ', 'EC', 'EE',
+    'EG', 'EH', 'ER', 'ES', 'ET', 'FI', 'FJ', 'FK', 'FM', 'FO', 'FR', 'GA', 'GB', 'GD', 'GE', 'GF',
+    'GG', 'GH', 'GI', 'GL', 'GM', 'GN', 'GP', 'GQ', 'GR', 'GS', 'GT', 'GU', 'GW', 'GY', 'HK', 'HM',
+    'HN', 'HR', 'HT', 'HU', 'ID', 'IE', 'IL', 'IM', 'IN', 'IO', 'IQ', 'IR', 'IS', 'IT', 'JE', 'JM',
+    'JO', 'JP', 'KE', 'KG', 'KH', 'KI', 'KM', 'KN', 'KP', 'KR', 'KW', 'KY', 'KZ', 'LA', 'LB', 'LC',
+    'LI', 'LK', 'LR', 'LS', 'LT', 'LU', 'LV', 'LY', 'MA', 'MC', 'MD', 'ME', 'MF', 'MG', 'MH', 'MK',
+    'ML', 'MM', 'MN', 'MO', 'MP', 'MQ', 'MR', 'MS', 'MT', 'MU', 'MV', 'MW', 'MX', 'MY', 'MZ', 'NA',
+    'NC', 'NE', 'NF', 'NG', 'NI', 'NL', 'NO', 'NP', 'NR', 'NU', 'NZ', 'OM', 'PA', 'PE', 'PF', 'PG',
+    'PH', 'PK', 'PL', 'PM', 'PN', 'PR', 'PS', 'PT', 'PW', 'PY', 'QA', 'RE', 'RO', 'RS', 'RU', 'RW',
+    'SA', 'SB', 'SC', 'SD', 'SE', 'SG', 'SH', 'SI', 'SJ', 'SK', 'SL', 'SM', 'SN', 'SO', 'SR', 'SS',
+    'ST', 'SV', 'SX', 'SY', 'SZ', 'TC', 'TD', 'TF', 'TG', 'TH', 'TJ', 'TK', 'TL', 'TM', 'TN', 'TO',
+    'TR', 'TT', 'TV', 'TW', 'TZ', 'UA', 'UG', 'UM', 'US', 'UY', 'UZ', 'VA', 'VC', 'VE', 'VG', 'VI',
+    'VN', 'VU', 'WF', 'WS', 'YE', 'YT', 'ZA', 'ZM', 'ZW'
+  ];
+  var regionLabelCache = {};
+  function regionLabel(code) {
+    if (regionLabelCache[code]) return regionLabelCache[code];
+    var label = code;
+    var Ctor = (typeof Intl !== 'undefined' && Intl.DisplayNames) ? Intl.DisplayNames : null;
+    if (typeof Ctor === 'function') {
+      try {
+        var names = new Ctor(['es'], { type: 'region' });
+        var name = names.of(code);
+        if (name && name.toUpperCase() !== code) label = name + ' (' + code + ')';
+      } catch (e) { /* keep raw code */ }
+    }
+    regionLabelCache[code] = label;
+    return label;
+  }
+  function regionOptionsHtml(selected) {
+    var codes = {};
+    REGION_CODES.forEach(function (c) { codes[c] = true; });
+    var stored = String(selected || '').trim().toUpperCase();
+    if (stored) codes[stored] = true;
+    var list = Object.keys(codes).map(function (code) {
+      return { value: code, label: regionLabel(code) };
+    });
+    list.sort(function (a, b) { return a.label.localeCompare(b.label, 'es'); });
+    var opts = '<option value=""' + (stored ? '' : ' selected') + '>Sin especificar</option>';
+    opts += list.map(function (o) {
+      return '<option value="' + esc(o.value) + '"' + (o.value === stored ? ' selected' : '') + '>' + esc(o.label) + '</option>';
+    }).join('');
+    return opts;
+  }
+
+  /* Same curated fallback the app uses when Intl.supportedValuesOf is missing. */
+  var FALLBACK_TIMEZONES = [
+    'UTC',
+    'Africa/Cairo', 'Africa/Johannesburg',
+    'America/Argentina/Buenos_Aires', 'America/Bogota', 'America/Chicago', 'America/Los_Angeles',
+    'America/Mexico_City', 'America/New_York', 'America/Phoenix', 'America/Sao_Paulo', 'America/Santiago',
+    'America/Toronto', 'America/Montevideo', 'America/Lima', 'America/Caracas', 'America/Guatemala',
+    'America/Panama', 'America/Santo_Domingo', 'America/La_Paz', 'America/Asuncion',
+    'Asia/Dubai', 'Asia/Hong_Kong', 'Asia/Kolkata', 'Asia/Seoul', 'Asia/Shanghai', 'Asia/Singapore',
+    'Asia/Tokyo',
+    'Atlantic/Canary',
+    'Australia/Melbourne', 'Australia/Sydney',
+    'Europe/Amsterdam', 'Europe/Berlin', 'Europe/Brussels', 'Europe/Lisbon', 'Europe/London',
+    'Europe/Madrid', 'Europe/Paris', 'Europe/Rome', 'Europe/Stockholm', 'Europe/Warsaw', 'Europe/Zurich',
+    'Pacific/Auckland'
+  ];
+  function supportedTimeZones() {
+    var intl = (typeof Intl !== 'undefined') ? Intl : null;
+    if (intl && typeof intl.supportedValuesOf === 'function') {
+      try {
+        var zones = intl.supportedValuesOf('timeZone');
+        if (zones && zones.length > 0) return zones;
+      } catch (e) { /* fall through */ }
+    }
+    return FALLBACK_TIMEZONES;
+  }
+  function timeZoneLabel(zone) {
+    var city = zone.split('/').pop().replace(/_/g, ' ');
+    return city === zone ? zone : zone + ' - ' + city;
+  }
+  var timeZoneCache = null;
+  function timeZoneGroups(current) {
+    var zones = { UTC: true };
+    var base = timeZoneCache || (timeZoneCache = supportedTimeZones());
+    base.forEach(function (z) { zones[z] = true; });
+    var stored = String(current || '').trim();
+    if (stored) zones[stored] = true;
+    var map = {};
+    Object.keys(zones).sort().forEach(function (z) {
+      var slash = z.indexOf('/');
+      var area = slash === -1 ? 'Otros' : z.slice(0, slash);
+      if (!map[area]) map[area] = [];
+      map[area].push(z);
+    });
+    return Object.keys(map).sort().map(function (area) {
+      return { area: area, zones: map[area] };
+    });
+  }
+  function timezoneOptionsHtml(selected) {
+    return timeZoneGroups(selected).map(function (g) {
+      return '<optgroup label="' + esc(g.area) + '">' + g.zones.map(function (z) {
+        return '<option value="' + esc(z) + '"' + (z === selected ? ' selected' : '') + '>' + esc(timeZoneLabel(z)) + '</option>';
+      }).join('') + '</optgroup>';
+    }).join('');
+  }
+
+  var detectedTz = 'UTC';
+  try {
+    detectedTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch (e) { /* keep UTC */ }
+
+  var state = {
+    screen: 'welcome',
+    theme: 'dark',
+    notes: false,
+    mode: 'fresh',
+    completed: false,
+    username: '',
+    password: '',
+    showPassword: false,
+    showAiKey: false,
+    savedWords: false,
+    lang: { ui: 'es', conversation: '', content: '', region: '', tz: detectedTz },
+    folder: '/home/tu-usuario/Documentos/MisMundos',
+    folderEditing: false,
+    folderDraft: '',
+    worldChoice: 'create',
+    worldName: '',
+    packageName: '',
+    loreSkeleton: true,
+    optional: { ai: 'pending', telegram: 'pending', backup: 'pending' },
+    aiTested: false,
+    aiUrl: 'http://localhost:11434',
+    aiKey: '',
+    telegramCode: '',
+    backupPath: '',
+    protoOpen: false,
+    handoffDismissed: false
+  };
+
+  function seedDemo() {
+    if (!String(state.username || '').trim()) state.username = 'miguel';
+    if (!String(state.worldName || '').trim()) state.worldName = 'eldoria';
+  }
+
+  function eyebrow(text) {
+    return '<div class="eyebrow"><span class="eyebrow-dot"></span>' + esc(text) + '</div>';
+  }
+
+  function eyeButton(targetId, pressed) {
+    return '<button class="eye" type="button" data-action="toggle-pass" data-target="' + targetId + '" aria-label="' + (pressed ? 'Ocultar contraseña' : 'Mostrar contraseña') + '" aria-pressed="' + (pressed ? 'true' : 'false') + '">' + icon(pressed ? 'eyeOff' : 'eye') + '</button>';
+  }
+
+  function fieldSelect(label, id, options, selected) {
+    var opts = options.map(function (o) {
+      var value = typeof o === 'string' ? o : o.value;
+      var text = typeof o === 'string' ? o : o.label;
+      return '<option value="' + esc(value) + '"' + (value === selected ? ' selected' : '') + '>' + esc(text) + '</option>';
+    }).join('');
+    return '<div class="field"><label for="' + id + '">' + esc(label) + '</label><select id="' + id + '">' + opts + '</select></div>';
+  }
+
+  function fieldWithOptions(label, id, optionsHtml) {
+    return '<div class="field"><label for="' + id + '">' + esc(label) + '</label><select id="' + id + '">' + optionsHtml + '</select></div>';
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Rail                                                                */
+  /* ------------------------------------------------------------------ */
+
+  function railModel() {
+    var inExisting = state.mode === 'existing' || state.screen === 'existing';
+    if (inExisting) {
+      var items = [];
+      var idx = 0, total = 2, pct = 25;
+      if (state.screen === 'existing') {
+        items.push({ label: 'Tus datos', state: 'current' });
+        items.push({ label: 'Tu mundo', state: 'todo' });
+        idx = 0; total = 2; pct = 25;
+      } else if (state.screen === 'existing-pick') {
+        items.push({ label: 'Tus datos', state: 'done' });
+        items.push({ label: 'Carpeta nueva', state: 'current' });
+        idx = 1; total = 3; pct = 55;
+      } else if (state.screen === 'restart') {
+        items.push({ label: 'Tus datos', state: 'done' });
+        items.push({ label: 'Carpeta nueva', state: 'done' });
+        items.push({ label: 'Reinicio', state: 'current' });
+        idx = 2; total = 3; pct = 85;
+      } else {
+        items.push({ label: 'Tus datos', state: 'current' });
+        items.push({ label: 'Tu mundo', state: 'todo' });
+      }
+      return {
+        label: 'Paso ' + (idx + 1) + ' de ' + total,
+        sub: 'Instalación anterior',
+        pct: pct,
+        groups: [{ title: 'Tus datos anteriores', items: items }]
+      };
+    }
+
+    var map = { welcome: 0, account: 1, words: 1, folder: 2, restart: 2, world: 3, summary: 4, ai: 4, telegram: 4, backup: 4, wiki: 4 };
+    var stepIdx = map[state.screen] == null ? 0 : map[state.screen];
+    var completed = state.completed || stepIdx >= 4;
+    var req = REQUIRED_STEPS.map(function (s, i) {
+      return {
+        label: s.label,
+        state: completed || i < stepIdx ? 'done' : i === stepIdx ? 'current' : 'todo'
+      };
+    });
+    var configuredCount = OPTIONAL_ORDER.filter(function (k) { return state.optional[k] === 'configured'; }).length;
+    var opt = OPTIONAL_ORDER.map(function (k) {
+      var isConfigured = state.optional[k] === 'configured';
+      var isCurrent = state.screen === k;
+      return {
+        label: OPTIONAL_META[k].label,
+        state: isConfigured ? 'configured' : isCurrent ? 'current' : 'todo'
+      };
+    });
+    return {
+      label: completed ? 'Requerido completo' : 'Paso ' + (stepIdx + 1) + ' de 4',
+      sub: completed ? configuredCount + ' de 3 opcionales' : '~3 minutos',
+      pct: completed ? 100 : Math.round(((stepIdx + 0.5) / 4) * 100),
+      groups: [
+        { title: 'Requerido', items: req },
+        { title: 'Opcional · no bloquea nada', items: opt }
+      ]
+    };
+  }
+
+  function railHtml() {
+    var m = railModel();
+    var groups = m.groups.map(function (g) {
+      var items = g.items.map(function (it) {
+        var mark = (it.state === 'done' || it.state === 'configured') ? icon('check') : '';
+        var badge = it.state === 'configured' ? '<span class="step-tag">Listo</span>' : '';
+        return '<li class="step ' + it.state + '"><span class="step-dot">' + mark + '</span><span class="step-label">' + esc(it.label) + '</span>' + badge + '</li>';
+      }).join('');
+      return '<div class="rail-group"><div class="rail-group-title">' + esc(g.title) + '</div><ol class="steps">' + items + '</ol></div>';
+    }).join('');
+    return '' +
+      '<div class="rail-brand"><span class="brand-mark">' + icon('sparkles') + '</span><div><div class="brand-name">Demiurgos</div><div class="brand-sub">Configuración inicial</div></div></div>' +
+      '<div class="rail-progress"><div class="rail-progress-row"><strong>' + esc(m.label) + '</strong><span>' + esc(m.sub) + '</span></div><div class="progress-track"><div class="progress-fill" style="width:' + m.pct + '%"></div></div></div>' +
+      groups +
+      '<p class="rail-note">' + icon('lock') + '<span>Tu avance se guarda en esta instalación. Puedes cerrar y continuar después.</span></p>';
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Design notes                                                        */
+  /* ------------------------------------------------------------------ */
+
+  var NOTES = {
+    welcome: [
+      'El título deja de ser «Bienvenida a Demiurgos»: la bienvenida es una acción («Configura Demiurgos en 3 minutos»), no un estado que parece indicar que ya está todo configurado.',
+      'La pantalla muestra el mapa completo antes del primer dato: 3 pasos requeridos más 3 opcionales. El usuario sabe cuánto falta y qué puede omitir.',
+      'Se conservan los tres dominios de idioma (interfaz, conversación, contenido) de OC3, agrupados, con etiquetas neutras («Español», «Igual que la interfaz») y sin variantes regionales en la interfaz.',
+      'Región y zona horaria usan los listados completos que ya usa LocaleForm: ISO 3166-1 (≈250 regiones, etiquetas con Intl.DisplayNames) e IANA completo (≈400 zonas vía Intl.supportedValuesOf, agrupadas por área), con la zona detectada del navegador como valor inicial.',
+      'El avance se guarda solo y se dice en la barra lateral: el usuario puede cerrar y retomar, que es justo lo que el usuario beta no supo.'
+    ],
+    account: [
+      'El campo de contraseña incorpora el botón de ojo (feedback beta). El mismo componente se reutiliza en la clave de API del Asistente y en el login.',
+      'Tres líneas explican por qué existe la cuenta y qué pasa si no se pone contraseña, sin jerga («bóveda», «principal local»).',
+      'Aviso anticipado de las palabras de recuperación antes de crear la cuenta, para que nadie se sorprenda después.'
+    ],
+    words: [
+      'Palabras de recuperación en grilla numerada, con copiar y descargar .txt.',
+      'La confirmación es un checkbox explícito que habilita «Continuar»: es el único paso irreversible del onboarding.',
+      'Se mantiene el aviso de que se muestran una sola vez y de que sin ellas no hay recuperación.'
+    ],
+    folder: [
+      'La carpeta recomendada es la acción primaria; cambiarla queda como secundaria y muestra espacio libre y permisos, no solo la ruta.',
+      'Se explica que es una carpeta normal de la computadora y que nada sale de ella sin pedirlo.',
+      'Cambiar la carpeta no abandona el wizard: pasa a un estado de reinicio con el avance visible.'
+    ],
+    restart: [
+      'El reinicio es un paso del mismo wizard: mantiene la barra de progreso y aclara que el avance no se pierde.',
+      'Reemplaza al texto técnico de DEMIURGOS_DATA_ROOT como único mensaje; los casos de entorno siguen disponibles como aviso secundario en la implementación real.'
+    ],
+    world: [
+      'Crear e importar tienen la misma jerarquía: dos tarjetas de decisión, no un formulario y una sección aparte.',
+      'La estructura Lore se describe en lenguaje humano y se explica qué crea (carpetas vacías, sin contenido inventado).',
+      'El nombre se normaliza en pantalla (minúsculas) para que el usuario vea dónde se creará la carpeta.'
+    ],
+    summary: [
+      'Punto de salida explícito y honesto: «Lo esencial está listo». Antes, el hero «Tu mundo está listo» aparecía con 3 capacidades pendientes y sin explicación.',
+      'Dos bloques separados: Requerido 4/4 (todo en verde) y Opcional 0/3. El usuario ve exactamente qué falta y que lo pendiente no bloquea.',
+      'Cada opcional dice para qué sirve y ofrece «Configurar ahora»: se elimina el callejón «se retoma desde el Perfil».',
+      'El estado se resume en dos píldoras; el detalle de cada paso muestra el valor real elegido.'
+    ],
+    ai: [
+      'El campo de clave de API también tiene ojo (feedback beta).',
+      '«Probar conexión» antes de guardar: el estado configurado solo existe si la prueba pasa (coherente con OC14/OC15).',
+      'La opción local (Ollama) está primero; el usuario entiende que no necesita clave para el modelo local.'
+    ],
+    telegram: [
+      'Cada opcional es una pantalla propia con su paso a paso y la salida «Más tarde», que vuelve al resumen sin sentirse un error.'
+    ],
+    backup: [
+      'Aclara que las claves y contraseñas nunca se incluyen en el respaldo (OC24).',
+      'La carpeta sincronizada es una ruta común; el cliente de sincronización lo elige el usuario (OC10).'
+    ],
+    wiki: [
+      'Este mock reproduce el shell real: Navbar global (wordmark, Taller de Herramientas / Taller de Ideas / Taller de Mundo, selector de mundo, tema y avatar) y la página /wiki/:mundo con el hero FirstValueHandoff y las tarjetas Lore, Personajes, Referencias, Relaciones y Canon e Importar / Exportar.',
+      'La única adición al shell es la píldora de estado en la Navbar: «Requerido completo · N opcionales pendientes», clickeable al resumen. El wordmark es una aproximación con texto, no el SVG real.',
+      'El hero «Tu mundo está listo» es el FirstValueHandoff existente y ahora solo aparece cuando lo requerido ya está completo; «Configurar el asistente» lleva al opcional pendiente.'
+    ],
+    existing: [
+      'La rama de reinstalación usa el mismo lenguaje y mapa; ya no se mezcla «Bienvenida a Demiurgos» con «encontramos datos».',
+      'Los datos encontrados se muestran como hechos (ruta, mundos, ideas, último uso) y las dos opciones son tarjetas equivalentes con consecuencias claras.'
+    ],
+    'existing-pick': [
+      'Elegir la carpeta nueva mantiene el mismo patrón de reinicio visible y explica que la carpeta anterior queda intacta.'
+    ]
+  };
+
+  function notesHtml() {
+    var list = NOTES[state.screen] || NOTES.welcome;
+    var items = list.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('');
+    return '<div class="notes-head"><strong>Notas de diseño</strong><span>' + esc(SCREEN_TITLES[state.screen] || '') + '</span></div><ul>' + items + '</ul>';
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Screens                                                             */
+  /* ------------------------------------------------------------------ */
+
+  var screens = {};
+
+  screens.welcome = function () {
+    return '' +
+      '<div class="screen">' +
+        eyebrow('Paso 1 de 4 · Requerido') +
+        '<h1>Configura Demiurgos en 3 minutos</h1>' +
+        '<p class="lead">Demiurgos guarda tus mundos e ideas en esta computadora. Son tuyos: puedes respaldarlos y llevarlos a otra máquina cuando quieras.</p>' +
+        '<form id="form-welcome" class="card">' +
+          '<h2>Idioma y región</h2>' +
+          '<p class="help" style="margin-bottom:14px">Define cómo se muestran fechas, horas y textos. Puedes cambiarlo después en Perfil.</p>' +
+          '<div class="grid grid-3">' +
+            fieldSelect('Idioma de la interfaz', 'lang-ui', LANGUAGE_OPTIONS, state.lang.ui) +
+            fieldSelect('Idioma de conversación', 'lang-conv', [{ value: '', label: 'Igual que la interfaz' }].concat(LANGUAGE_OPTIONS), state.lang.conversation) +
+            fieldSelect('Idioma del contenido', 'lang-content', [{ value: '', label: 'Igual que la interfaz' }].concat(LANGUAGE_OPTIONS), state.lang.content) +
+          '</div>' +
+          '<div class="grid grid-2" style="margin-bottom:0">' +
+            fieldWithOptions('Región', 'lang-region', regionOptionsHtml(state.lang.region)) +
+            fieldWithOptions('Zona horaria', 'lang-tz', timezoneOptionsHtml(state.lang.tz)) +
+          '</div>' +
+          '<p class="help" style="margin:10px 0 0">La región es opcional: solo sugiere valores y nunca cambia el idioma por sí sola. La zona horaria se usa para mostrar fechas y horas.</p>' +
+          '<div class="actions"><button class="btn primary" type="submit">Continuar ' + icon('arrowRight') + '</button></div>' +
+        '</form>' +
+        '<div class="plan-strip">' +
+          '<span class="plan-label">Lo que sigue</span>' +
+          '<span class="plan-step">2 · Tu cuenta</span>' +
+          '<span class="plan-arrow">→</span>' +
+          '<span class="plan-step">3 · Dónde viven tus mundos</span>' +
+          '<span class="plan-arrow">→</span>' +
+          '<span class="plan-step">4 · Tu primer mundo</span>' +
+          '<span class="plan-optional">Después, opcional: Asistente, Telegram y respaldo.</span>' +
+        '</div>' +
+        '<p class="subtle-link"><button class="link" type="button" data-action="go-existing">¿Reinstalaste y tienes datos anteriores? Recupéralos</button></p>' +
+      '</div>';
+  };
+
+  screens.account = function () {
+    return '' +
+      '<div class="screen">' +
+        eyebrow('Paso 2 de 4 · Tu cuenta') +
+        '<h1>Protege tu instalación</h1>' +
+        '<p class="lead">Tu cuenta vive solo en esta computadora. Sin contraseña, cualquiera que use este equipo puede entrar; con contraseña, solo tú.</p>' +
+        '<form id="form-account" class="card">' +
+          '<div class="field"><label for="acc-user">Usuario</label><input id="acc-user" autocomplete="username" placeholder="tu-usuario" value="' + esc(state.username) + '" /></div>' +
+          '<div class="field"><label for="acc-pass">Contraseña (opcional)</label>' +
+            '<div class="input-wrap"><input id="acc-pass" type="' + (state.showPassword ? 'text' : 'password') + '" autocomplete="new-password" placeholder="Déjala vacía para entrar con un solo clic" value="' + esc(state.password) + '" />' + eyeButton('acc-pass', state.showPassword) + '</div>' +
+            '<span class="help">Sin contraseña entras con el botón «Entrar». Con contraseña, nadie más puede abrir tu instalación.</span>' +
+          '</div>' +
+          '<div class="callout">' + icon('lock') + '<p>Al crear la cuenta generaremos tus <strong>palabras de recuperación</strong>. Son la única forma de recuperar el acceso si olvidas la contraseña y se muestran <strong>una sola vez</strong>.</p></div>' +
+          '<div class="actions"><button class="btn primary" type="submit" id="acc-submit"' + (String(state.username).trim() ? '' : ' disabled') + '>Crear cuenta</button></div>' +
+        '</form>' +
+      '</div>';
+  };
+
+  screens.words = function () {
+    var cells = RECOVERY_WORDS.map(function (w, i) {
+      return '<li><span class="word-num">' + (i + 1) + '</span><span class="word-text">' + esc(w) + '</span></li>';
+    }).join('');
+    return '' +
+      '<div class="screen">' +
+        eyebrow('Paso 2 de 4 · Tu cuenta') +
+        '<h1>Guarda tus palabras de recuperación</h1>' +
+        '<p class="lead">Son tu única forma de recuperar la cuenta si olvidas la contraseña. <strong>No se vuelven a mostrar.</strong></p>' +
+        '<div class="card words-card">' +
+          '<ol class="words-grid">' + cells + '</ol>' +
+          '<div class="actions split" style="margin-top:0">' +
+            '<button class="btn secondary" type="button" data-action="copy-words" id="copy-words-btn">' + icon('copy') + 'Copiar</button>' +
+            '<button class="btn secondary" type="button" data-action="download-words">' + icon('download') + 'Descargar .txt</button>' +
+          '</div>' +
+        '</div>' +
+        '<label class="checkbox big"><input type="checkbox" id="words-ok"' + (state.savedWords ? ' checked' : '') + ' /><span>Guardé estas palabras en un lugar seguro, fuera del navegador.</span></label>' +
+        '<div class="actions"><button class="btn primary" type="button" id="words-continue" data-action="words-continue"' + (state.savedWords ? '' : ' disabled') + '>Continuar ' + icon('arrowRight') + '</button></div>' +
+      '</div>';
+  };
+
+  screens.folder = function () {
+    return '' +
+      '<div class="screen">' +
+        eyebrow('Paso 3 de 4 · Tus mundos') +
+        '<h1>Elige dónde viven tus mundos</h1>' +
+        '<p class="lead">Es una carpeta normal de tu computadora: puedes abrirla, respaldarla o llevarla a otra máquina con cualquier herramienta.</p>' +
+        '<div class="card">' +
+          '<div class="folder-path"><span class="folder-ico">' + icon('folder') + '</span><code>' + esc(state.folder) + '</code><span class="chip ok">Recomendada</span></div>' +
+          '<div class="folder-stats">' +
+            '<div><strong>0</strong><span>mundos</span></div>' +
+            '<div><strong>128 GB</strong><span>libres</span></div>' +
+            '<div><strong>Lectura y escritura</strong><span>permisos</span></div>' +
+          '</div>' +
+          '<p class="help">Demiurgos guarda aquí tus mundos, ideas y plantillas. Nada sale de tu computadora sin que lo pidas.</p>' +
+          (state.folderEditing ? (
+            '<div class="folder-edit">' +
+              '<div class="field"><label for="folder-input">Ruta de la carpeta nueva</label><input id="folder-input" spellcheck="false" autocomplete="off" placeholder="/home/tu-usuario/Documentos/MisMundos" value="' + esc(state.folderDraft || state.folder) + '" /></div>' +
+              '<div class="actions split" style="margin-top:14px"><button class="btn ghost" type="button" data-action="cancel-folder-edit">Cancelar</button><button class="btn primary" type="button" data-action="save-folder">Guardar carpeta</button></div>' +
+            '</div>'
+          ) : '') +
+        '</div>' +
+        (state.folderEditing ? '' : (
+          '<div class="actions split">' +
+            '<button class="btn secondary" type="button" data-action="edit-folder">Cambiar carpeta</button>' +
+            '<button class="btn primary" type="button" data-action="accept-folder">Usar esta carpeta ' + icon('arrowRight') + '</button>' +
+          '</div>'
+        )) +
+      '</div>';
+  };
+
+  screens.restart = function () {
+    var isExisting = state.mode === 'existing';
+    return '' +
+      '<div class="screen">' +
+        eyebrow(isExisting ? 'Carpeta nueva' : 'Paso 3 de 4 · Tus mundos') +
+        '<h1>Reinicia Demiurgos para usar la carpeta nueva</h1>' +
+        '<p class="lead">La carpeta nueva ya quedó guardada. Demiurgos la leerá al reiniciarse y <strong>tu avance no se pierde</strong>.</p>' +
+        '<div class="card">' +
+          '<div class="kv"><span class="kv-key">Carpeta nueva</span><code class="kv-val">' + esc(state.folder) + '</code></div>' +
+          '<p class="help">Los mundos se crean siempre en la carpeta que Demiurgos tiene abierta, por eso hace falta reiniciar antes de continuar.</p>' +
+          '<div class="actions"><button class="btn primary" type="button" data-action="restart-done">Reiniciar y continuar</button></div>' +
+        '</div>' +
+      '</div>';
+  };
+
+  screens.world = function () {
+    var isCreate = state.worldChoice !== 'import';
+    var createDisabled = isCreate && !String(state.worldName).trim();
+    var importDisabled = !isCreate && !state.packageName;
+    return '' +
+      '<div class="screen">' +
+        eyebrow('Paso 4 de 4 · Tu primer mundo') +
+        '<h1>Crea tu primer mundo</h1>' +
+        '<p class="lead">Un mundo es donde viven tus fichas, lugares e ideas. Puedes crear uno nuevo o traer uno que ya tengas.</p>' +
+        '<div class="choice-grid">' +
+          '<label class="choice-card' + (isCreate ? ' selected' : '') + '"><input type="radio" name="world-mode" value="create"' + (isCreate ? ' checked' : '') + ' /><span class="choice-ico">' + icon('sparkles') + '</span><span class="choice-title">Crear mundo nuevo</span><span class="choice-desc">Empiezas con la estructura recomendada, lista para escribir.</span></label>' +
+          '<label class="choice-card' + (!isCreate ? ' selected' : '') + '"><input type="radio" name="world-mode" value="import"' + (!isCreate ? ' checked' : '') + ' /><span class="choice-ico">' + icon('folder') + '</span><span class="choice-title">Importar paquete (.zip)</span><span class="choice-desc">Trae un mundo exportado de Demiurgos con todo su contenido.</span></label>' +
+        '</div>' +
+        (isCreate ? (
+          '<div class="card">' +
+            '<div class="field"><label for="world-name">Nombre del mundo</label><input id="world-name" placeholder="mi-mundo" value="' + esc(state.worldName) + '" /></div>' +
+            '<p class="help" style="margin-bottom:12px">Se creará la carpeta <code>' + esc(slug(state.worldName) || 'mi-mundo') + '</code> dentro de <code>' + esc(state.folder) + '</code>.</p>' +
+            '<label class="checkbox" style="margin:0"><input type="checkbox" id="world-lore"' + (state.loreSkeleton ? ' checked' : '') + ' /><span>Crear la estructura Lore recomendada</span></label>' +
+            '<details class="details"><summary>¿Qué incluye?</summary><p>Crea carpetas vacías para <code>reglas</code>, <code>lugares</code>, <code>culturas</code>, <code>criaturas</code>, <code>facciones</code>, <code>artefactos</code> e <code>historia</code>. No inventa contenido: solo deja el espacio listo.</p></details>' +
+          '</div>'
+        ) : (
+          '<div class="card dropzone">' +
+            '<div class="drop-icon">' + icon('folder') + '</div>' +
+            '<strong>Arrastra el paquete .zip aquí</strong>' +
+            '<span class="help">o</span>' +
+            '<button class="btn secondary" type="button" data-action="pick-package">Elegir archivo…</button>' +
+            '<p class="help">' + esc(state.packageName || 'Ningún archivo elegido') + '</p>' +
+          '</div>'
+        )) +
+        '<div class="actions">' +
+          '<button class="btn primary" type="button" id="world-primary" data-action="world-submit"' + (createDisabled || importDisabled ? ' disabled' : '') + '>' + (isCreate ? 'Crear mundo' : 'Importar mundo') + '</button>' +
+        '</div>' +
+      '</div>';
+  };
+
+  screens.summary = function () {
+    var configuredCount = OPTIONAL_ORDER.filter(function (k) { return state.optional[k] === 'configured'; }).length;
+    var pending = OPTIONAL_ORDER.length - configuredCount;
+    var username = state.username || 'miguel';
+    var worldName = state.worldName || 'eldoria';
+
+    function reqRow(ico, title, sub) {
+      return '<li class="row"><span class="row-ico ok">' + icon(ico) + '</span><div class="row-body"><div class="row-title">' + title + '</div><div class="row-sub">' + sub + '</div></div><span class="chip ok">Listo</span></li>';
+    }
+
+    var reqRows =
+      reqRow('globe', 'Idioma y región', esc(languageLabel(state.lang.ui)) + (state.lang.region ? ' · ' + esc(regionLabel(state.lang.region)) : '') + ' · ' + esc(state.lang.tz)) +
+      reqRow('user', 'Tu cuenta', 'Usuario: ' + esc(username) + (state.password ? ' · con contraseña' : ' · sin contraseña')) +
+      reqRow('folder', 'Carpeta de mundos', '<code>' + esc(state.folder) + '</code>') +
+      reqRow('map', 'Tu primer mundo', '<code>' + esc(worldName) + '</code> · listo para escribir');
+
+    var optRows = OPTIONAL_ORDER.map(function (k) {
+      var meta = OPTIONAL_META[k];
+      var configured = state.optional[k] === 'configured';
+      return '<li class="row">' +
+        '<span class="row-ico ' + (configured ? 'ok' : 'warm') + '">' + icon(meta.icon) + '</span>' +
+        '<div class="row-body">' +
+          '<div class="row-title">' + esc(meta.title) + ' <span class="chip ' + (configured ? 'ok' : '') + '">' + (configured ? 'Configurado' : 'Pendiente') + '</span></div>' +
+          '<p class="row-sub">' + esc(meta.desc) + '</p>' +
+        '</div>' +
+        '<div class="row-actions"><button class="btn ' + (configured ? 'ghost' : 'secondary') + ' sm" type="button" data-action="go" data-screen="' + k + '">' + (configured ? 'Revisar' : 'Configurar ahora') + '</button></div>' +
+      '</li>';
+    }).join('');
+
+    return '' +
+      '<div class="screen wide">' +
+        eyebrow('Listo para trabajar') +
+        '<h1>Lo esencial está listo</h1>' +
+        '<p class="lead">Ya puedes escribir en tu mundo. Lo opcional queda pendiente y puedes activarlo ahora o cuando quieras desde Perfil → Configuración.</p>' +
+        '<div class="status-card">' +
+          '<div class="status-head"><span class="pill ok">Requerido · 4 de 4</span><span class="pill ' + (pending ? 'warm' : 'ok') + '">Opcional · ' + configuredCount + ' de 3</span></div>' +
+          '<p class="status-note">' + (pending ? 'Lo pendiente no bloquea nada: tu mundo y el editor local ya funcionan.' : 'Toda la configuración inicial está completa.') + '</p>' +
+        '</div>' +
+        '<section class="card checklist">' +
+          '<h2>Requerido</h2>' +
+          '<ul class="rows">' + reqRows + '</ul>' +
+        '</section>' +
+        '<section class="card checklist">' +
+          '<h2>Opcional <span class="h2-sub">Para sacarle más provecho a Demiurgos</span></h2>' +
+          '<ul class="rows">' + optRows + '</ul>' +
+        '</section>' +
+        '<div class="actions"><button class="btn primary" type="button" data-action="enter-world">Entrar a mi mundo ' + icon('arrowRight') + '</button></div>' +
+      '</div>';
+  };
+
+  screens.ai = function () {
+    var tested = state.aiTested;
+    return '' +
+      '<div class="screen">' +
+        eyebrow('Opcional · Asistente de Demiurgos') +
+        '<h1>Conecta el Asistente</h1>' +
+        '<p class="lead">El Asistente lee tu mundo y conversa contigo sobre él. Necesita un modelo que entienda texto e imágenes.</p>' +
+        '<div class="card">' +
+          '<div class="field"><label for="ai-provider">Proveedor</label><select id="ai-provider"><option selected>Ollama (en esta computadora)</option><option>API compatible (remoto)</option></select></div>' +
+          '<div class="field"><label for="ai-url">Dirección del servidor</label><input id="ai-url" value="' + esc(state.aiUrl) + '" spellcheck="false" /></div>' +
+          '<div class="field"><label for="ai-key">Clave de API</label>' +
+            '<div class="input-wrap"><input id="ai-key" type="' + (state.showAiKey ? 'text' : 'password') + '" placeholder="Solo si tu proveedor la pide" value="' + esc(state.aiKey) + '" />' + eyeButton('ai-key', state.showAiKey) + '</div>' +
+            '<span class="help">Se guarda solo en esta instalación y nunca se muestra de nuevo completa.</span>' +
+          '</div>' +
+          '<div class="test-row"><button class="btn secondary" type="button" data-action="test-ai">Probar conexión</button><span class="test-status' + (tested ? '' : ' pending') + '" id="ai-status">' + (tested ? 'Conexión correcta · modelo multimodal detectado' : '') + '</span></div>' +
+        '</div>' +
+        '<div class="actions split">' +
+          '<button class="btn ghost" type="button" data-action="go" data-screen="summary">Volver al resumen</button>' +
+          '<button class="btn primary" type="button" data-action="save-ai"' + (tested ? '' : ' disabled') + '>Guardar configuración</button>' +
+        '</div>' +
+      '</div>';
+  };
+
+  screens.telegram = function () {
+    return '' +
+      '<div class="screen">' +
+        eyebrow('Opcional · Telegram') +
+        '<h1>Captura ideas desde el teléfono</h1>' +
+        '<p class="lead">Envía notas por Telegram y aparecerán como ideas en Demiurgos. Requiere conexión a internet.</p>' +
+        '<div class="card">' +
+          '<ol class="step-list">' +
+            '<li><span class="num">1</span><div>Abre Telegram y busca <code>@DemiurgosBot</code>.</div></li>' +
+            '<li><span class="num">2</span><div>Envía <code>/start</code> para recibir tu código de 6 dígitos.</div></li>' +
+            '<li><span class="num">3</span><div>Escríbelo aquí:</div></li>' +
+          '</ol>' +
+          '<div class="field" style="margin-bottom:0"><label for="tg-code">Código de vinculación</label><input id="tg-code" placeholder="123456" inputmode="numeric" maxlength="6" value="' + esc(state.telegramCode) + '" /></div>' +
+        '</div>' +
+        '<div class="actions split">' +
+          '<button class="btn ghost" type="button" data-action="go" data-screen="summary">Más tarde</button>' +
+          '<button class="btn primary" type="button" data-action="save-telegram"' + (String(state.telegramCode || '').trim().length < 6 ? ' disabled' : '') + '>Vincular Telegram</button>' +
+        '</div>' +
+      '</div>';
+  };
+
+  screens.backup = function () {
+    return '' +
+      '<div class="screen">' +
+        eyebrow('Opcional · Respaldo') +
+        '<h1>Respalda tus mundos y ajustes</h1>' +
+        '<p class="lead">Elige una carpeta sincronizada (Google Drive, Dropbox, OneDrive…). Demiurgos guarda ahí una copia de tus mundos y tu configuración; las claves y contraseñas nunca se incluyen.</p>' +
+        '<div class="card">' +
+          '<div class="field"><label for="backup-path">Carpeta sincronizada</label><input id="backup-path" spellcheck="false" placeholder="/home/tu-usuario/Google Drive/Demiurgos" value="' + esc(state.backupPath) + '" /></div>' +
+          '<p class="help" style="margin-bottom:12px">Puedes cambiarla cuando quieras desde Perfil → Configuración.</p>' +
+          '<label class="checkbox" style="margin:0"><input type="checkbox" id="bk-consent" /><span>Autorizo a Demiurgos a escribir copias en esta carpeta.</span></label>' +
+        '</div>' +
+        '<div class="actions split">' +
+          '<button class="btn ghost" type="button" data-action="go" data-screen="summary">Más tarde</button>' +
+          '<button class="btn primary" type="button" data-action="save-backup">Guardar respaldo</button>' +
+        '</div>' +
+      '</div>';
+  };
+
+  screens.existing = function () {
+    return '' +
+      '<div class="screen">' +
+        eyebrow('Tus datos') +
+        '<h1>Encontramos mundos de Demiurgos en esta computadora</h1>' +
+        '<p class="lead">Parece que reinstalaste Demiurgos o elegiste una carpeta que ya tiene contenido. ¿Qué quieres hacer?</p>' +
+        '<div class="card">' +
+          '<div class="folder-path"><span class="folder-ico">' + icon('folder') + '</span><code>/home/tu-usuario/Documentos/MisMundos</code></div>' +
+          '<div class="folder-stats" style="margin-bottom:8px">' +
+            '<div><strong>3</strong><span>mundos</span></div>' +
+            '<div><strong>12</strong><span>ideas</span></div>' +
+            '<div><strong>18 nov 2026</strong><span>último uso</span></div>' +
+          '</div>' +
+          '<p class="help">No se borra ni se mueve nada.</p>' +
+        '</div>' +
+        '<div class="choice-list">' +
+          '<button class="choice-row" type="button" data-action="existing-use"><span class="choice-ico ok">' + icon('check') + '</span><span class="choice-body"><span class="choice-title">Usar estos datos</span><span class="choice-desc">Abre Demiurgos con tus mundos e ideas existentes. No se borra ni se mueve nada.</span></span>' + icon('arrowRight') + '</button>' +
+          '<button class="choice-row" type="button" data-action="existing-new"><span class="choice-ico">' + icon('folder') + '</span><span class="choice-body"><span class="choice-title">Empezar de cero en otra carpeta</span><span class="choice-desc">Eliges una carpeta nueva; la actual queda intacta.</span></span>' + icon('arrowRight') + '</button>' +
+        '</div>' +
+        '<p class="note-text">No se recuperan el historial de chat, la cuenta local ni las claves del asistente. Puedes cambiar la carpeta más adelante desde Perfil → Mundos.</p>' +
+      '</div>';
+  };
+
+  screens['existing-pick'] = function () {
+    return '' +
+      '<div class="screen">' +
+        eyebrow('Carpeta nueva') +
+        '<h1>Elige la carpeta nueva</h1>' +
+        '<p class="lead">Elige la nueva carpeta y reinicia Demiurgos para empezar de cero. Tu carpeta anterior no se modifica.</p>' +
+        '<div class="card">' +
+          '<div class="field"><label for="folder-input">Ruta de la carpeta nueva</label><input id="folder-input" spellcheck="false" autocomplete="off" placeholder="/home/tu-usuario/Documentos/MisMundos" value="' + esc(state.folderDraft || state.folder) + '" /></div>' +
+          '<p class="help">La carpeta puede no existir todavía: Demiurgos la crea al iniciar.</p>' +
+          '<div class="actions split" style="margin-top:16px"><button class="btn ghost" type="button" data-action="go" data-screen="existing">Volver</button><button class="btn primary" type="button" data-action="save-folder">Usar esta carpeta</button></div>' +
+        '</div>' +
+      '</div>';
+  };
+
+  screens.wiki = function () {
+    var pending = OPTIONAL_ORDER.filter(function (k) { return state.optional[k] !== 'configured'; }).length;
+    var worldName = state.worldName || 'eldoria';
+    var username = state.username || 'miguel';
+    var initial = String(username).slice(0, 1).toUpperCase();
+    var pillText = pending === 0
+      ? 'Configuración completa'
+      : 'Requerido completo · ' + pending + ' opcional' + (pending === 1 ? '' : 'es') + ' pendiente' + (pending === 1 ? '' : 's');
+    var aiConfigured = state.optional.ai === 'configured';
+
+    var hero = state.handoffDismissed ? '' : (
+      '<section class="card handoff" aria-label="Primeros pasos de tu mundo">' +
+        '<div class="handoff-head">' +
+          '<div>' +
+            '<h2>Tu mundo está listo</h2>' +
+            '<p class="handoff-world">' + esc(worldName) + '</p>' +
+          '</div>' +
+          '<button class="btn ghost sm" type="button" data-action="dismiss-handoff">Ahora no</button>' +
+        '</div>' +
+        '<p class="handoff-intro">Elige por dónde empezar. Puedes hacerlo cuando quieras.</p>' +
+        '<div class="handoff-grid">' +
+          '<div class="handoff-tile"><button class="btn secondary sm" type="button">Importar documentos</button><p>Trae tus archivos existentes a este mundo.</p></div>' +
+          '<div class="handoff-tile"><button class="btn secondary sm" type="button">Escribir la primera nota</button><p>Abre el editor de lore y crea tu primer archivo.</p></div>' +
+          '<div class="handoff-tile"><button class="btn secondary sm" type="button" data-action="go" data-screen="ai">' + (aiConfigured ? 'Abrir el asistente' : 'Configurar el asistente') + '</button><p>' + (aiConfigured ? 'El Asistente ya está conectado a tu mundo.' : 'Activa el Asistente IA desde tu perfil.') + '</p></div>' +
+        '</div>' +
+      '</section>'
+    );
+
+    function sectionCard(ico, title, desc, hint) {
+      return '<button class="section-card" type="button">' +
+        '<div class="section-card-icon">' + icon(ico) + '</div>' +
+        '<div class="section-card-head"><h3>' + title + '</h3>' + icon('arrowRight') + '</div>' +
+        '<p>' + desc + '</p>' +
+        (hint ? '<span class="section-card-hint">' + hint + '</span>' : '') +
+      '</button>';
+    }
+
+    return '' +
+      '<div class="appmock">' +
+        '<header class="navbar">' +
+          '<div class="nav-inner">' +
+            '<div class="nav-left">' +
+              '<button class="nav-wordmark" type="button">Demiurgos</button>' +
+              '<nav class="nav-links" aria-label="Navegación principal">' +
+                '<button class="nav-link" type="button">Taller de Herramientas</button>' +
+                '<button class="nav-link" type="button">Taller de Ideas</button>' +
+                '<button class="nav-link" type="button">Taller de Mundo</button>' +
+              '</nav>' +
+            '</div>' +
+            '<div class="nav-right">' +
+              '<button class="world-selector" type="button">' + esc(worldName) + ' ' + icon('chevronDown') + '</button>' +
+              '<button class="config-pill' + (pending === 0 ? ' complete' : '') + '" type="button" data-action="go" data-screen="summary"><span class="pill-dot"></span>' + esc(pillText) + '</button>' +
+              '<button class="nav-icon-btn" type="button" aria-label="Tema">' + icon('moon') + '</button>' +
+              '<span class="avatar" title="' + esc(username) + '">' + esc(initial) + '</span>' +
+            '</div>' +
+          '</div>' +
+        '</header>' +
+        '<main class="wiki-main">' +
+          hero +
+          sectionCard('map', 'Lore', 'Ambientación, reglas del mundo e historia', 'Empieza aquí: crea tu primer archivo') +
+          sectionCard('user', 'Personajes', 'Fichas de personajes y desarrollo', 'Empieza aquí: crea tu primer archivo') +
+          sectionCard('folder', 'Referencias', 'Material de apoyo e investigaciones', 'Empieza aquí: crea tu primer archivo') +
+          sectionCard('globe', 'Relaciones y Canon', 'Grafo de relaciones y gobierno de canon del mundo', '') +
+          sectionCard('download', 'Importar / Exportar mundo', 'Documentos, paquete de mundo y respaldo', '') +
+        '</main>' +
+      '</div>';
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* Render                                                              */
+  /* ------------------------------------------------------------------ */
+
+  function render() {
+    document.documentElement.dataset.theme = state.theme;
+    var isApp = state.screen === 'wiki';
+    document.body.classList.toggle('app-mode', isApp);
+
+    var rail = document.getElementById('rail');
+    rail.hidden = isApp;
+    rail.innerHTML = isApp ? '' : railHtml();
+
+    document.getElementById('stage').innerHTML = screens[state.screen] ? screens[state.screen]() : screens.welcome();
+
+    var notes = document.getElementById('notes');
+    notes.hidden = !state.notes;
+    notes.innerHTML = state.notes ? notesHtml() : '';
+
+    var ps = document.getElementById('proto-screen');
+    if (ps) ps.value = state.screen;
+    var pl = document.getElementById('proto-light');
+    if (pl) pl.checked = state.theme === 'light';
+    var pn = document.getElementById('proto-notes');
+    if (pn) pn.checked = state.notes;
+    var pp = document.getElementById('proto-panel');
+    if (pp) pp.hidden = !state.protoOpen;
+
+    if (typeof window !== 'undefined' && window.scrollTo) window.scrollTo(0, 0);
+  }
+
+  function jumpTo(screen) {
+    state.screen = screen;
+    state.folderEditing = false;
+    if (screen === 'existing' || screen === 'existing-pick') {
+      state.mode = 'existing';
+      state.completed = false;
+    } else if (screen === 'restart') {
+      /* keep whichever mode is active */
+    } else {
+      state.mode = 'fresh';
+    }
+    if (screen === 'summary' || screen === 'ai' || screen === 'telegram' || screen === 'backup' || screen === 'wiki') {
+      state.completed = true;
+      seedDemo();
+    } else {
+      state.completed = false;
+    }
+    if (screen === 'existing-pick') state.folderDraft = state.folder;
+    render();
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Events                                                              */
+  /* ------------------------------------------------------------------ */
+
+  document.addEventListener('click', function (e) {
+    var el = e.target.closest ? e.target.closest('[data-action]') : null;
+    if (!el) return;
+    var action = el.dataset.action;
+
+    switch (action) {
+      case 'toggle-proto': {
+        state.protoOpen = !state.protoOpen;
+        document.getElementById('proto-panel').hidden = !state.protoOpen;
+        break;
+      }
+      case 'go': {
+        var target = el.dataset.screen;
+        state.screen = target;
+        state.folderEditing = false;
+        if (target === 'summary' || target === 'wiki') state.completed = true;
+        if (target === 'existing') state.mode = 'existing';
+        render();
+        break;
+      }
+      case 'go-existing': {
+        state.mode = 'existing';
+        state.screen = 'existing';
+        render();
+        break;
+      }
+      case 'toggle-pass': {
+        if (el.dataset.target === 'acc-pass') state.showPassword = !state.showPassword;
+        if (el.dataset.target === 'ai-key') state.showAiKey = !state.showAiKey;
+        render();
+        break;
+      }
+      case 'copy-words': {
+        var text = RECOVERY_WORDS.join(' ');
+        var done = function () {
+          var b = document.getElementById('copy-words-btn');
+          if (b) b.innerHTML = icon('check') + 'Copiadas';
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(done).catch(done);
+        } else {
+          done();
+        }
+        break;
+      }
+      case 'download-words': {
+        var body = 'Palabras de recuperacion de Demiurgos\n\n' + RECOVERY_WORDS.map(function (w, i) { return (i + 1) + '. ' + w; }).join('\n') + '\n';
+        var blob = new Blob([body], { type: 'text/plain' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = 'demiurgos-palabras.txt';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        break;
+      }
+      case 'words-continue': {
+        if (state.savedWords) {
+          state.screen = 'folder';
+          render();
+        }
+        break;
+      }
+      case 'edit-folder': {
+        state.folderEditing = true;
+        state.folderDraft = state.folder;
+        render();
+        break;
+      }
+      case 'cancel-folder-edit': {
+        state.folderEditing = false;
+        render();
+        break;
+      }
+      case 'save-folder': {
+        var draft = String(state.folderDraft || '').trim();
+        if (!draft) break;
+        state.folder = draft;
+        state.folderEditing = false;
+        state.screen = 'restart';
+        render();
+        break;
+      }
+      case 'accept-folder': {
+        state.screen = 'world';
+        render();
+        break;
+      }
+      case 'restart-done': {
+        if (state.mode === 'existing') {
+          state.mode = 'fresh';
+          state.completed = false;
+          state.screen = 'welcome';
+        } else {
+          state.screen = 'world';
+        }
+        render();
+        break;
+      }
+      case 'pick-package': {
+        state.packageName = 'reino-de-aldoria.zip';
+        render();
+        break;
+      }
+      case 'world-submit': {
+        if (state.worldChoice === 'import') {
+          if (!state.packageName) break;
+          state.worldName = 'reino-de-aldoria';
+        } else {
+          if (!String(state.worldName).trim()) break;
+          state.worldName = String(state.worldName).trim();
+        }
+        state.completed = true;
+        state.screen = 'summary';
+        render();
+        break;
+      }
+      case 'test-ai': {
+        var status = document.getElementById('ai-status');
+        if (status) {
+          status.textContent = 'Probando conexión…';
+          status.className = 'test-status pending';
+        }
+        setTimeout(function () {
+          state.aiTested = true;
+          render();
+        }, 700);
+        break;
+      }
+      case 'save-ai': {
+        state.optional.ai = 'configured';
+        state.screen = 'summary';
+        render();
+        break;
+      }
+      case 'save-telegram': {
+        state.optional.telegram = 'configured';
+        state.screen = 'summary';
+        render();
+        break;
+      }
+      case 'save-backup': {
+        state.optional.backup = 'configured';
+        state.screen = 'summary';
+        render();
+        break;
+      }
+      case 'enter-world': {
+        state.completed = true;
+        state.screen = 'wiki';
+        render();
+        break;
+      }
+      case 'dismiss-handoff': {
+        state.handoffDismissed = true;
+        render();
+        break;
+      }
+      case 'existing-use': {
+        state.mode = 'fresh';
+        state.completed = true;
+        seedDemo();
+        state.screen = 'wiki';
+        render();
+        break;
+      }
+      case 'existing-new': {
+        state.screen = 'existing-pick';
+        state.folderDraft = state.folder;
+        render();
+        break;
+      }
+      default:
+        break;
+    }
+  });
+
+  document.addEventListener('input', function (e) {
+    var t = e.target;
+    if (!t || !t.id) return;
+    if (t.id === 'acc-user') {
+      state.username = t.value;
+      var b = document.getElementById('acc-submit');
+      if (b) b.disabled = !t.value.trim();
+    } else if (t.id === 'acc-pass') {
+      state.password = t.value;
+    } else if (t.id === 'world-name') {
+      state.worldName = t.value;
+      var wb = document.getElementById('world-primary');
+      if (wb) wb.disabled = !t.value.trim();
+    } else if (t.id === 'folder-input') {
+      state.folderDraft = t.value;
+    } else if (t.id === 'ai-key') {
+      state.aiKey = t.value;
+    } else if (t.id === 'ai-url') {
+      state.aiUrl = t.value;
+    } else if (t.id === 'tg-code') {
+      state.telegramCode = t.value;
+      var tb = document.querySelector('[data-action="save-telegram"]');
+      if (tb) tb.disabled = t.value.trim().length < 6;
+    } else if (t.id === 'backup-path') {
+      state.backupPath = t.value;
+    }
+  });
+
+  document.addEventListener('change', function (e) {
+    var t = e.target;
+    if (!t) return;
+    if (t.id === 'lang-ui') {
+      state.lang.ui = t.value;
+    } else if (t.id === 'lang-conv') {
+      state.lang.conversation = t.value;
+    } else if (t.id === 'lang-content') {
+      state.lang.content = t.value;
+    } else if (t.id === 'lang-region') {
+      state.lang.region = t.value;
+    } else if (t.id === 'lang-tz') {
+      state.lang.tz = t.value;
+    } else if (t.id === 'words-ok') {
+      state.savedWords = t.checked;
+      var wb = document.getElementById('words-continue');
+      if (wb) wb.disabled = !t.checked;
+    } else if (t.name === 'world-mode') {
+      state.worldChoice = t.value;
+      render();
+    } else if (t.id === 'world-lore') {
+      state.loreSkeleton = t.checked;
+    } else if (t.id === 'proto-notes') {
+      state.notes = t.checked;
+      render();
+    } else if (t.id === 'proto-light') {
+      state.theme = t.checked ? 'light' : 'dark';
+      render();
+    } else if (t.id === 'proto-screen') {
+      jumpTo(t.value);
+    }
+  });
+
+  document.addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (e.target.id === 'form-account') {
+      if (!String(state.username).trim()) return;
+      state.savedWords = false;
+      state.screen = 'words';
+      render();
+    } else if (e.target.id === 'form-welcome') {
+      var ui = document.getElementById('lang-ui');
+      var conv = document.getElementById('lang-conv');
+      var content = document.getElementById('lang-content');
+      var tz = document.getElementById('lang-tz');
+      var rg = document.getElementById('lang-region');
+      if (ui) state.lang.ui = ui.value;
+      if (conv) state.lang.conversation = conv.value;
+      if (content) state.lang.content = content.value;
+      if (tz) state.lang.tz = tz.value;
+      if (rg) state.lang.region = rg.value;
+      state.screen = 'account';
+      render();
+    }
+  });
+
+  /* ------------------------------------------------------------------ */
+  /* Boot                                                                */
+  /* ------------------------------------------------------------------ */
+
+  var ps = document.getElementById('proto-screen');
+  if (ps) {
+    ps.innerHTML = SCREEN_OPTIONS.map(function (o) {
+      return '<option value="' + esc(o[0]) + '">' + esc(o[1]) + '</option>';
+    }).join('');
+  }
+
+  render();
+})();
+</script>
+</body>
+</html>
