@@ -417,6 +417,33 @@ class TestInspectWorldPackage:
 
 
 class TestImportWorldPackage:
+    def test_import_staging_does_not_use_mkdtemp(
+            self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+        """Windows mkdtemp creates a protected DACL owned by the creating
+        token; an elevated first run (installer-launched app) then left the
+        renamed world unreadable for the later non-elevated app (WinError 5,
+        /health 500). Staging must inherit the parent folder's ACL."""
+        mundos = tmp_path / "mundos"
+        _build_world(mundos, "Origen")
+        archive = tmp_path / "pkg.zip"
+        wp.export_world_package(mundos, "Origen", archive, app_version="dev")
+
+        def _fail_mkdtemp(*args, **kwargs):
+            raise AssertionError(
+                "import staging must not use tempfile.mkdtemp (restricted ACL on Windows)"
+            )
+
+        monkeypatch.setattr(wp.tempfile, "mkdtemp", _fail_mkdtemp)
+        result = wp.import_world_package(archive, mundos, "Destino")
+
+        assert result["status"] == "created"
+        assert (mundos / "Destino" / "lore").is_dir()
+
+    @pytest.mark.skipif(os.name == "nt", reason="POSIX mode bits only")
+    def test_import_staging_is_private_on_posix(self, tmp_path: Path):
+        staging = wp._make_staging_dir(tmp_path)
+        assert stat.S_IMODE(staging.stat().st_mode) == 0o700
+
     def test_collision_rejected_without_mutation(self, tmp_path: Path):
         mundos = tmp_path / "mundos"
         _build_world(mundos, "MundoPrueba")
