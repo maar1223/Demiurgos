@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { Navbar } from "@/components/organisms/Navbar";
@@ -23,6 +23,13 @@ vi.mock("@/api/wiki", () => ({
   systemControlAction: vi.fn(),
 }));
 
+vi.mock("@/api/onboarding", () => ({
+  getOnboardingStatus: vi.fn(),
+  getReadiness: vi.fn(),
+}));
+
+import { getOnboardingStatus, getReadiness } from "@/api/onboarding";
+
 const worlds: WorldInfo[] = [
   {
     name: "Vibrantes",
@@ -38,10 +45,15 @@ const worlds: WorldInfo[] = [
   },
 ];
 
-/** Probe that reports the current router path. */
+/** Probe that reports the current router path + search. */
 function LocationProbe() {
-  const { pathname } = useLocation();
-  return <div data-testid="path">{pathname}</div>;
+  const { pathname, search } = useLocation();
+  return (
+    <div data-testid="path">
+      {pathname}
+      {search}
+    </div>
+  );
 }
 
 interface NavbarTestProps {
@@ -105,6 +117,10 @@ describe("Navbar", () => {
       authenticated: false,
       label: null,
     });
+    (getOnboardingStatus as Mock).mockReset();
+    (getOnboardingStatus as Mock).mockResolvedValue({ completed: false });
+    (getReadiness as Mock).mockReset();
+    (getReadiness as Mock).mockResolvedValue({ cards: {} });
   });
 
   afterEach(() => {
@@ -396,5 +412,39 @@ describe("Navbar", () => {
     await user.click(buttons[buttons.length - 1]);
 
     expect(screen.queryByRole("button", { name: "Próximamente" })).not.toBeInTheDocument();
+  });
+
+  it("shows the configuration-status pill with the pending optional count and opens the summary", async () => {
+    (getOnboardingStatus as Mock).mockResolvedValue({ completed: true });
+    (getReadiness as Mock).mockResolvedValue({
+      cards: { assistant: "pending", telegram: "pending", backup: "configured" },
+    });
+    const user = userEvent.setup();
+    renderNavbar({ worlds }, "/wiki");
+
+    const pill = await screen.findByTestId("config-status-pill");
+    expect(pill).toHaveTextContent(
+      tEs("nav.configPill.pendingMany", { count: 2 }),
+    );
+
+    await user.click(pill);
+    expect(screen.getByTestId("path")).toHaveTextContent("/onboarding?resumen=1");
+  });
+
+  it("shows the complete configuration pill when every optional capability is configured", async () => {
+    (getOnboardingStatus as Mock).mockResolvedValue({ completed: true });
+    (getReadiness as Mock).mockResolvedValue({
+      cards: { assistant: "configured", telegram: "configured", backup: "configured" },
+    });
+    renderNavbar({ worlds }, "/wiki");
+
+    const pill = await screen.findByTestId("config-status-pill");
+    expect(pill).toHaveTextContent(tEs("nav.configPill.complete"));
+  });
+
+  it("hides the configuration pill when onboarding is not completed", async () => {
+    renderNavbar({ worlds }, "/wiki");
+    await waitFor(() => expect(getOnboardingStatus).toHaveBeenCalled());
+    expect(screen.queryByTestId("config-status-pill")).not.toBeInTheDocument();
   });
 });

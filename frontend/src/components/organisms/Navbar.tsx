@@ -5,6 +5,7 @@ import { Icon, type IconName } from "@/components/atoms/Icon";
 import { Spinner } from "@/components/atoms/Spinner";
 import { WorldSelector } from "@/components/molecules/WorldSelector";
 import { UpdateChip } from "@/components/organisms/UpdateChip";
+import { useConfigurationStatus } from "@/hooks/useConfigurationStatus";
 import { CreateWorldModal } from "@/components/organisms/CreateWorldModal";
 import { ConfirmDialog } from "@/components/organisms/ConfirmDialog";
 import { getAuthStatus, logoutSession, systemControlAction } from "@/api/wiki";
@@ -63,6 +64,14 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
   };
   const themeIcon: IconName = resolvedTheme === "dark" ? "moon" : "sun";
   const themeLabel = resolvedTheme === "dark" ? t("nav.theme.dark") : t("nav.theme.light");
+  const configStatus = useConfigurationStatus();
+  const configPillLabel = configStatus
+    ? configStatus.pending === 0
+      ? t("nav.configPill.complete")
+      : configStatus.pending === 1
+        ? t("nav.configPill.pendingOne")
+        : t("nav.configPill.pendingMany", { count: configStatus.pending })
+    : null;
   const [worlds, setWorlds] = useState<WorldInfo[]>(worldsProp);
   const [creatingWorld, setCreatingWorld] = useState(false);
   const [pendingSwitch, setPendingSwitch] = useState<string | null>(null);
@@ -612,6 +621,31 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
             onRequestCreate={() => setCreatingWorld(true)}
           />
           <UpdateChip />
+
+          {/* Configuration-status pill: only when onboarding is complete and
+              readiness is available; clicking opens the onboarding summary. */}
+          {configStatus && configPillLabel && (
+            <button
+              type="button"
+              onClick={() => navigate("/onboarding?resumen=1")}
+              aria-label={`${t("nav.configPill.aria")}: ${configPillLabel}`}
+              title={t("nav.configPill.title")}
+              data-testid="config-status-pill"
+              className={`hidden items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors sm:inline-flex ${
+                configStatus.pending > 0
+                  ? "border-action/40 bg-action/10 text-action hover:border-action"
+                  : "border-status-success bg-status-success/10 text-status-success"
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className={`h-1.5 w-1.5 rounded-full ${
+                  configStatus.pending > 0 ? "bg-action" : "bg-status-success"
+                }`}
+              />
+              {configPillLabel}
+            </button>
+          )}
 
           {/* Theme toggle — 2-state: Light ↔ Dark. The icon reflects the
               effective theme; clicking persists the opposite one. The system
