@@ -43,7 +43,9 @@ export type IconName =
   | "moon"
   | "monitor"
   | "download"
-  | "package";
+  | "package"
+  | "eye"
+  | "eye-off";
 
 interface IconProps extends SVGAttributes<SVGSVGElement> {
   name: IconName;
@@ -355,6 +357,20 @@ const ICONS: Record<IconName, React.ReactNode> = {
       <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
       <path d="m3.3 7 8.7 5 8.7-5" />
       <path d="M12 22V12" />
+    </>
+  ),
+  eye: (
+    <>
+      <path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z" />
+      <circle cx="12" cy="12" r="3" />
+    </>
+  ),
+  "eye-off": (
+    <>
+      <path d="M3 3l18 18" />
+      <path d="M10.6 6.1A10.8 10.8 0 0 1 12 6c6.5 0 10 6 10 6a17.6 17.6 0 0 1-3.2 3.9" />
+      <path d="M6.5 7.6C4 9.3 2 12 2 12s3.5 6.5 10 6.5c1.5 0 2.9-.3 4.1-.8" />
+      <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
     </>
   ),
 };
