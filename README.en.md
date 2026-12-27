@@ -128,9 +128,9 @@ No. If you already have a workflow that works, Demiurgos does not force you to m
 
 ## Install Demiurgos
 
-It installs into your user folder and opens in the browser. **You do not need Python, Node or a compiler.** You only need to prepare two tools once: `git` (to download the assistant) and `minisign` (to verify the signature of the files). The Demiurgos installer does not ask for administrator rights to install; the preparation block may ask for your password to install those system tools. On Windows, the first time may show a single administrator prompt (UAC) only to enable Windows long paths, which ship disabled by default.
+It installs into your user folder and opens in the browser. **You do not need Python, Node or a compiler.** On Windows the install is a single `.exe` that already includes everything: there are no tools to prepare. On Linux and macOS you prepare two tools once: `git` (to download the assistant) and `minisign` (to verify the signature of the files). The Demiurgos installer does not ask for administrator rights to install; on Windows the first time shows a single administrator prompt (UAC) only to enable Windows long paths, which ship disabled by default.
 
-The installation script is public and readable: it verifies signatures and checksums before running anything.
+The Windows installer and the Linux/macOS script are public and readable: they verify signatures and checksums before running anything.
 
 | System | Works? |
 | --- | --- |
@@ -139,7 +139,9 @@ The installation script is public and readable: it verifies signatures and check
 | Linux 64-bit (x86_64 or ARM64), glibc 2.28 or newer | Yes |
 | Intel Mac, macOS older than 13, Linux musl / Alpine | No |
 
-### 1. Prepare `git` and `minisign` (one time only)
+### 1. Prepare `git` and `minisign` (Linux and macOS only)
+
+**Windows** does not need this step: the `.exe` installer includes everything.
 
 **Linux**
 
@@ -158,15 +160,13 @@ sudo apt install git minisign
 brew install git minisign
 ```
 
-**Windows 10/11** — open PowerShell and run the whole block:
-
-```powershell
-Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser -Force
-irm get.scoop.sh | iex
-scoop install git minisign
-```
-
 ### 2. Install Demiurgos
+
+**Windows 10/11** — download and run the official installer:
+
+[Download Demiurgos for Windows](https://github.com/maar1223/demiurgos-releases/releases/latest/download/Demiurgos-Instalador.exe)
+
+It is a single `.exe` file (about 335 MB) with everything included: no internet is needed during the install. Double-click it, follow the wizard and watch the real extraction progress. At the end, Windows asks for a single administrator prompt to enable long paths. It is not Authenticode-signed yet: it is normal for Windows or the browser to warn; choose "Keep" or "More info → Run anyway". The published SHA-256 ships next to the download (`Demiurgos-Instalador.exe.sha256`).
 
 **Linux / macOS**
 
@@ -174,13 +174,7 @@ scoop install git minisign
 curl -fsSL https://raw.githubusercontent.com/maar1223/demiurgos-releases/main/install.sh | bash
 ```
 
-**Windows (PowerShell)** — in the same window where you prepared the tools:
-
-```powershell
-irm https://raw.githubusercontent.com/maar1223/demiurgos-releases/main/install.ps1 | iex
-```
-
-The installer verifies signatures and checksums before running anything. It takes a few minutes depending on your connection; do not close the window.
+The Linux/macOS installer verifies signatures and checksums before running anything. It takes a few minutes depending on your connection; do not close the window.
 
 ### 3. Open Demiurgos
 

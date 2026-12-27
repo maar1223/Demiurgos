@@ -593,9 +593,180 @@ jobs:
           }
           Write-Host 'OK: obsolete versions pruned; current + previous kept'
 
+  hermes-runtime:
+    # Builds the pinned pruned Hermes runtime archive once and shares it with
+    # the Windows .exe installer job (the publish job still builds its own copy
+    # for the signed channel tree).
+    name: Hermes runtime archive
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Build the pinned pruned runtime archive
+        run: |
+          set -euo pipefail
+          mkdir -p runtime-artifact
+          name="$(python3 scripts/build_hermes_runtime.py --name)"
+          python3 scripts/build_hermes_runtime.py --output "runtime-artifact/$name"
+          (cd runtime-artifact && sha256sum "$name")
+
+      - name: Upload the runtime archive
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hermes-runtime
+          path: runtime-artifact/
+          retention-days: 7
+
+  windows-installer-exe:
+    # Builds the official single-block Windows installer .exe from this
+    # release's own artifacts: the real core installer provisions the prebuilt
+    # tree at the placeholder root C:\DemiurgosTemplate from a hermetic
+    # channel, then scripts/build-windows-installer.ps1 assembles the payload
+    # and compiles DemiurgosSetup.cs. Runs on master dry runs and tags; it
+    # never publishes.
+    name: Windows installer (.exe)
+    needs: [package, hermes-runtime]
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Download the packaged Windows artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: package-windows-amd64
+          path: package
+
+      - name: Download the Hermes runtime archive
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: hermes-runtime
+          path: runtime
+
+      - name: Build the hermetic channel and the test signing key
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $channel = Join-Path $env:RUNNER_TEMP 'channel'
+          New-Item -ItemType Directory -Force -Path $channel,
+            (Join-Path $channel 'scripts\lib'), (Join-Path $channel 'uv') | Out-Null
+
+          $zip = Get-ChildItem package -Filter 'demiurgos-app-*-windows-amd64.zip' |
+            Select-Object -First 1
+          if (-not $zip) { throw 'no Windows payload archive found' }
+          $recordFile = Get-ChildItem package -Filter 'version-*.json' |
+            Select-Object -First 1
+          if (-not $recordFile) { throw 'no package version record found' }
+          $version = [string](Get-Content $recordFile.FullName -Raw | ConvertFrom-Json).version
+          if (-not $version) { throw 'the package record has no version' }
+
+          Copy-Item $zip.FullName (Join-Path $channel $zip.Name)
+          Copy-Item scripts\install-demiurgos.ps1 (Join-Path $channel 'scripts\install-demiurgos.ps1')
+          Copy-Item scripts\provision-hermes.ps1 (Join-Path $channel 'scripts\provision-hermes.ps1')
+          Copy-Item scripts\lib\verify_checksum.ps1 (Join-Path $channel 'scripts\lib\verify_checksum.ps1')
+          $runtime = Get-ChildItem runtime -Filter 'hermes-runtime-*.tar.gz' |
+            Select-Object -First 1
+          if (-not $runtime) { throw 'no Hermes runtime archive found' }
+          Copy-Item $runtime.FullName (Join-Path $channel $runtime.Name)
+
+          $uvVersion = $env:UV_VERSION
+          $uvLocal = "uv-x86_64-pc-windows-msvc-$uvVersion.zip"
+          $uvUrl = "https://github.com/astral-sh/uv/releases/download/$uvVersion/uv-x86_64-pc-windows-msvc.zip"
+          Invoke-WebRequest -Uri $uvUrl -OutFile (Join-Path $channel "uv\$uvLocal") -UseBasicParsing
+          $uvSha = (Get-FileHash -Algorithm SHA256 (Join-Path $channel "uv\$uvLocal")).Hash.ToLowerInvariant()
+          "UV_SHA_X86_64_WINDOWS_MSVC=$uvSha" |
+            Set-Content (Join-Path $channel 'uv-shas.env') -Encoding ascii
+
+          $minisignZip = Join-Path $env:RUNNER_TEMP 'minisign.zip'
+          Invoke-WebRequest -Uri 'https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-win64.zip' -OutFile $minisignZip -UseBasicParsing
+          $minisignDir = Join-Path $env:RUNNER_TEMP 'minisign'
+          Expand-Archive -LiteralPath $minisignZip -DestinationPath $minisignDir -Force
+          $minisign = Get-ChildItem $minisignDir -Recurse -Filter minisign.exe |
+            Where-Object { $_.FullName -match '[\\/]x86_64[\\/]' } |
+            Select-Object -First 1
+          if (-not $minisign) { throw 'x86_64 minisign.exe not found' }
+          $key = Join-Path $minisignDir 'test.key'
+          $pub = Join-Path $minisignDir 'test.pub'
+          & $minisign.FullName -G -W -p $pub -s $key
+          if ($LASTEXITCODE -ne 0) { throw 'minisign key generation failed' }
+
+          $channelRoot = (Resolve-Path $channel).Path
+          $lines = Get-ChildItem -LiteralPath $channel -Recurse -File |
+            Where-Object { $_.Name -notin @('SHA256SUMS', 'SHA256SUMS.minisig') } |
+            ForEach-Object {
+              $rel = $_.FullName.Substring($channelRoot.Length + 1).Replace('\', '/')
+              $hash = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant()
+              "$hash  $rel"
+            } | Sort-Object
+          $lines | Set-Content (Join-Path $channel 'SHA256SUMS') -Encoding ascii
+          & $minisign.FullName -Sm (Join-Path $channel 'SHA256SUMS') -s $key
+          if ($LASTEXITCODE -ne 0) { throw 'minisign signing failed' }
+          $pubLine = Get-Content $pub | Where-Object { $_ -match '^RW' } | Select-Object -First 1
+          if (-not $pubLine) { throw 'no minisign public key line' }
+
+          "DEMIURGOS_TEST_VERSION=$version" | Out-File $env:GITHUB_ENV -Append -Encoding ascii
+          "DEMIURGOS_TEST_CHANNEL=$channel" | Out-File $env:GITHUB_ENV -Append -Encoding ascii
+          "MINISIGN_PUBKEY=$pubLine" | Out-File $env:GITHUB_ENV -Append -Encoding ascii
+          $minisign.DirectoryName | Out-File $env:GITHUB_PATH -Append -Encoding ascii
+          Write-Host "channel ready: $channel (version $version)"
+
+      - name: Install the release at the placeholder template root
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $channel = $env:DEMIURGOS_TEST_CHANNEL
+          $version = $env:DEMIURGOS_TEST_VERSION
+          $root = 'C:\DemiurgosTemplate'
+          if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
+          $data = Join-Path $env:RUNNER_TEMP 'template-data'
+          if (Test-Path -LiteralPath $data) { Remove-Item -LiteralPath $data -Recurse -Force }
+          $env:DEMIURGOS_HOME = $root
+          $env:DEMIURGOS_DATA_ROOT = $data
+          $env:DEMIURGOS_VERSION = $version
+          $env:DEMIURGOS_URL_BASE = 'file://' + ($channel -replace '\\', '/')
+          $env:DEMIURGOS_NO_BROWSER = '1'
+          Remove-Item Env:DEMIURGOS_HERMES_SKIP -ErrorAction SilentlyContinue
+          Set-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' `
+            -Name LongPathsEnabled -Value 1 -Type DWord
+          $installer = Join-Path $channel 'scripts\install-demiurgos.ps1'
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installer
+          if ($LASTEXITCODE -ne 0) { throw "template install failed (exit $LASTEXITCODE)" }
+          foreach ($req in @('app', 'python', 'hermes-agent', 'hermes\tools', 'hermes\installs', 'hermes\config.yaml')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $root $req))) {
+              throw "template root is missing $req after install"
+            }
+          }
+          Write-Host "OK: template root provisioned at $root for $version"
+
+      - name: Build the single-block installer .exe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = $env:DEMIURGOS_TEST_VERSION
+          $exe = "Demiurgos-Instalador-$version.exe"
+          & .\scripts\build-windows-installer.ps1 -InstallRoot 'C:\DemiurgosTemplate' -Version $version -OutputPath (Join-Path (Get-Location) $exe)
+          if ($LASTEXITCODE -ne 0) { throw "installer build failed (exit $LASTEXITCODE)" }
+          if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "installer exe missing: $exe" }
+          $size = (Get-Item -LiteralPath $exe).Length
+          if ($size -lt 100MB) { throw "installer exe is suspiciously small: $size bytes" }
+          $sha = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash.ToLowerInvariant()
+          "$sha  $exe" | Set-Content -Encoding ascii "$exe.sha256"
+          Write-Host "installer ready: $exe ($size bytes, sha256 $sha)"
+
+      - name: Upload the Windows installer artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-installer
+          path: |
+            Demiurgos-Instalador-*.exe
+            Demiurgos-Instalador-*.exe.sha256
+          retention-days: 7
+
   publish:
     name: Publish to the public channel
-    needs: package
+    needs: [package, hermes-runtime, windows-installer-exe]
     # TAG GUARD (task 7.5 / 7.7): inert on branches — the dry run never
     # publishes, and no vX.Y.Z tag is pushed until S5b has landed (gate 10).
     if: startsWith(github.ref, 'refs/tags/v')
@@ -612,6 +783,12 @@ jobs:
         with:
           pattern: package-*
           merge-multiple: true
+
+      - name: Download the Windows installer .exe artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: windows-installer
+          path: installer
       - name: Guard bilingual release trailers on the tag range
         run: |
           set -euo pipefail
@@ -779,12 +956,27 @@ jobs:
           public_repo="maar12""23/demiurgos-releases"
           prerelease_flag=""
           [ "$is_prerelease" = "1" ] && prerelease_flag="--prerelease"
+          # Stable asset name so every release answers the same
+          # releases/latest/download/Demiurgos-Instalador.exe URL used by the
+          # website and docs; the versioned copy carries the pinned hash.
+          installer_exe="installer/Demiurgos-Instalador-${core}.exe"
+          installer_sha="installer/Demiurgos-Instalador-${core}.exe.sha256"
+          test -f "$installer_exe"
+          test -f "$installer_sha"
+          cp "$installer_exe" installer/Demiurgos-Instalador.exe
+          installer_hash="$(awk '{print $1}' "$installer_sha")"
+          printf '%s  Demiurgos-Instalador.exe\n' "$installer_hash" > installer/Demiurgos-Instalador.exe.sha256
           cd channel
+          # The official Windows installer .exe lives in the release assets
+          # (the channel repo rejects files over 100 MB); its checksum travels
+          # beside it. Channel files stay for POSIX and compatibility.
           gh release create --repo "$public_repo" "$tag" \
             demiurgos-app-${core}-* hermes-runtime-*.tar.gz SHA256SUMS SHA256SUMS.minisig version.json uv-shas.env \
             scripts/install-demiurgos.sh scripts/install-demiurgos.ps1 \
             scripts/lib/verify_checksum.sh scripts/lib/verify_checksum.ps1 \
             install.sh install.ps1 install.cmd \
+            "../${installer_exe}" "../${installer_sha}" \
+            "../installer/Demiurgos-Instalador.exe" "../installer/Demiurgos-Instalador.exe.sha256" \
             $prerelease_flag \
             --title "Demiurgos ${tag}" \
             --notes-file "$RELEASE_NOTES_FILE"

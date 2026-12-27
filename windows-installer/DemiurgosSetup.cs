@@ -383,7 +383,11 @@ class InstallerForm : Form
             foreach (ZipArchiveEntry entry in archive.Entries)
             {
                 string relative = entry.FullName.Replace('/', '\\').TrimStart('\\');
-                if (relative.Length == 0) continue;
+                // tar.exe archives entries as ./...; normalize away the
+                // leading ./ so the payload works with both archive styles.
+                while (relative.StartsWith(".\\")) relative = relative.Substring(2);
+                relative = relative.TrimStart('\\');
+                if (relative.Length == 0 || relative == ".") continue;
                 if (relative.IndexOf("..", StringComparison.Ordinal) >= 0) throw new Exception("payload invalido");
                 if (entry.FullName.EndsWith("/"))
                 {
