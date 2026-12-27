@@ -137,6 +137,9 @@ const createSessionsState = (
   removeAttachment: vi.fn(),
   attaching: null,
   cancelSend: vi.fn(),
+  canEditLast: true,
+  rewindLastTurn: vi.fn(async () => null),
+  editLastMessage: vi.fn(async () => {}),
   resolveGuidedProposal: vi.fn(),
   resolveGuidedConsent: vi.fn(),
   ...overrides,
@@ -262,6 +265,52 @@ describe("AIAssistantSidebar edit action", () => {
     await userEvent.setup().click(save);
     expect(requestGuidedReview).toHaveBeenCalledWith(true);
     expect(onGuidedReview).toHaveBeenCalledWith(draft);
+  });
+
+  it("keeps the partial save available when the full review is also available", () => {
+    // S7: the draft save is persistent whenever the session holds material,
+    // independently of gate completeness. The full review appearing must not
+    // hide it (regression fixed 2026-12-07).
+    const onGuidedReview = vi.fn();
+    const requestGuidedReview = vi.fn().mockResolvedValue(null);
+    useSessionsMock.mockReturnValue(createSessionsState({
+      requestGuidedReview,
+      activeSession: {
+        id: "session-42",
+        title: "Create a character",
+        messages: [],
+        createdAt: 1,
+        guided: {
+          protocol_version: "guided-character-v1",
+          session_id: "guided-42",
+          world: "Vibrantes",
+          phase: "conversation",
+          mode: "full",
+          depth: "standard",
+          revision: 25,
+          path: "explore",
+          pending_question: "¿Lo fijamos como personaje de 1º nivel?",
+          messages: [],
+          candidate: {
+            accepted_canon: { identidad: { value: { nombre: "Hesia" } } },
+            proposals: { oficio: "repara Dvins" },
+            unresolved_references: [],
+            conflicts: [],
+          },
+          proposal: null,
+          can_save_partial: true,
+        },
+      },
+    }));
+
+    render(<AIAssistantSidebar mundo="Vibrantes" onGuidedReview={onGuidedReview} />);
+
+    expect(
+      screen.getByRole("button", { name: tEs("guided.partialSave.action") }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: tEs("assistant.review.action") }),
+    ).toBeInTheDocument();
   });
 
   it("does not steal focus from another input", async () => {
@@ -3777,5 +3826,103 @@ describe("AIAssistantSidebar conversation header", () => {
     expect(
       screen.getByText(tEs("assistant.activity.queryingSources")),
     ).toBeInTheDocument();
+  });
+});
+
+describe("AIAssistantSidebar edit-last affordance (S2-S5)", () => {
+  beforeEach(() => {
+    useSessionsMock.mockReturnValue(createSessionsState());
+    useAppLanguageMock.mockReturnValue(lang("es"));
+  });
+
+  it("shows the edit affordance only on the last user message", () => {
+    render(<AIAssistantSidebar mundo="Vibrantes" />);
+
+    expect(
+      screen.getAllByRole("button", { name: tEs("assistant.edit.aria") }),
+    ).toHaveLength(1);
+  });
+
+  it("enters composer edit mode with the last message prefilled", async () => {
+    const user = userEvent.setup();
+    render(<AIAssistantSidebar mundo="Vibrantes" />);
+
+    await user.click(
+      screen.getByRole("button", { name: tEs("assistant.edit.aria") }),
+    );
+
+    const composer = screen.getByPlaceholderText(
+      tEs("assistant.edit.banner"),
+    ) as HTMLTextAreaElement;
+    expect(composer.value).toBe("Revise the opening");
+    expect(
+      screen.getByRole("button", { name: tEs("assistant.edit.send") }),
+    ).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: tEs("assistant.edit.cancel") }),
+    );
+    expect(
+      screen.queryByRole("button", { name: tEs("assistant.edit.send") }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("reopens the guided choice card through 'Cambiar elección'", async () => {
+    const user = userEvent.setup();
+    const rewindLastTurn = vi.fn(async () => ({ wasFirst: false, wasChoice: true, displayAttachments: [] }));
+    const guided = {
+      protocol_version: "1",
+      session_id: "guided-1",
+      world: "Vibrantes",
+      phase: "conversation",
+      mode: "full",
+      depth: "standard",
+      revision: 2,
+      pending_question: "¿Qué nivel narrativo ocupa este personaje?",
+      messages: [],
+      candidate: {
+        accepted_canon: {},
+        proposals: {},
+        unresolved_references: [],
+        conflicts: [],
+      },
+      proposal: null,
+      path: "explore",
+      level: "",
+      pending_kind: "level",
+      methodology: null,
+      flow: null,
+      target_preview: null,
+      target_level: null,
+      level_is_flow_owned: false,
+    } as GuidedCharacterSession;
+    useSessionsMock.mockReturnValue(
+      createSessionsState({
+        rewindLastTurn,
+        activeSession: {
+          id: "session-42",
+          title: "Sesión",
+          createdAt: 1,
+          guided,
+          messages: [
+            { role: "user", content: "hola" },
+            { role: "assistant", content: "¿Cómo prefieres crear la ficha?" },
+            { role: "user", content: tEs("guided.path.explore") },
+            {
+              role: "assistant",
+              content: "¿Qué nivel narrativo ocupa este personaje?",
+            },
+          ],
+        },
+      }),
+    );
+
+    render(<AIAssistantSidebar mundo="Vibrantes" />);
+
+    await user.click(
+      screen.getByRole("button", { name: tEs("assistant.edit.changeChoice") }),
+    );
+
+    expect(rewindLastTurn).toHaveBeenCalled();
   });
 });
