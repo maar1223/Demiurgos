@@ -231,9 +231,6 @@ interface ChatScreenProps {
   /** Pending structural proposals (folder creation / file moves). */
   structureProposals: StructureProposal[];
   onStructureProposal?: (proposal: StructureProposal) => void;
-  /** Pending ficha-edit proposals for the world (from any channel). */
-  pendingEdits: EditProposal[];
-  onOpenPendingEdit?: (proposal: EditProposal) => void;
   /** True when the last user turn exists and no turn is in flight (S2). */
   canEditLast: boolean;
   /** Replace the last turn with the edited text (chat or guided free-text). */
@@ -490,8 +487,6 @@ function ChatScreen({
   forkSession,
   structureProposals,
   onStructureProposal,
-  pendingEdits,
-  onOpenPendingEdit,
   canEditLast,
   editLastMessage,
   rewindLastTurn,
@@ -1132,41 +1127,6 @@ function ChatScreen({
         ref={messagesContainerRef}
         className="flex-1 overflow-y-auto px-4 py-4"
       >
-        {pendingEdits.length > 0 && (
-          <div
-            className="mb-3 space-y-2 rounded-lg border border-action/40 bg-action/10 px-3 py-2"
-            data-testid="pending-edit-proposals"
-          >
-            <p className="text-xs font-medium text-primary">
-              {t("assistant.pendingEdits.title", { count: pendingEdits.length })}
-            </p>
-            <ul className="space-y-2">
-              {pendingEdits.map((proposal) => (
-                <li
-                  key={proposal.proposal_id}
-                  className="rounded-md border border-edge bg-surface px-2.5 py-2 text-xs"
-                >
-                  <p className="break-all font-medium text-primary">
-                    {proposal.target}
-                  </p>
-                  {proposal.rationale && (
-                    <p className="mt-0.5 text-muted">{proposal.rationale}</p>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => onOpenPendingEdit?.(proposal)}
-                    disabled={!onOpenPendingEdit}
-                    className="mt-1.5 rounded-md border border-edge px-2.5 py-1 font-medium text-primary transition-colors hover:border-action hover:text-action disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {onOpenPendingEdit
-                      ? t("assistant.pendingEdits.open")
-                      : t("assistant.pendingEdits.openUnavailable")}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
         {messages.length === 0 && !isSending && (
           <div className="flex h-full flex-col items-center justify-center text-center">
             <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-action/10 text-action">
@@ -2254,8 +2214,47 @@ export function AIAssistantSidebar({
   const switchToChat = useCallback(() => setScreen("chat"), []);
   const switchToHistory = useCallback(() => setScreen("history"), []);
 
+  const { t } = useAppLanguage();
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      {pendingEdits.length > 0 && (
+        <div
+          className="shrink-0 border-b border-edge bg-action/10 px-4 py-2"
+          data-testid="pending-edit-proposals"
+        >
+          <p className="text-xs font-medium text-primary">
+            {t("assistant.pendingEdits.title", { count: pendingEdits.length })}
+          </p>
+          <ul className="mt-1.5 max-h-40 space-y-1.5 overflow-y-auto">
+            {pendingEdits.map((proposal) => (
+              <li
+                key={proposal.proposal_id}
+                className="flex items-start justify-between gap-2 rounded-md border border-edge bg-surface px-2.5 py-1.5 text-xs"
+              >
+                <div className="min-w-0">
+                  <p className="break-all font-medium text-primary">
+                    {proposal.target}
+                  </p>
+                  {proposal.rationale && (
+                    <p className="mt-0.5 text-muted">{proposal.rationale}</p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onEditProposal?.(proposal)}
+                  disabled={!onEditProposal}
+                  className="shrink-0 rounded-md border border-edge px-2.5 py-1 font-medium text-primary transition-colors hover:border-action hover:text-action disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {onEditProposal
+                    ? t("assistant.pendingEdits.open")
+                    : t("assistant.pendingEdits.openUnavailable")}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {screen === "chat" ? (
         <ChatScreen
           mundo={mundo}
@@ -2283,8 +2282,6 @@ export function AIAssistantSidebar({
           onGuidedReview={onGuidedReview}
           structureProposals={structureProposals}
           onStructureProposal={onStructureProposal}
-          pendingEdits={pendingEdits}
-          onOpenPendingEdit={onEditProposal}
           resolveGuidedProposal={sessions.resolveGuidedProposal}
           resolveGuidedConsent={sessions.resolveGuidedConsent}
           guidedMethods={guidedMethods}
