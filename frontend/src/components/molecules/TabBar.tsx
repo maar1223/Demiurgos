@@ -25,6 +25,8 @@ interface TabBarProps {
   activeTab?: SidebarTab;
   /** Called when the active tab changes */
   onTabChange?: (tab: SidebarTab) => void;
+  /** Pending ficha-edit proposals count, shown as a badge on "Asistente". */
+  assistantBadgeCount?: number;
 }
 
 /**
@@ -40,6 +42,7 @@ interface TabBarProps {
 export function TabBar({
   activeTab: controlledTab,
   onTabChange,
+  assistantBadgeCount = 0,
 }: TabBarProps) {
   const { t } = useAppLanguage();
   const autoWiden = useAutoWidenPreference();
@@ -86,6 +89,17 @@ export function TabBar({
             )}
           >
             {t(tab.labelKey)}
+            {tab.id === "asistente" && assistantBadgeCount > 0 && (
+              <span
+                data-testid="assistant-pending-badge"
+                aria-label={t("tab.assistantPending", {
+                  count: assistantBadgeCount,
+                })}
+                className="ml-1.5 inline-flex min-w-[1.25rem] items-center justify-center rounded-full bg-action px-1.5 py-0.5 text-[10px] font-semibold leading-none text-action-text"
+              >
+                {assistantBadgeCount}
+              </span>
+            )}
           </button>
         ))}
       </div>

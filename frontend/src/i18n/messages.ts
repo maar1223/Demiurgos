@@ -642,6 +642,10 @@ export const messages = {
     "structure.card.title": "Propuesta de organización",
     "structure.card.meta": "{folders} carpetas · {moves} movimientos",
     "structure.card.open": "Ver propuesta",
+    "assistant.pendingEdits.title": "Propuestas pendientes ({count})",
+    "assistant.pendingEdits.open": "Revisar",
+    "assistant.pendingEdits.openUnavailable": "Se revisa en el editor del mundo",
+    "tab.assistantPending": "{count} propuestas pendientes",
     "structure.card.openUnavailable": "Abre el Taller de Mundo para revisarla",
 
     "ideas.preview.title": "Vista previa de ficha",
@@ -3390,6 +3394,10 @@ export const messages = {
     "structure.card.title": "Organization proposal",
     "structure.card.meta": "{folders} folders · {moves} moves",
     "structure.card.open": "View proposal",
+    "assistant.pendingEdits.title": "Pending proposals ({count})",
+    "assistant.pendingEdits.open": "Review",
+    "assistant.pendingEdits.openUnavailable": "Open the world editor",
+    "tab.assistantPending": "{count} pending proposals",
     "structure.card.openUnavailable": "Open World Workshop to review it",
 
     "ideas.preview.title": "Ficha preview",

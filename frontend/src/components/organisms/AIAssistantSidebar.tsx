@@ -62,6 +62,10 @@ interface AIAssistantSidebarProps {
   onStructureProposal?: (proposal: StructureProposal) => void;
   /** Bump to re-fetch pending structural proposals after apply/reject/undo. */
   structureRefreshKey?: number;
+  /** Bump to re-fetch the pending ficha-edit proposals inbox. */
+  editsRefreshKey?: number;
+  /** Reports the pending ficha-edit proposal count for the tab badge. */
+  onPendingEditsCount?: (count: number) => void;
   /** Reports whether a response is in flight, so the editor shell can hold the
    *  panel open while the answer streams. */
   onBusyChange?: (busy: boolean) => void;
@@ -227,6 +231,9 @@ interface ChatScreenProps {
   /** Pending structural proposals (folder creation / file moves). */
   structureProposals: StructureProposal[];
   onStructureProposal?: (proposal: StructureProposal) => void;
+  /** Pending ficha-edit proposals for the world (from any channel). */
+  pendingEdits: EditProposal[];
+  onOpenPendingEdit?: (proposal: EditProposal) => void;
   /** True when the last user turn exists and no turn is in flight (S2). */
   canEditLast: boolean;
   /** Replace the last turn with the edited text (chat or guided free-text). */
@@ -483,6 +490,8 @@ function ChatScreen({
   forkSession,
   structureProposals,
   onStructureProposal,
+  pendingEdits,
+  onOpenPendingEdit,
   canEditLast,
   editLastMessage,
   rewindLastTurn,
@@ -1123,6 +1132,41 @@ function ChatScreen({
         ref={messagesContainerRef}
         className="flex-1 overflow-y-auto px-4 py-4"
       >
+        {pendingEdits.length > 0 && (
+          <div
+            className="mb-3 space-y-2 rounded-lg border border-action/40 bg-action/10 px-3 py-2"
+            data-testid="pending-edit-proposals"
+          >
+            <p className="text-xs font-medium text-primary">
+              {t("assistant.pendingEdits.title", { count: pendingEdits.length })}
+            </p>
+            <ul className="space-y-2">
+              {pendingEdits.map((proposal) => (
+                <li
+                  key={proposal.proposal_id}
+                  className="rounded-md border border-edge bg-surface px-2.5 py-2 text-xs"
+                >
+                  <p className="break-all font-medium text-primary">
+                    {proposal.target}
+                  </p>
+                  {proposal.rationale && (
+                    <p className="mt-0.5 text-muted">{proposal.rationale}</p>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onOpenPendingEdit?.(proposal)}
+                    disabled={!onOpenPendingEdit}
+                    className="mt-1.5 rounded-md border border-edge px-2.5 py-1 font-medium text-primary transition-colors hover:border-action hover:text-action disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {onOpenPendingEdit
+                      ? t("assistant.pendingEdits.open")
+                      : t("assistant.pendingEdits.openUnavailable")}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {messages.length === 0 && !isSending && (
           <div className="flex h-full flex-col items-center justify-center text-center">
             <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-action/10 text-action">
@@ -2083,6 +2127,8 @@ export function AIAssistantSidebar({
   onEditProposal,
   onStructureProposal,
   structureRefreshKey,
+  editsRefreshKey,
+  onPendingEditsCount,
   onBusyChange,
 }: AIAssistantSidebarProps) {
   const [screen, setScreen] = useState<Screen>("chat");
@@ -2110,6 +2156,34 @@ export function AIAssistantSidebar({
   useEffect(() => {
     refreshStructureProposals();
   }, [refreshStructureProposals, structureRefreshKey]);
+
+  // Pending ficha-edit proposals inbox: lists the world's pending proposals
+  // from ANY channel (app or Telegram) on mount/focus/refresh, not only after
+  // an in-app turn. Read-only: opening one routes to the existing Diff.
+  const [pendingEdits, setPendingEdits] = useState<EditProposal[]>([]);
+  const refreshPendingEdits = useCallback(() => {
+    if (!mundo) {
+      setPendingEdits([]);
+      return;
+    }
+    void fetchPendingEdits(mundo, 0)
+      .then((response) => setPendingEdits(response.items))
+      .catch(() => {
+        /* fail-open: a missing inbox never breaks the chat */
+      });
+  }, [mundo]);
+  useEffect(() => {
+    refreshPendingEdits();
+  }, [refreshPendingEdits, editsRefreshKey]);
+  useEffect(() => {
+    if (!mundo) return;
+    const onFocus = () => refreshPendingEdits();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [mundo, refreshPendingEdits]);
+  useEffect(() => {
+    onPendingEditsCount?.(pendingEdits.length);
+  }, [pendingEdits.length, onPendingEditsCount]);
   // Assistant-driven ficha edits: when a turn finishes, fetch the pending
   // proposal it produced (created at/after the turn start) and open its Diff.
   // Read-only here; the author still confirms the confirmation-gated write.
@@ -2120,6 +2194,7 @@ export function AIAssistantSidebar({
       turnStartedAtRef.current = Date.now();
     } else if (!isSending && wasSendingRef.current && mundo) {
       refreshStructureProposals();
+      refreshPendingEdits();
       if (onEditProposal) {
         const since = turnStartedAtRef.current;
         void fetchPendingEdits(mundo, since)
@@ -2133,7 +2208,7 @@ export function AIAssistantSidebar({
       }
     }
     wasSendingRef.current = isSending;
-  }, [isSending, mundo, onEditProposal, refreshStructureProposals]);
+  }, [isSending, mundo, onEditProposal, refreshStructureProposals, refreshPendingEdits]);
   const [guidedMethods, setGuidedMethods] = useState<GuidedMethodOption[]>([]);
   const [guidedMethodDefault, setGuidedMethodDefault] = useState<
     { skill_id: string; version: string } | null
@@ -2208,6 +2283,8 @@ export function AIAssistantSidebar({
           onGuidedReview={onGuidedReview}
           structureProposals={structureProposals}
           onStructureProposal={onStructureProposal}
+          pendingEdits={pendingEdits}
+          onOpenPendingEdit={onEditProposal}
           resolveGuidedProposal={sessions.resolveGuidedProposal}
           resolveGuidedConsent={sessions.resolveGuidedConsent}
           guidedMethods={guidedMethods}
