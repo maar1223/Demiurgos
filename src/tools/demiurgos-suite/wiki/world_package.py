@@ -25,6 +25,7 @@ import secrets
 import shutil
 import stat
 import tempfile
+import time
 import zipfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -983,6 +984,28 @@ def _make_staging_dir(root: Path) -> Path:
     raise OSError("no se pudo crear un directorio de staging único")
 
 
+_PUBLISH_RENAME_ATTEMPTS = 10
+_PUBLISH_RENAME_DELAY_S = 0.3
+
+
+def _publish_rename(src: Path, dst: Path) -> None:
+    """Rename the staged world into place, retrying transient Windows locks.
+
+    On Windows an antivirus or the search indexer can hold a handle on a file
+    just written during extraction, so ``os.rename`` of the directory fails
+    with a sharing violation (``PermissionError``) for a moment. Retry briefly
+    before failing the import.
+    """
+    for attempt in range(1, _PUBLISH_RENAME_ATTEMPTS + 1):
+        try:
+            os.rename(src, dst)
+            return
+        except PermissionError:
+            if attempt == _PUBLISH_RENAME_ATTEMPTS:
+                raise
+            time.sleep(_PUBLISH_RENAME_DELAY_S)
+
+
 def import_world_package(
     archive: Path,
     mundos_dir: Path,
@@ -1043,7 +1066,7 @@ def import_world_package(
             raise WorldNameCollisionError(COLLISION_MESSAGE)
 
         try:
-            os.rename(world_root, target)
+            _publish_rename(world_root, target)
         except OSError as exc:
             raise PackageIOError(
                 f"No se pudo publicar el mundo importado: {exc}"

@@ -2026,7 +2026,9 @@ def _raise_world_package_error(exc: Exception) -> None:
     ):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if isinstance(exc, world_package.PackageIOError):
+        logger.warning("world package IO failure: %s", exc, exc_info=True)
         raise HTTPException(status_code=500, detail=str(exc)) from exc
+    logger.warning("world package unexpected failure", exc_info=True)
     raise HTTPException(
         status_code=500,
         detail="No se pudo procesar el paquete de mundo.",
@@ -2117,11 +2119,13 @@ async def inspect_world_package_route(
         raise
     except OSError as exc:
         _unlink_quiet(str(spool_path))
+        logger.warning("world package inspect failed", exc_info=True)
         raise HTTPException(
             status_code=500, detail="No se pudo procesar el paquete de mundo."
         ) from exc
     except Exception as exc:
         _unlink_quiet(str(spool_path))
+        logger.warning("world package inspect failed", exc_info=True)
         raise HTTPException(
             status_code=500, detail="No se pudo procesar el paquete de mundo."
         ) from exc
@@ -2140,9 +2144,9 @@ def import_world_package_route(
     if spool_path.is_symlink() or not spool_path.is_file():
         raise HTTPException(status_code=404, detail="Paquete no encontrado")
 
-    # A destination-name refusal (invalid name / collision) is retryable with
-    # the same spooled upload: keep the package so the author can choose
-    # another name. Success and package-level failures consume the spool.
+    # A destination-name refusal (invalid name / collision) and a transient IO
+    # failure are retryable with the same spooled upload: keep the package so
+    # the author can retry. Success and package-level failures consume it.
     remove_spool = True
     try:
         result = world_package.import_world_package(
@@ -2157,15 +2161,18 @@ def import_world_package_route(
             (
                 world_package.InvalidWorldNameError,
                 world_package.WorldNameCollisionError,
+                world_package.PackageIOError,
             ),
         ):
             remove_spool = False
         _raise_world_package_error(exc)
     except OSError as exc:
+        logger.warning("world package import failed", exc_info=True)
         raise HTTPException(
             status_code=500, detail="No se pudo procesar el paquete de mundo."
         ) from exc
     except Exception as exc:
+        logger.warning("world package import failed", exc_info=True)
         raise HTTPException(
             status_code=500, detail="No se pudo procesar el paquete de mundo."
         ) from exc
