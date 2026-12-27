@@ -117,13 +117,26 @@ def visible_paths(paths: list[str]) -> list[str]:
 def touched_files(repo: Path, sha: str) -> list[str]:
     """Paths a commit changes; for merges, only the conflict-resolution ones.
 
-    A clean merge only joins parent histories, so a plain ``diff-tree`` on a
-    merge prints nothing. ``--cc`` limits the listing to files the merge itself
-    rewrote, so an evil merge that edits visible code is still caught.
+    A clean merge only joins parent histories, so it needs no notes of its
+    own (the constituent commits carry them). ``git merge-tree --write-tree``
+    reproduces the conflict-free merge tree; when it matches the merge
+    commit, the merge authored nothing. Only a merge whose tree differs from
+    the clean merge (a manual conflict resolution or an evil merge) lists its
+    ``--cc`` files, so an edited visible file is still caught.
     """
     parents = _git(repo, "rev-list", "--parents", "-n", "1", sha).split()
     args = ["diff-tree", "--no-commit-id", "--name-only", "-r", "--root"]
     if len(parents) > 2:
+        if len(parents) == 3:
+            try:
+                clean_tree = _git(
+                    repo, "merge-tree", "--write-tree", parents[1], parents[2]
+                ).splitlines()[0].strip()
+            except (CheckError, IndexError):
+                clean_tree = ""
+            merge_tree = _git(repo, "rev-parse", f"{sha}^{{tree}}").strip()
+            if clean_tree and clean_tree == merge_tree:
+                return []
         args.append("--cc")
     args.extend(["-z", sha])
     out = _git(repo, *args)

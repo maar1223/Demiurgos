@@ -172,6 +172,38 @@ def test_merge_commit_without_visible_diff_needs_no_pair(tmp_path):
     assert _run(repo, "--base", "HEAD~2") == 0
 
 
+def test_clean_merge_combining_both_sides_in_one_visible_file_needs_no_pair(
+    tmp_path,
+):
+    """A 3-way merge that unions edits from both branches changes the file
+    relative to each parent without authoring anything; the branch commits
+    carry the notes, so the merge itself must not be flagged."""
+    repo = _init_repo(tmp_path)
+    _commit_content(
+        repo,
+        "frontend/src/App.tsx",
+        "one\ntwo\nthree\n",
+        "feat: base\n\nRelease-Note-ES: Base.\nRelease-Note-EN: Base.",
+    )
+    _git(repo, "checkout", "-q", "-b", "topic")
+    _commit_content(
+        repo,
+        "frontend/src/App.tsx",
+        "one\ntwo\nthree-topic\n",
+        "feat: topic\n\nRelease-Note-ES: Tema.\nRelease-Note-EN: Topic.",
+    )
+    _git(repo, "checkout", "-q", "-")
+    _commit_content(
+        repo,
+        "frontend/src/App.tsx",
+        "one-main\ntwo\nthree\n",
+        "feat: main\n\nRelease-Note-ES: Principal.\nRelease-Note-EN: Main.",
+    )
+    _git(repo, "merge", "--no-ff", "-q", "topic", "-m", "Merge branch 'topic'")
+
+    assert _run(repo, "--base", "HEAD~2") == 0
+
+
 def _commit_content(repo: Path, filename: str, content: str, message: str) -> None:
     target = repo / filename
     target.parent.mkdir(parents=True, exist_ok=True)
