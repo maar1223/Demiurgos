@@ -7,7 +7,7 @@ if (Test-Path $build) { Remove-Item $build -Recurse -Force }
 $payload=Join-Path $build 'payload'
 $staging=Join-Path $build 'dl'
 New-Item -ItemType Directory -Force -Path $payload, (Join-Path $payload 'hermes-runtime'), $staging | Out-Null
-foreach ($f in @('install-offline.ps1','DemiurgosSetup.cs','demiurgos.ico','offline-channel.zip','app-mandatory-wheels.zip','app-optional-wheels.zip','hermes-wheelhouse.zip','hermes-runtime-d046ff9905b8.tar.gz')) {
+foreach ($f in @('install-offline.ps1','DemiurgosSetup.cs','app.manifest','demiurgos.ico','offline-channel.zip','app-mandatory-wheels.zip','app-optional-wheels.zip','hermes-wheelhouse.zip','hermes-runtime-d046ff9905b8.tar.gz')) {
   Invoke-WebRequest -Uri "$base/$f" -OutFile (Join-Path $staging $f) -UseBasicParsing
 }
 Copy-Item (Join-Path $staging 'install-offline.ps1') (Join-Path $payload 'install-offline.ps1')
@@ -36,7 +36,7 @@ Write-Output ("payload staging mb=$size")
 Write-Output 'compile wizard...'
 $csc='C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $stub=Join-Path $build 'stub.exe'
-& $csc /nologo /optimize+ /target:winexe /codepage:65001 /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll "/win32icon:$(Join-Path $staging 'demiurgos.ico')" "/out:$stub" (Join-Path $staging 'DemiurgosSetup.cs')
+& $csc /nologo /optimize+ /target:winexe /codepage:65001 /r:System.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.Windows.Forms.dll "/win32icon:$(Join-Path $staging 'demiurgos.ico')" "/win32manifest:$(Join-Path $staging 'app.manifest')" "/out:$stub" (Join-Path $staging 'DemiurgosSetup.cs')
 if ($LASTEXITCODE -ne 0) { throw "csc failed $LASTEXITCODE" }
 Write-Output ("stub bytes=" + (Get-Item $stub).Length)
 Write-Output 'pack payload...'

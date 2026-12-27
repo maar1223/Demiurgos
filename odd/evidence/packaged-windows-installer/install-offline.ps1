@@ -18,13 +18,14 @@ function Write-ProgressEvent([string]$line) {
     }
 }
 function Clean([string]$message) { return ($message -replace '\|', ' ') }
+$script:sw = [Diagnostics.Stopwatch]::StartNew()
 function Report-Milestone([int]$pct, [string]$message) {
+    # Progress is only ever reported from real work: each call marks a step
+    # that actually finished or a measured file counter. There is no
+    # time-interpolated percentage.
+    $elapsed = [int]$script:sw.Elapsed.TotalSeconds
     Write-ProgressEvent ("P|" + $pct + "|" + (Clean $message))
-    Write-Host ("[Demiurgos] " + $message)
-}
-function Start-Stage([int]$pct, [int]$cap, [int]$seconds, [string]$message) {
-    Write-ProgressEvent ("S|" + $pct + "|" + $cap + "|" + $seconds + "|" + (Clean $message))
-    Write-Host ("[Demiurgos] " + $message)
+    Write-Host ("[Demiurgos] [" + $elapsed + "s] " + $message)
 }
 function Write-Step([string]$message) { Write-Host "[Demiurgos] $message" }
 function Fail([string]$message) {
@@ -69,8 +70,7 @@ $templateKey = [string]$meta.template_key
 $version = if ($meta.version) { [string]$meta.version } else { '0.20.0' }
 
 try {
-    Report-Milestone 1 'Preparando la instalación...'
-    Start-Stage 4 30 20 'Copiando archivos...'
+    Report-Milestone 77 'Ubicando archivos de la aplicación...'
 
     # --- Move the prebuilt tree from the staging dir into the install root ---
     $appSrc = Join-Path $payload ("app\" + $version)
@@ -186,8 +186,16 @@ try {
         Get-ChildItem -LiteralPath $gensDir -Directory -ErrorAction SilentlyContinue |
             ForEach-Object { $toRewrite += (Join-Path $_.FullName 'pyvenv.cfg') }
     }
-    foreach ($file in $toRewrite) {
-        Replace-TextInFile $file $templateRoot $resolvedRoot $oldEsc $newEsc $oldFs $newFs $templateKey $newKey
+    $rewriteTotal = $toRewrite.Count
+    $rewriteLast = [Diagnostics.Stopwatch]::StartNew()
+    Report-Milestone 82 ("Ajustando la instalación (" + 0 + " de " + $rewriteTotal + ")...")
+    for ($idx = 0; $idx -lt $rewriteTotal; $idx++) {
+        Replace-TextInFile $toRewrite[$idx] $templateRoot $resolvedRoot $oldEsc $newEsc $oldFs $newFs $templateKey $newKey
+        if ($rewriteLast.Elapsed.TotalMilliseconds -ge 150 -or $idx -eq $rewriteTotal - 1) {
+            $rewriteLast.Restart()
+            $rewritePct = 82 + [int][Math]::Floor(6.0 * ($idx + 1) / [Math]::Max(1, $rewriteTotal))
+            Report-Milestone $rewritePct ("Ajustando la instalación (" + ($idx + 1) + " de " + $rewriteTotal + ")...")
+        }
     }
     if ($oldInstDir -ine (Join-Path $installsRoot $newKey)) {
         $newInstDir = Join-Path $installsRoot $newKey
@@ -219,6 +227,7 @@ try {
 
     # Re-mint the Hermes launchers for the real install path (they embed the
     # store Python path and the checkout root inside their zip payloads).
+    Report-Milestone 89 'Preparando el asistente...'
     $toolsPython = Join-Path $hermesDest 'tools\python-3.14.9+20261021-win32-x64\python.exe'
     $agentRoot = Join-Path $resolvedRoot 'hermes-agent'
     if (-not (Test-Path -LiteralPath $toolsPython -PathType Leaf)) { Fail 'No se pudo preparar el asistente. Vuelve a intentarlo.' }
@@ -258,7 +267,7 @@ print('LAUNCHERS', len(written))
         }
     }
 
-    Report-Milestone 35 'Archivos preparados.'
+    Report-Milestone 92 'Archivos preparados.'
 
     # --- Finish with the core installer's idempotent path: shortcuts, registry,
     # auto-start, graph MCP wiring and data-root seeds. No downloads happen. ---
@@ -274,7 +283,7 @@ print('LAUNCHERS', len(written))
         $env:DEMIURGOS_HERMES_SKIP = '1'
         $env:DEMIURGOS_NO_BROWSER = '1'
 
-        Start-Stage 40 80 30 'Configurando accesos directos y datos iniciales...'
+        Report-Milestone 93 'Preparando el espacio para tus mundos...'
         $seedLog = Join-Path $payload 'seed.log'
         $env:DEMIURGOS_SEED_ONLY = '1'
         $ErrorActionPreference = 'Continue'
@@ -286,7 +295,9 @@ print('LAUNCHERS', len(written))
             Fail 'No se pudo preparar el espacio de trabajo para tus mundos. Vuelve a intentarlo.'
         }
         Remove-Item Env:DEMIURGOS_SEED_ONLY -ErrorAction SilentlyContinue
+        Report-Milestone 95 'Espacio para tus mundos listo.'
 
+        Report-Milestone 96 'Creando accesos directos y configuración...'
         $setupLog = Join-Path $payload 'setup.log'
         $ErrorActionPreference = 'Continue'
         & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $coreScript *> $setupLog
@@ -303,13 +314,14 @@ print('LAUNCHERS', len(written))
         }
     }
 
+    Report-Milestone 98 'Configuración lista.'
+
     $pyExe = Join-Path $resolvedRoot 'current\.venv\Scripts\python.exe'
     $hermesLauncher = Join-Path $resolvedRoot 'hermes-agent\.hermes\bin\hermes.exe'
     if (-not (Test-Path -LiteralPath $pyExe -PathType Leaf)) { Fail 'No se pudo completar la instalación. Vuelve a intentarlo.' }
     if (-not (Test-Path -LiteralPath $hermesLauncher -PathType Leaf)) { Fail 'No se pudo completar la instalación. Vuelve a intentarlo.' }
 
-    Report-Milestone 85 'Configuración lista.'
-    Start-Stage 86 99 10 'Finalizando la instalación...'
+    Report-Milestone 99 'Verificando la instalación...'
     Report-Milestone 100 '¡Listo! La instalación terminó correctamente.'
     Write-Step "Listo: Demiurgos se instaló en $resolvedRoot"
     Write-Step 'Puedes abrir Demiurgos desde el acceso directo del escritorio o del menú Inicio.'

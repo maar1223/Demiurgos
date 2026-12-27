@@ -2,9 +2,12 @@ using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.IO.Compression;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
+using Microsoft.Win32.SafeHandles;
 
 class InstallerForm : Form
 {
@@ -45,11 +48,10 @@ class InstallerForm : Form
     private readonly StringBuilder childLog = new StringBuilder();
 
     private int displayed;
-    private int stageStart;
-    private int stageCap;
-    private int stageSeconds;
-    private DateTime stageBegan = DateTime.MinValue;
-    private string stageMessage = "";
+    private DateTime installBegan = DateTime.MinValue;
+    private DateTime lastExtractUi = DateTime.MinValue;
+    private long extractTotalBytes = 1;
+    private int extractTotalFiles = 0;
     private string lastProgressLine = "";
     private string stageDir;
     private bool autoClose;
@@ -137,7 +139,7 @@ class InstallerForm : Form
             }
             var title = MakeLabel("Instalador de Demiurgos", 88, 14, 500, 30, 15.5F, FontStyle.Bold);
             headerPanel.Controls.Add(title);
-            var subtitle = MakeLabel("Instalación sin conexión: todo lo necesario ya está incluido.", 90, 46, 500, 24, 9F, FontStyle.Regular);
+            var subtitle = MakeLabel("Asistente de instalación", 90, 46, 500, 24, 9F, FontStyle.Regular);
             subtitle.ForeColor = Color.FromArgb(80, 80, 80);
             headerPanel.Controls.Add(subtitle);
         }
@@ -182,11 +184,11 @@ class InstallerForm : Form
         pageWelcome.Controls.Add(MakeLabel("Bienvenido al asistente de instalación", 0, 4, 560, 30, 12.5F, FontStyle.Bold));
         pageWelcome.Controls.Add(MakeLabel(
             "Este asistente instalará Demiurgos en este equipo.\n\n" +
-            "La instalación no necesita conexión a internet: todo lo necesario ya está incluido.",
+            "Todo lo necesario ya está incluido: no hace falta conexión a internet.",
             0, 46, 560, 82, 9.5F, FontStyle.Regular));
         pageWelcome.Controls.Add(MakeLabel(
             "Al finalizar tendrás un acceso directo en el escritorio y en el menú Inicio.\n" +
-            "Se instalará para el usuario actual. Windows puede pedir un único permiso de administrador.",
+            "Se instalará para el usuario actual.",
             0, 134, 560, 58, 9F, FontStyle.Regular));
         pageWelcome.Controls.Add(MakeLabel("Se instalará en:", 0, 194, 560, 18, 9F, FontStyle.Bold));
         var pathBox = new TextBox();
@@ -208,9 +210,6 @@ class InstallerForm : Form
             "  - Preparar el espacio para tus mundos\n" +
             "  - Dejar el asistente listo para usar",
             12, 78, 548, 96, 9.5F, FontStyle.Regular));
-        pageConfirm.Controls.Add(MakeLabel(
-            "La instalación es para el usuario actual y no usa internet.",
-            0, 184, 560, 22, 9F, FontStyle.Regular));
         bodyPanel.Controls.Add(pageConfirm);
     }
 
@@ -296,15 +295,15 @@ class InstallerForm : Form
         this.ControlBox = false;
         displayed = 0;
         lastProgressLine = "";
-        stageBegan = DateTime.MinValue;
+        installBegan = DateTime.Now;
         ShowPage(2);
-        progressBar.Style = ProgressBarStyle.Marquee;
-        progressBar.MarqueeAnimationSpeed = 30;
+        progressBar.Style = ProgressBarStyle.Continuous;
+        progressBar.Value = 0;
         lblStatus.Text = "Preparando la instalación...";
-        lblPercent.Text = "";
-        lblDetail.Text = "La instalación puede tardar unos minutos. No cierres esta ventana.";
+        lblPercent.Text = "0 %";
+        lblDetail.Text = "Tiempo transcurrido: 0:00. No cierres esta ventana.";
         timer = new System.Windows.Forms.Timer();
-        timer.Interval = 200;
+        timer.Interval = 250;
         timer.Tick += delegate { OnTick(); };
         timer.Start();
         worker = new Thread(WorkerMain);
@@ -312,50 +311,159 @@ class InstallerForm : Form
         worker.Start();
     }
 
-    private static void RunTool(string file, string args)
+    private static long GetPayloadBounds(string exePath, out long payloadLength)
     {
-        var psi = new ProcessStartInfo(file, args);
-        psi.UseShellExecute = false;
-        psi.CreateNoWindow = true;
-        using (var p = Process.Start(psi))
-        {
-            p.WaitForExit();
-            if (p.ExitCode != 0) throw new Exception(file + " fallo con codigo " + p.ExitCode);
-        }
-    }
-
-    private void ExtractPayload(string zipPath)
-    {
-        string exe = Process.GetCurrentProcess().MainModule.FileName;
-        long length = new FileInfo(exe).Length;
+        long length = new FileInfo(exePath).Length;
         if (length < 16) throw new Exception("ejecutable invalido");
         byte[] footer = new byte[16];
-        using (var fs = new FileStream(exe, FileMode.Open, FileAccess.Read, FileShare.Read))
+        using (var fs = new FileStream(exePath, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
             fs.Seek(-16, SeekOrigin.End);
             fs.Read(footer, 0, 16);
         }
         string magic = Encoding.ASCII.GetString(footer, 8, 8);
         if (magic != FooterMagic) throw new Exception("no se encontro el payload del instalador");
-        long payloadLength = 0;
-        for (int i = 0; i < 8; i++) payloadLength |= ((long)footer[i]) << (8 * i);
-        long payloadStart = length - 16 - payloadLength;
-        if (payloadStart < 0 || payloadLength <= 0) throw new Exception("payload invalido");
-        using (var src = new FileStream(exe, FileMode.Open, FileAccess.Read, FileShare.Read))
-        using (var dst = new FileStream(zipPath, FileMode.Create, FileAccess.Write))
+        long declaredLength = 0;
+        for (int i = 0; i < 8; i++) declaredLength |= ((long)footer[i]) << (8 * i);
+        long start = length - 16 - declaredLength;
+        if (start < 0 || declaredLength <= 0) throw new Exception("payload invalido");
+        payloadLength = declaredLength;
+        return start;
+    }
+
+    private void ReportStatus(int pct, string status)
+    {
+        OnUi(delegate
         {
-            src.Seek(payloadStart, SeekOrigin.Begin);
-            byte[] buffer = new byte[1024 * 1024];
-            long left = payloadLength;
-            while (left > 0)
+            if (progressBar.Style != ProgressBarStyle.Continuous)
             {
-                int want = (int)Math.Min((long)buffer.Length, left);
-                int read = src.Read(buffer, 0, want);
-                if (read <= 0) throw new Exception("payload incompleto");
-                dst.Write(buffer, 0, read);
-                left -= read;
+                progressBar.Style = ProgressBarStyle.Continuous;
+                progressBar.MarqueeAnimationSpeed = 0;
             }
+            if (pct > displayed) displayed = Math.Max(0, Math.Min(100, pct));
+            try { progressBar.Value = displayed; } catch { }
+            lblPercent.Text = displayed + " %";
+            if (!string.IsNullOrEmpty(status)) lblStatus.Text = status;
+        });
+    }
+
+    private void ReportExtract(long doneBytes, int doneFiles, bool force)
+    {
+        DateTime now = DateTime.Now;
+        if (!force && (now - lastExtractUi).TotalMilliseconds < 150) return;
+        lastExtractUi = now;
+        int pct = 2 + (int)Math.Min(73L, doneBytes * 73L / Math.Max(1L, extractTotalBytes));
+        ReportStatus(pct, "Extrayendo archivos (" + doneFiles.ToString() + " de " + extractTotalFiles.ToString() + ")...");
+    }
+
+    private void ExtractPayloadTo(string exePath, long payloadStart, long payloadLength, string destination)
+    {
+        string destRoot = Path.GetFullPath(destination);
+        if (!destRoot.EndsWith(Path.DirectorySeparatorChar.ToString())) destRoot += Path.DirectorySeparatorChar;
+        using (var fs = new FileStream(exePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        using (var segment = new SegmentStream(fs, payloadStart, payloadLength))
+        using (var archive = new ZipArchive(segment, ZipArchiveMode.Read, true))
+        {
+            long totalBytes = 0;
+            int totalFiles = 0;
+            foreach (ZipArchiveEntry entry in archive.Entries)
+            {
+                if (entry.FullName.EndsWith("/")) continue;
+                totalBytes += entry.Length;
+                totalFiles++;
+            }
+            extractTotalBytes = Math.Max(1L, totalBytes);
+            extractTotalFiles = totalFiles;
+            long doneBytes = 0;
+            int doneFiles = 0;
+            byte[] buffer = new byte[8192];
+            var createdDirs = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            createdDirs.Add(destRoot);
+            lastExtractUi = DateTime.MinValue;
+            foreach (ZipArchiveEntry entry in archive.Entries)
+            {
+                string relative = entry.FullName.Replace('/', '\\').TrimStart('\\');
+                if (relative.Length == 0) continue;
+                if (relative.IndexOf("..", StringComparison.Ordinal) >= 0) throw new Exception("payload invalido");
+                if (entry.FullName.EndsWith("/"))
+                {
+                    EnsureDirectoryLong(destRoot, (destRoot + relative).TrimEnd('\\'), createdDirs);
+                    continue;
+                }
+                string destPath = destRoot + relative;
+                int parentEnd = destPath.LastIndexOf('\\');
+                if (parentEnd > destRoot.Length) EnsureDirectoryLong(destRoot, destPath.Substring(0, parentEnd), createdDirs);
+                using (Stream input = entry.Open())
+                using (var output = CreateFileLong(destPath))
+                {
+                    int read;
+                    while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+                    {
+                        output.Write(buffer, 0, read);
+                        doneBytes += read;
+                        ReportExtract(doneBytes, doneFiles, false);
+                    }
+                }
+                doneFiles++;
+                ReportExtract(doneBytes, doneFiles, false);
+            }
+            ReportExtract(doneBytes, doneFiles, true);
         }
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool CreateDirectoryW(string lpPathName, IntPtr lpSecurityAttributes);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafeFileHandle CreateFileW(string lpFileName, uint dwDesiredAccess, uint dwShareMode, IntPtr lpSecurityAttributes, uint dwCreationDisposition, uint dwFlagsAndAttributes, IntPtr hTemplateFile);
+
+    private static string LongPath(string path)
+    {
+        if (path.StartsWith(@"\\?")) return path;
+        return @"\\?\" + path;
+    }
+
+    /** Create every missing segment of `directory` (already under destRoot)
+     *  with the Win32 wide API: the managed Directory/FileStream path checks
+     *  reject the `\\?\\` prefix on .NET Framework and long payload paths fail. */
+    private static void EnsureDirectoryLong(string destRoot, string directory, System.Collections.Generic.HashSet<string> created)
+    {
+        if (directory.Length <= destRoot.Length) return;
+        int search = destRoot.Length;
+        while (true)
+        {
+            int sep = directory.IndexOf('\\', search);
+            string part = sep < 0 ? directory : directory.Substring(0, sep);
+            if (!created.Contains(part))
+            {
+                if (!CreateDirectoryW(LongPath(part), IntPtr.Zero))
+                {
+                    int err = Marshal.GetLastWin32Error();
+                    if (err != 183)
+                    {
+                        throw new Exception("No se pudo crear la carpeta del instalador (error " + err.ToString() + "): " + part);
+                    }
+                }
+                created.Add(part);
+            }
+            if (sep < 0) break;
+            search = sep + 1;
+        }
+    }
+
+    private static FileStream CreateFileLong(string file)
+    {
+        const uint genericWrite = 0x40000000;
+        const uint createAlways = 2;
+        const uint fileAttributeNormal = 0x80;
+        SafeFileHandle handle = CreateFileW(LongPath(file), genericWrite, 0, IntPtr.Zero, createAlways, fileAttributeNormal, IntPtr.Zero);
+        if (handle.IsInvalid)
+        {
+            int err = Marshal.GetLastWin32Error();
+            handle.Dispose();
+            throw new Exception("No se pudo crear el archivo del instalador (error " + err.ToString() + "): " + file);
+        }
+        return new FileStream(handle, FileAccess.Write, 8192);
     }
 
     private static void EnsureLongPaths()
@@ -384,15 +492,18 @@ class InstallerForm : Form
         {
             tempDir = Path.Combine(Path.GetTempPath(), "DemiurgosInstaller-" + Guid.NewGuid().ToString("N").Substring(0, 8));
             Directory.CreateDirectory(tempDir);
-            string zip = Path.Combine(tempDir, "payload.zip");
             logFile = Path.Combine(tempDir, "install.log");
             progressFile = Path.Combine(tempDir, "progress.txt");
             EnsureLongPaths();
-            ExtractPayload(zip);
             Directory.CreateDirectory(installRoot);
             stageDir = Path.Combine(installRoot, ".setup-" + Guid.NewGuid().ToString("N").Substring(0, 8));
             Directory.CreateDirectory(stageDir);
-            RunTool("tar.exe", "-xf \"" + zip + "\" -C \"" + stageDir + "\"");
+            ReportStatus(0, "Preparando la instalación...");
+            string exe = Process.GetCurrentProcess().MainModule.FileName;
+            long payloadLength;
+            long payloadStart = GetPayloadBounds(exe, out payloadLength);
+            ExtractPayloadTo(exe, payloadStart, payloadLength, stageDir);
+            ReportStatus(75, "Archivos extraídos.");
             string script = Path.Combine(stageDir, "install-offline.ps1");
             if (!File.Exists(script)) throw new Exception("falta install-offline.ps1 en el payload");
             var psi = new ProcessStartInfo("powershell.exe",
@@ -416,7 +527,7 @@ class InstallerForm : Form
         catch (Exception ex)
         {
             code = 1;
-            error = ex.Message;
+            error = ex.ToString();
         }
         int finalCode = code;
         string finalError = error;
@@ -504,19 +615,10 @@ class InstallerForm : Form
             }
             catch { }
         }
-        if (stageBegan != DateTime.MinValue && stageCap > stageStart)
+        if (installBegan != DateTime.MinValue)
         {
-            double elapsed = (DateTime.Now - stageBegan).TotalSeconds;
-            int span = stageCap - stageStart;
-            double fraction = Math.Min(1.0, elapsed / Math.Max(1.0, (double)stageSeconds));
-            int target = stageStart + (int)Math.Floor((span - 1) * fraction);
-            if (target > displayed)
-            {
-                displayed = Math.Min(100, target);
-                try { progressBar.Value = displayed; } catch { }
-                lblPercent.Text = displayed + " %";
-            }
-            lblStatus.Text = stageMessage + "  (" + ((int)elapsed).ToString() + " s)";
+            TimeSpan elapsed = DateTime.Now - installBegan;
+            lblDetail.Text = "Tiempo transcurrido: " + ((int)elapsed.TotalMinutes).ToString() + ":" + elapsed.Seconds.ToString("00") + ". No cierres esta ventana.";
         }
     }
 
@@ -527,40 +629,11 @@ class InstallerForm : Form
         {
             int pct;
             if (!int.TryParse(parts[1], out pct)) return;
-            stageBegan = DateTime.MinValue;
-            if (progressBar.Style != ProgressBarStyle.Continuous)
-            {
-                progressBar.Style = ProgressBarStyle.Continuous;
-                progressBar.MarqueeAnimationSpeed = 0;
-            }
-            displayed = Math.Max(displayed, Math.Min(100, pct));
-            try { progressBar.Value = displayed; } catch { }
-            lblPercent.Text = displayed + " %";
-            lblStatus.Text = parts[2];
-        }
-        else if (parts.Length >= 5 && parts[0] == "S")
-        {
-            int pct, cap, secs;
-            if (!int.TryParse(parts[1], out pct) || !int.TryParse(parts[2], out cap) || !int.TryParse(parts[3], out secs)) return;
-            stageStart = Math.Max(0, Math.Min(100, pct));
-            stageCap = Math.Max(stageStart + 1, Math.Min(100, cap));
-            stageSeconds = Math.Max(1, secs);
-            stageMessage = parts[4];
-            stageBegan = DateTime.Now;
-            if (progressBar.Style != ProgressBarStyle.Continuous)
-            {
-                progressBar.Style = ProgressBarStyle.Continuous;
-                progressBar.MarqueeAnimationSpeed = 0;
-            }
-            displayed = Math.Max(displayed, stageStart);
-            try { progressBar.Value = displayed; } catch { }
-            lblPercent.Text = displayed + " %";
-            lblStatus.Text = stageMessage;
+            ReportStatus(pct, parts[2]);
         }
         else if (parts.Length >= 2 && parts[0] == "E")
         {
             lblStatus.Text = parts[1];
-            stageBegan = DateTime.MinValue;
         }
     }
 
@@ -568,18 +641,123 @@ class InstallerForm : Form
     {
         try
         {
+            // The wizard runs elevated (requireAdministrator). Launching the
+            // stack straight from this process would run Demiurgos as
+            // administrator, so user-data created on first run (an imported
+            // world, state) would carry admin-owned protected ACLs that a
+            // later normal launch cannot read (WinError 5 -> /health 500).
+            // Run the already-registered Least-Privilege auto-start task (the
+            // same shim as the shortcut) so the stack starts with the
+            // interactive user's normal token, then open the UI via the shell.
+            int rc = RunHidden("schtasks.exe", "/run /tn \"Demiurgos-AutoStart\"");
+            if (rc == 0 && WaitForTcp("127.0.0.1", 8000, 20000))
+            {
+                RunHidden("explorer.exe", "http://127.0.0.1:8000");
+                return;
+            }
             string startScript = Path.Combine(installRoot, "current\\scripts\\start-demiurgos.ps1");
             if (File.Exists(startScript))
             {
-                var psi = new ProcessStartInfo("powershell.exe",
+                RunHidden("powershell.exe",
                     "-NoProfile -ExecutionPolicy Bypass -File \"" + startScript + "\" start");
-                psi.UseShellExecute = false;
-                psi.CreateNoWindow = true;
-                Process.Start(psi);
             }
         }
         catch { }
     }
+
+    private static int RunHidden(string file, string args)
+    {
+        var psi = new ProcessStartInfo(file, args);
+        psi.UseShellExecute = false;
+        psi.CreateNoWindow = true;
+        using (var p = Process.Start(psi))
+        {
+            if (p == null) return -1;
+            if (!p.WaitForExit(15000)) return -1;
+            return p.ExitCode;
+        }
+    }
+
+    private static bool WaitForTcp(string host, int port, int timeoutMs)
+    {
+        DateTime deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+        while (DateTime.UtcNow < deadline)
+        {
+            try
+            {
+                using (var client = new System.Net.Sockets.TcpClient())
+                {
+                    IAsyncResult ar = client.BeginConnect(host, port, null, null);
+                    if (ar.AsyncWaitHandle.WaitOne(250) && client.Connected)
+                    {
+                        client.EndConnect(ar);
+                        return true;
+                    }
+                }
+            }
+            catch { }
+            System.Threading.Thread.Sleep(250);
+        }
+        return false;
+    }
+}
+
+/** Read-only seekable window over the stub+payload exe so the zip can be read
+ *  straight from the exe without copying the payload to a temp file. */
+sealed class SegmentStream : Stream
+{
+    private readonly Stream inner;
+    private readonly long start;
+    private readonly long length;
+    private long position;
+
+    public SegmentStream(Stream inner, long start, long length)
+    {
+        this.inner = inner;
+        this.start = start;
+        this.length = length;
+        this.position = 0;
+    }
+
+    public override bool CanRead { get { return true; } }
+    public override bool CanSeek { get { return true; } }
+    public override bool CanWrite { get { return false; } }
+    public override long Length { get { return length; } }
+    public override long Position
+    {
+        get { return position; }
+        set
+        {
+            if (value < 0 || value > length) throw new ArgumentOutOfRangeException("value");
+            position = value;
+        }
+    }
+
+    public override int Read(byte[] buffer, int offset, int count)
+    {
+        long left = length - position;
+        if (left <= 0) return 0;
+        if ((long)count > left) count = (int)left;
+        inner.Position = start + position;
+        int read = inner.Read(buffer, offset, count);
+        position += read;
+        return read;
+    }
+
+    public override long Seek(long offset, SeekOrigin origin)
+    {
+        long target;
+        if (origin == SeekOrigin.Begin) target = offset;
+        else if (origin == SeekOrigin.Current) target = position + offset;
+        else target = length + offset;
+        if (target < 0 || target > length) throw new ArgumentOutOfRangeException("offset");
+        position = target;
+        return position;
+    }
+
+    public override void Flush() { }
+    public override void SetLength(long value) { throw new NotSupportedException(); }
+    public override void Write(byte[] buffer, int offset, int count) { throw new NotSupportedException(); }
 }
 
 static class Program
