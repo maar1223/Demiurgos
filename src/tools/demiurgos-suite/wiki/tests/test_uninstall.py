@@ -185,11 +185,14 @@ def test_default_uninstall_removes_footprint_and_keeps_data(tmp_path: Path) -> N
     assert not (fx["apps_dir"] / "Demiurgos.desktop").exists()
     assert not (fx["home"] / "Desktop" / "Demiurgos.desktop").exists()
     assert not fx["wrapper"].exists()
-    assert not (fx["unit_dir"] / "demiurgos-keepalive.timer").exists()
-    assert not (fx["unit_dir"] / "demiurgos-keepalive.service").exists()
-    assert "disable --now demiurgos-keepalive.timer" in (
-        tmp_path / "systemctl.log"
-    ).read_text(encoding="utf-8")
+    if sys.platform.startswith("linux"):
+        # The keep-alive timer is a Linux/systemd artifact; macOS never
+        # writes it and the uninstaller leaves systemd alone off Linux.
+        assert not (fx["unit_dir"] / "demiurgos-keepalive.timer").exists()
+        assert not (fx["unit_dir"] / "demiurgos-keepalive.service").exists()
+        assert "disable --now demiurgos-keepalive.timer" in (
+            tmp_path / "systemctl.log"
+        ).read_text(encoding="utf-8")
     assert "stop" in fx["stop_log"].read_text(encoding="utf-8")
 
     # Author content and the data-root pointer survive; the rest of config goes.
