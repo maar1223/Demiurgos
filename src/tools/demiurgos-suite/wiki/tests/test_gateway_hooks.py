@@ -411,3 +411,35 @@ def test_plugin_resolves_revision_marker_path_in_register():
     lines = _plugin_lines()
     _single_line(lines, "from skill_materializer import revision_marker_path")
     _single_line(lines, "_SKILLS_REVISION_MARKER = str(revision_marker_path(root))")
+
+def test_capture_adapter_seeds_the_hermes_gateway_allowlist_from_panel_policy():
+    """Hermes gates DMs before the capture hook; the adapter must seed the
+    platform extra from config/idea-capture.yaml (allow_from + dm_policy)."""
+    adapter_source = (
+        _REPO_ROOT / ".hermes" / "plugins" / "demiurgos-idea-capture"
+        / "capture_adapter.py"
+    ).read_text(encoding="utf-8")
+    assert "hermes_access_lists()" in adapter_source
+    assert 'extra["allow_from"] = dm_users' in adapter_source
+    assert 'extra["dm_policy"] = "allowlist"' in adapter_source
+
+
+def test_plugin_telegram_override_keeps_the_token_env_bridge():
+    """A bare register_platform('telegram') drops env_overrides and the
+    gateway then cannot read TELEGRAM_BOT_TOKEN ("No bot token configured")."""
+    source = _PLUGIN.read_text(encoding="utf-8")
+    assert "env_overrides=env_overrides" in source
+    assert 'EnvCred,' in source or "_EnvCred," in source
+    assert 'env_enable_credentials=("TELEGRAM_BOT_TOKEN",)' in source
+    assert 'allowed_users_env="TELEGRAM_ALLOWED_USERS"' in source
+
+
+def test_capture_adapter_sets_the_single_dm_as_home_channel():
+    """Hermes sends an English no-home-channel notice on first contact unless
+    a home channel exists; the adapter seeds it from the authorized DM."""
+    adapter_source = (
+        _REPO_ROOT / ".hermes" / "plugins" / "demiurgos-idea-capture"
+        / "capture_adapter.py"
+    ).read_text(encoding="utf-8")
+    assert "HomeChannel(" in adapter_source
+    assert 'getattr(config, "home_channel", None) is None' in adapter_source

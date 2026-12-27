@@ -454,3 +454,44 @@ def test_restart_resolves_a_callable_launcher_at_dispatch(tmp_path: Path, monkey
     assert client.post("/api/system/restart").status_code == 200
     assert calls[0] == [str(first), "restart"]
     assert calls[1] == [str(second), "restart"]
+
+
+def test_windows_ps1_launcher_dispatches_through_powershell(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Windows ships start-demiurgos.ps1, which CreateProcess cannot run.
+
+    The launcher must be invoked through powershell.exe -File with the
+    positional action, otherwise shutdown/restart/assistant-restart fail with
+    WinError 193 on every Windows install.
+    """
+    launcher = tmp_path / "start-demiurgos.ps1"
+    launcher.write_text("", encoding="utf-8")
+    calls: list = []
+
+    def fake_popen(argv, **kwargs):
+        calls.append(argv)
+        return _FakeProc(poll_result=None)
+
+    # Patch only system_control's module reference: mutating the real os.name
+    # would flip pathlib/tempfile into Windows path semantics on POSIX.
+    from types import SimpleNamespace
+    monkeypatch.setattr(system_control, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(system_control.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(system_control.time, "sleep", lambda _seconds: None)
+
+    app = FastAPI()
+    app.include_router(
+        create_system_control_router(
+            require_principal=lambda request: _FakePrincipal(),
+            launcher_path=launcher,
+            launcher_log=tmp_path / "demiurgos-launcher.log",
+        )
+    )
+    client = TestClient(app)
+
+    assert client.post("/api/system/assistant/restart").status_code == 200
+    assert calls == [[
+        "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+        "-File", str(launcher), "restart-assistant",
+    ]]

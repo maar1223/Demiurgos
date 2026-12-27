@@ -189,18 +189,21 @@ resolve_data_root() {
 }
 
 # Parse the resolved data-root .env in pure shell (S2-4/S0-A) and export every
-# DEMIURGOS_* key plus the gateway credential. The launcher is the bridge
-# between the installer's seed (DEMIURGOS_AUTH_MODE=local-dev,
+# DEMIURGOS_* key, the gateway credential and the Telegram bot token. The
+# launcher is the bridge between the installer's seed (DEMIURGOS_AUTH_MODE=local-dev,
 # DEMIURGOS_LANGUAGE, optional DEMIURGOS_WORLD) and the env-only backend
 # (_auth_mode()); no system Python anywhere. HERMES_GATEWAY_KEY is the shared
 # secret the API client and the gateway API server must agree on.
+# TELEGRAM_BOT_TOKEN is written to the data-root .env by the Profile panel, but
+# Hermes only reads HERMES_HOME/.env at boot, so the launcher hands it to the
+# gateway child through the environment.
 load_data_root_env() {
     local env_file="$DATA_ROOT/.env" key value
     [ -r "$env_file" ] || return 0
     while IFS='=' read -r key value || [ -n "$key" ]; do
         case "$key" in
             ''|'#'*) continue ;;
-            DEMIURGOS_*|HERMES_GATEWAY_KEY)
+            DEMIURGOS_*|HERMES_GATEWAY_KEY|TELEGRAM_BOT_TOKEN)
                 # Strip the CR first (CRLF .env files), then one layer of
                 # surrounding quotes, so the value reaches the app cleanly.
                 value="${value%$'\r'}"

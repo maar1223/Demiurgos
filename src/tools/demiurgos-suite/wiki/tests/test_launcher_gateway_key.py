@@ -63,7 +63,7 @@ def _run_probe(tmp_path: Path, script: str, *args: str) -> subprocess.CompletedP
 
 def test_launcher_loads_the_gateway_key_from_the_data_root_env():
     text = _text(PORTABLE_LAUNCHER)
-    assert "DEMIURGOS_*|HERMES_GATEWAY_KEY)" in text
+    assert "DEMIURGOS_*|HERMES_GATEWAY_KEY|TELEGRAM_BOT_TOKEN)" in text
 
 
 def test_launcher_generates_persists_and_bridges_the_gateway_key():
@@ -102,9 +102,41 @@ def test_windows_launchers_mirror_the_gateway_key_bridge():
     launcher.encode("ascii")
 
 
+def test_launcher_exports_the_telegram_bot_token_from_the_data_root_env():
+    text = _text(PORTABLE_LAUNCHER)
+    assert "DEMIURGOS_*|HERMES_GATEWAY_KEY|TELEGRAM_BOT_TOKEN)" in text
+
+
+def test_windows_launchers_bridge_the_telegram_bot_token():
+    launcher = _text(REPO_ROOT / "start-demiurgos.ps1")
+    assert '$key -like "DEMIURGOS_*" -or $key -eq "HERMES_GATEWAY_KEY" -or $key -eq "TELEGRAM_BOT_TOKEN"' in launcher
+    gateway = _text(REPO_ROOT / "start-gateway.ps1")
+    assert 'Read-EnvValue (Join-Path $dataRoot ".env") "TELEGRAM_BOT_TOKEN"' in gateway
+    assert "$env:TELEGRAM_BOT_TOKEN = $telegramToken" in gateway
+
+
 # ---------------------------------------------------------------------------
 # Behaviour (hermetic)
 # ---------------------------------------------------------------------------
+
+
+@_BASH
+def test_load_data_root_env_exports_the_telegram_bot_token(tmp_path: Path):
+    data_root = tmp_path / "data"
+    data_root.mkdir()
+    (data_root / ".env").write_text(
+        "DEMIURGOS_LANGUAGE=es\nTELEGRAM_BOT_TOKEN=123456:probe-secret\n",
+        encoding="utf-8",
+    )
+    probe = (
+        'source "$1" __probe__ || true; '
+        'DATA_ROOT="$2"; '
+        'load_data_root_env; '
+        'printf "%s|%s" "${DEMIURGOS_LANGUAGE:-}" "${TELEGRAM_BOT_TOKEN:-}"'
+    )
+    result = _run_probe(tmp_path, probe, str(data_root))
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "es|123456:probe-secret"
 
 
 @_BASH

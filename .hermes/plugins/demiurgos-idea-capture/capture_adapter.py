@@ -124,10 +124,50 @@ class CaptureTelegramAdapter(TelegramAdapter):
     """Minimal subclass: capture callbacks + keyboard send; all else delegates."""
 
     def __init__(self, config, capture_handler=None):
-        super().__init__(config)
         # IdeaCaptureHandler providing capture policy (authorized_bindings) and
         # the runtime (store.get / confirm). None -> callbacks fail closed.
         self._capture_handler = capture_handler
+        self._seed_hermes_access_policy(config)
+        super().__init__(config)
+
+    def _seed_hermes_access_policy(self, config) -> None:
+        """Expose the capture allowlists to Hermes' gateway authorization.
+
+        Hermes gates inbound DMs/groups before the capture hook runs; the
+        Demiurgos panel's config/idea-capture.yaml is the single source of
+        truth for who may write to this bot. Without seeding ``allow_from`` /
+        ``dm_policy`` an authorized panel chat still gets a pairing code
+        ("I don't recognize you yet"). The platform extra is the same mapping
+        the runner's authz mixin reads.
+        """
+        handler = self._capture_handler
+        policy = getattr(handler, "policy", None) if handler is not None else None
+        if policy is None or not hasattr(policy, "hermes_access_lists"):
+            return
+        extra = getattr(config, "extra", None)
+        if not isinstance(extra, dict):
+            return
+        dm_users, group_chats, group_senders = policy.hermes_access_lists()
+        extra["allow_from"] = dm_users
+        extra["dm_policy"] = "allowlist"
+        if group_chats:
+            extra["group_allowed_chats"] = group_chats
+        if group_senders:
+            extra["group_allow_from"] = group_senders
+        # A single authorized DM chat is the operator's home channel: Hermes
+        # otherwise sends an English "No home channel is set for Telegram"
+        # setup notice on the first message of every new install.
+        try:
+            if getattr(config, "home_channel", None) is None and len(dm_users) == 1:
+                from gateway.config import HomeChannel, Platform
+
+                config.home_channel = HomeChannel(
+                    platform=Platform.TELEGRAM,
+                    chat_id=dm_users[0],
+                    name="Demiurgos",
+                )
+        except Exception:  # noqa: BLE001 — convenience only; never block the adapter
+            pass
 
     # -- callback routing ---------------------------------------------------
 

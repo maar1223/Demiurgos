@@ -13832,7 +13832,7 @@ from hermes_runtime_probe import HermesGatewayProbe  # noqa: E402
 from hermes_run_probe import HermesRunProbe  # noqa: E402
 from migration_settings import create_migration_settings_router  # noqa: E402
 from import_router import create_import_router  # noqa: E402
-from system_control import create_system_control_router  # noqa: E402
+from system_control import create_system_control_router, launcher_command  # noqa: E402
 from assistant_recovery import read_supervisor_status, recovery_view  # noqa: E402
 from updater import create_update_router  # noqa: E402
 from bug_report import DEFAULT_ISSUE_URL, create_bug_report_router  # noqa: E402
@@ -13938,6 +13938,33 @@ def _register_import_gallery(world: str, src: Path, rel: str) -> None:
     if not dest.exists():
         shutil.copy2(src, dest)
 
+def _restart_assistant_for_capture_config() -> None:
+    """Restart the launcher-managed gateway after Telegram config changes.
+
+    Hermes reads ``TELEGRAM_BOT_TOKEN`` from the process environment at boot
+    and the capture plugin loads its allowlist policy at registration, so a
+    running gateway only applies a saved token/allowlist after a restart.
+    Detached and best-effort: a missing launcher (bare dev server) is a no-op.
+    """
+    launcher = _SYSTEM_LAUNCHER()
+    if not launcher.is_file():
+        return
+    try:
+        log_target = open(Path(tempfile.gettempdir()) / "demiurgos-launcher.log", "ab")
+    except OSError:
+        log_target = subprocess.DEVNULL
+    try:
+        subprocess.Popen(
+            launcher_command(launcher, "restart-assistant"),
+            start_new_session=True,
+            stdout=subprocess.DEVNULL,
+            stderr=log_target,
+        )
+    finally:
+        if log_target is not subprocess.DEVNULL:
+            log_target.close()
+
+
 # Assistant settings routes accept transient credentials only on authenticated
 # write requests and return metadata-only status payloads. Configuration saves
 # report Active, Pending restart/reload, or Saved-not-active; this API server
@@ -13946,6 +13973,7 @@ app.include_router(
     create_idea_capture_router(
         require_principal=lambda request: _resolve_principal(request),
         registry=lambda: _local_state(),
+        on_config_changed=_restart_assistant_for_capture_config,
     ),
 )
 

@@ -410,7 +410,14 @@ def _resolve_vision_dependencies(
             from assistant_settings import _resolve_profile_paths
             settings_path = _resolve_profile_paths().config
         except Exception as exc:  # noqa: BLE001 — fail-open gate
-            log.warning("idea-capture vision profile unavailable; failing open: %s", exc)
+            # Hermes runtime lacks PyYAML, so assistant_settings cannot import;
+            # the active profile is still HERMES_HOME/config.yaml.
+            profile_home = os.environ.get("HERMES_HOME", "").strip()
+            candidate = Path(profile_home) / "config.yaml" if profile_home else None
+            if candidate is not None and candidate.is_file():
+                settings_path = candidate
+            else:
+                log.warning("idea-capture vision profile unavailable; failing open: %s", exc)
     if generate_thumbnail is None:
         generate_thumbnail = _build_thumbnail_generator()
     if cache_lookup is None or cache_store is None:

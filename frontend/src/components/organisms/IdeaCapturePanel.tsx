@@ -1001,9 +1001,6 @@ export function IdeaCapturePanel({
                       <strong>{t("ideaCapture.doneStrong")}</strong>{" "}
                       {t("ideaCapture.doneBody")}
                     </div>
-                    <pre className="overflow-x-auto rounded-md border border-edge bg-surface p-3 text-small text-status-success">
-                      {status.serve.command}
-                    </pre>
                     {status.serve.runnable ? (
                       <p className="text-small text-status-success">
                         {t("ideaCapture.readyToRun")}
