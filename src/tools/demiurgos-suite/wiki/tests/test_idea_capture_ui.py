@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 import requests
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 _HERE = Path(__file__).resolve().parent
@@ -1032,3 +1033,65 @@ class TestPendingQueue:
 
         assert resp.status_code == 409
         assert self._read(capture_id).state is CaptureState.CANCELLED
+
+
+class TestConfigChangeRestartHook:
+    """Saving Telegram config must let the host restart the assistant gateway."""
+
+    class _Registry:
+        def __init__(self):
+            self.state: dict = {}
+
+        def snapshot(self):
+            return dict(self.state)
+
+        def atomic_commit(self, next_state):
+            self.state = dict(next_state)
+            return 1
+
+    def _client(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hook):
+        (tmp_path / "mundos").mkdir(parents=True)
+        monkeypatch.setattr(idea_capture_ui, "REPO_ROOT", tmp_path)
+        app = FastAPI()
+        app.include_router(idea_capture_ui.create_idea_capture_router(
+            require_principal=lambda request: object(),
+            registry=lambda: self._Registry(),
+            on_config_changed=hook,
+        ))
+        return TestClient(app)
+
+    def test_token_set_and_clear_and_config_save_notify_the_hook(
+            self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+        calls: list[int] = []
+        client = self._client(tmp_path, monkeypatch, lambda: calls.append(1))
+
+        assert client.get("/api/idea-capture/status").status_code == 200
+        assert calls == []
+
+        assert client.post(
+            "/api/idea-capture/token", json={"token": "123456789:AA-test-secret"}
+        ).status_code == 200
+        assert len(calls) == 1
+
+        assert client.put("/api/idea-capture/config", json={"config": {
+            "private_chat_ids": [111],
+            "approved_groups": {},
+            "limits": {"image_mb": 20, "audio_mb": 50, "audio_minutes": 5,
+                       "raw_retention_days": 30},
+        }}).status_code == 200
+        assert len(calls) == 2
+
+        assert client.delete("/api/idea-capture/token").status_code == 200
+        assert len(calls) == 3
+
+    def test_hook_failure_never_fails_the_save(
+            self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+        def boom():
+            raise RuntimeError("launcher missing")
+
+        client = self._client(tmp_path, monkeypatch, boom)
+        resp = client.post(
+            "/api/idea-capture/token", json={"token": "123456789:AA-test-secret"}
+        )
+        assert resp.status_code == 200
+        assert resp.json()["has_token"] is True

@@ -34,6 +34,7 @@ the request leaves the browser.
 from __future__ import annotations
 
 import logging
+import os
 import subprocess
 import tempfile
 import threading
@@ -98,6 +99,30 @@ def _stderr_excerpt(log_path: Path | None, exit_code: int) -> str:
     if excerpt:
         return f"script exited with code {exit_code}: {excerpt}"
     return f"script exited with code {exit_code} (no stderr output)"
+
+
+def launcher_command(
+    path: Path, action: str, launcher_args: list[str] | None = None
+) -> list[str]:
+    """Build the detached launcher argv for the current OS.
+
+    Windows launchers are ``.ps1`` scripts, which ``CreateProcess`` cannot run
+    directly (WinError 193); they go through ``powershell.exe -File`` with the
+    positional action. ``launcher_args``, when given, replace the positional
+    action (uninstall uses named flags).
+    """
+    if os.name == "nt" and path.suffix.lower() == ".ps1":
+        command = [
+            "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+            "-File", str(path),
+        ]
+    else:
+        command = [str(path)]
+    if launcher_args is not None:
+        command.extend(launcher_args)
+    else:
+        command.append(action)
+    return command
 
 
 def create_system_control_router(
@@ -178,12 +203,8 @@ def create_system_control_router(
             # Losing the early-failure excerpt must never block the operation.
             stderr_target = None
 
-        command = [str(path)]
-        if launcher_args is not None:
-            # Fixed launcher argv chosen by the host (never user input).
-            command.extend(launcher_args)
-        else:
-            command.append(launcher_arg)
+        # Fixed launcher argv chosen by the host (never user input).
+        command = launcher_command(path, launcher_arg, launcher_args)
         try:
             proc = subprocess.Popen(
                 command,

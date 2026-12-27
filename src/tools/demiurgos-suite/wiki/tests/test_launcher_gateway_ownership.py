@@ -293,3 +293,11 @@ def test_stop_component_kills_the_recorded_child_of_a_hung_supervisor(
                 process.wait(timeout=5)
             except Exception:
                 pass
+
+
+def test_windows_launcher_implements_the_restart_assistant_action():
+    text = (REPO_ROOT / "start-demiurgos.ps1").read_text(encoding="utf-8")
+    assert '"restart-assistant"' in text.split("switch ($Action)", 1)[0]
+    body = text.split('"restart-assistant" {', 1)[1]
+    assert "Stop-Gateway" in body
+    assert "Start-Gateway" in body

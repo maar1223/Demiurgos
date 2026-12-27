@@ -880,6 +880,7 @@ class _UnwiredRegistry:
 def create_idea_capture_router(
     require_principal: Callable[[Request], Any],
     registry: Callable[[], Any] | None = None,
+    on_config_changed: Callable[[], None] | None = None,
 ) -> APIRouter:
     """Build the /api/idea-capture router.
 
@@ -891,6 +892,12 @@ def create_idea_capture_router(
     with ``snapshot()`` and ``atomic_commit()``); it defaults to a read-only
     fallback so the router stays importable in isolation, and api_server wires
     the real registry.
+
+    ``on_config_changed`` runs after a successful token/config write so the
+    host can restart the assistant gateway (Hermes reads the token from the
+    process environment and the capture policy at plugin registration, so a
+    running gateway only applies saved changes after a restart). A callback
+    failure never fails the save.
     """
     router = APIRouter(prefix="/api/idea-capture", tags=["idea-capture"])
 
@@ -906,6 +913,15 @@ def create_idea_capture_router(
     def _commit_evidence(next_state: Mapping[str, Any]) -> None:
         """Single evidence write path shared by the probe and token handlers."""
         _registry().atomic_commit(dict(next_state))
+
+    def _notify_config_changed() -> None:
+        if on_config_changed is None:
+            return
+        try:
+            on_config_changed()
+        except Exception:  # noqa: BLE001 — restart scheduling never fails the save
+            log.warning("idea-capture: could not schedule assistant restart",
+                        exc_info=True)
 
     @router.get("/status")
     def get_status(request: Request) -> dict:
@@ -930,6 +946,7 @@ def create_idea_capture_router(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
         write_config(config)
+        _notify_config_changed()
         has_token = bool(read_env_var(_ENV_TOKEN_NAME))
         return {
             "config": config,
@@ -965,6 +982,7 @@ def create_idea_capture_router(
             "error_code": "",
         }
         _commit_evidence(next_state)
+        _notify_config_changed()
         return {"state": "requires_connection", "has_token": True}
 
     @router.delete("/token")
@@ -979,6 +997,7 @@ def create_idea_capture_router(
         next_state = dict(_registry().snapshot())
         next_state.pop(EVIDENCE_KEY, None)
         _commit_evidence(next_state)
+        _notify_config_changed()
         return {"state": "pending", "has_token": False}
 
     @router.post("/test-connection")
@@ -1086,6 +1105,7 @@ def create_idea_capture_router(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
         write_config(config)
+        _notify_config_changed()
         has_token = bool(read_env_var(_ENV_TOKEN_NAME))
         return {
             "config": config,

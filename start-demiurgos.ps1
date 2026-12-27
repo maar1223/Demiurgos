@@ -27,7 +27,7 @@
 # ---------------------------------------------------------------------------
 
 param(
-    [ValidateSet("start", "restart", "stop", "install", "uninstall")]
+    [ValidateSet("start", "restart", "stop", "restart-assistant", "install", "uninstall")]
     [string]$Action = "start",
     # Accepted for compatibility and no longer required: `install` writes both
     # the Start Menu entry and the visible Desktop icon (owner rule, 2026-12-10;
@@ -247,8 +247,11 @@ function Resolve-DataRoot {
 }
 
 # Parse the data-root .env in pure PowerShell (S2-4/S0-A) and export every
-# DEMIURGOS_* key: the bridge between the installer's seed (auth mode,
-# locale) and the env-only backend (_auth_mode()). No Python involved.
+# DEMIURGOS_* key, the gateway credential and the Telegram bot token: the
+# bridge between the installer's seed (auth mode, locale) and the env-only
+# backend (_auth_mode()), plus the token the Profile panel writes to .env
+# (Hermes reads HERMES_HOME\.env at boot, so the launcher hands it over in the
+# gateway child environment). No Python involved.
 function Load-DataRootEnv {
     $envFile = Join-Path $dataRoot ".env"
     if (-not (Test-Path -LiteralPath $envFile -PathType Leaf)) { return }
@@ -264,7 +267,7 @@ function Load-DataRootEnv {
             $value = $value.Substring(1, $value.Length - 2)
         }
         $value = $value.TrimEnd("`r")
-        if ($key -like "DEMIURGOS_*" -or $key -eq "HERMES_GATEWAY_KEY") {
+        if ($key -like "DEMIURGOS_*" -or $key -eq "HERMES_GATEWAY_KEY" -or $key -eq "TELEGRAM_BOT_TOKEN") {
             Set-Item -Path ("Env:" + $key) -Value $value
         }
     }
@@ -634,5 +637,20 @@ switch ($Action) {
     "stop" {
         Stop-Gateway
         Stop-Api
+    }
+    "restart-assistant" {
+        # Gateway-only recovery (POSIX parity): the API and the user's
+        # in-flight work survive. Used by /api/system/assistant/restart and by
+        # the idea-capture panel after saving Telegram configuration.
+        Stop-Gateway
+        Start-Sleep -Seconds 1
+        Start-Gateway
+        if ($hermesBin) {
+            if (Wait-GatewayReady) {
+                Write-Host "Gateway ready on 127.0.0.1:$gatewayPort" -ForegroundColor Green
+            } else {
+                Write-Host "Gateway still warming; check $gatewayErrLog" -ForegroundColor Yellow
+            }
+        }
     }
 }

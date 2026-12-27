@@ -82,3 +82,20 @@ class TestPayloadManifestFreshness:
 
         assert result.returncode == 1
         assert "cannot read" in result.stderr
+
+
+def test_payload_ships_the_demiurgos_project_plugin():
+    """Hermes loads the project plugin from <app root>/.hermes/plugins.
+
+    It is not imported by api_server, so only the mandated glob keeps it in
+    the release allow-list; without it an installed app has no capture hook,
+    no capture tools and no Telegram allowlist bridge.
+    """
+    data = _load(_MANIFEST)
+    plugin_files = {
+        ".hermes/plugins/demiurgos-idea-capture/__init__.py",
+        ".hermes/plugins/demiurgos-idea-capture/capture_adapter.py",
+        ".hermes/plugins/demiurgos-idea-capture/plugin.yaml",
+    }
+    assert plugin_files <= set(data["payload"])
+    assert not any("__pycache__" in path for path in data["payload"])
