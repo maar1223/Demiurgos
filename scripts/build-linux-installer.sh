@@ -124,9 +124,6 @@ if [ -f "$resolved_root/hermes/config.yaml" ]; then
     mkdir -p "$payload/hermes"
     cp "$resolved_root/hermes/config.yaml" "$payload/hermes/config.yaml"
 fi
-if [ -f "$resolved_root/channel.json" ]; then
-    cp "$resolved_root/channel.json" "$payload/channel.json"
-fi
 cp "$offline" "$payload/install-offline.sh"
 chmod +x "$payload/install-offline.sh"
 

@@ -213,10 +213,12 @@ if ! grep -q '^API_SERVER_ENABLED=' "$env_file" 2>/dev/null; then
 fi
 chmod 600 "$env_file" 2>/dev/null || true
 
-if [ -f "$PAYLOAD_DIR/channel.json" ]; then
-    cp "$PAYLOAD_DIR/channel.json" "$install_root/channel.json" \
-        || fail "cannot write the channel config; retry the install"
-fi
+# The template was provisioned from the build machine's hermetic file://
+# channel, which does not exist on the user's machine; the updater resolves
+# the channel from this file, so persist the official public channel.
+printf '{\n  "schema_version": 1,\n  "url_base": "%s"\n}\n' "$OFFICIAL_CHANNEL" \
+    > "$install_root/channel.json" \
+    || fail "cannot write the channel config; retry the install"
 
 # --- current symlink (same layout as the network installer) ------------------
 current="$install_root/current"

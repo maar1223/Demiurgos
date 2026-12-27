@@ -307,7 +307,9 @@ def test_run_installer_builds_installs_and_relocates_hermetically(tmp_path: Path
     assert str(new_root) in (
         new_root / "hermes-agent" / ".hermes" / "bin" / "hermes"
     ).read_text(encoding="utf-8")
-    assert (new_root / "channel.json").is_file()
+    channel_text = (new_root / "channel.json").read_text(encoding="utf-8")
+    assert "https://raw.githubusercontent.com/maar1223/demiurgos-releases/main" in channel_text
+    assert "file:///fixture" not in channel_text
 
     active = new_root / "hermes" / "installs" / new_key
     assert active.is_dir()
