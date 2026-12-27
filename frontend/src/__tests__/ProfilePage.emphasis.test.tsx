@@ -415,8 +415,8 @@ describe("ProfilePage emphasis rule (REQ-PIA-08)", () => {
     (runAssistantTextProbe as Mock).mockResolvedValue({ outcome: "passed", oracle: "text-marker", message: null });
     (runAssistantVisionProbe as Mock).mockResolvedValue({ outcome: "passed", oracle: "causal-vision", message: null });
 
-    // Under the old code every assistant CTA ("Validar conexión", "Descubrir
-    // modelos", "Probar texto + visión", "Guardar configuración",
+    // Under the old code every assistant CTA ("Validar conexión",
+    // "Probar texto + visión", "Guardar configuración",
     // "Cambiar configuración") defaulted to primary. The assertion that fails
     // under the old code is the `expectAtMostOnePrimary()` right after entering
     // the assistant "Conexión" step (and at every later assistant step): it saw
@@ -444,7 +444,7 @@ describe("ProfilePage emphasis rule (REQ-PIA-08)", () => {
     await screen.findByRole("heading", { name: "Modelo" });
     await expectAtMostOnePrimary();
 
-    fireEvent.click(screen.getByRole("button", { name: "Descubrir modelos" }));
+    // The catalog is discovered automatically on arrival.
     await screen.findByRole("combobox", { name: "Modelo descubierto" });
     await expectAtMostOnePrimary();
 

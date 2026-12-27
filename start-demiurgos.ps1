@@ -23,10 +23,11 @@
 #       powershell.exe -NoProfile -File start-demiurgos.ps1 restart
 #       powershell.exe -NoProfile -File start-demiurgos.ps1 stop
 #       powershell.exe -NoProfile -File start-demiurgos.ps1 install
+#       powershell.exe -NoProfile -File start-demiurgos.ps1 uninstall [-Yes] [-DeleteData]
 # ---------------------------------------------------------------------------
 
 param(
-    [ValidateSet("start", "restart", "stop", "install")]
+    [ValidateSet("start", "restart", "stop", "restart-assistant", "install", "uninstall")]
     [string]$Action = "start",
     # Accepted for compatibility and no longer required: `install` writes both
     # the Start Menu entry and the visible Desktop icon (owner rule, 2026-12-10;
@@ -34,7 +35,14 @@ param(
     [switch]$Desktop,
     # Boot without opening a browser. The auto-start task uses it: bringing the
     # stack back after a suspend must never pop a window on the user.
-    [switch]$NoBrowser
+    [switch]$NoBrowser,
+    # uninstall: skip the interactive confirmation (CLI automation / detached
+    # runs) and opt into deleting the author content folder too.
+    [switch]$Yes,
+    [switch]$DeleteData,
+    # uninstall: stage + spawn the uninstaller detached and return immediately
+    # (the API/UI path: the caller is the process being stopped).
+    [switch]$Detach
 )
 
 $ErrorActionPreference = "Stop"
@@ -79,6 +87,65 @@ if ($Action -eq "install") {
         exit 1
     }
     exit 0
+}
+
+# --- uninstall action (S1-S3, S5) ------------------------------------------
+# Same contract as the POSIX launcher: the launcher owns the confirmation gate
+# and stages a copy of the uninstaller into %TEMP% (outside the install root),
+# then runs it or spawns it detached. The uninstaller itself handles deletion.
+if ($Action -eq "uninstall") {
+    if ((Split-Path -Leaf $appRoot) -ne "current") {
+        Write-Host "uninstall: refusing to uninstall from $appRoot; run the installed launcher ($installRoot\current)" -ForegroundColor Red
+        exit 1
+    }
+    if (-not $Yes -and -not $Detach) {
+        if (-not [Environment]::UserInteractive -or [Console]::IsInputRedirected) {
+            Write-Host "uninstall: pass -Yes to confirm in a non-interactive shell" -ForegroundColor Red
+            exit 2
+        }
+        Write-Host "This will uninstall Demiurgos from:"
+        Write-Host "  $installRoot"
+        if ($DeleteData) {
+            Write-Host "It will ALSO DELETE your worlds and Demiurgos data folder."
+        } else {
+            Write-Host "Your worlds and data folder will be KEPT."
+        }
+        $answer = Read-Host "Type 'yes' to continue"
+        if ($answer -notmatch '^(yes|y|s|si)$') {
+            Write-Host "Uninstall cancelled."
+            exit 1
+        }
+    }
+    $src = Join-Path $appRoot "scripts\uninstall-demiurgos.ps1"
+    if (-not (Test-Path -LiteralPath $src -PathType Leaf)) {
+        Write-Host "uninstall: missing uninstaller script at $src" -ForegroundColor Red
+        exit 1
+    }
+    $tmp = Join-Path $env:TEMP ("demiurgos-uninstall-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
+    try {
+        New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+        $staged = Join-Path $tmp "uninstall-demiurgos.ps1"
+        Copy-Item -LiteralPath $src -Destination $staged -Force
+    } catch {
+        Write-Host "uninstall: could not stage the uninstaller in ${tmp}: $($_.Exception.Message)" -ForegroundColor Red
+        exit 1
+    }
+    $log = Join-Path $tmp "uninstall.log"
+    $ps = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
+    if (-not (Test-Path -LiteralPath $ps -PathType Leaf)) { $ps = Join-Path $PSHOME "powershell.exe" }
+    $argList = @(
+        "-NoProfile", "-ExecutionPolicy", "Bypass",
+        "-File", "`"$staged`"",
+        "-InstallRoot", "`"$installRoot`"",
+        "-Yes", "-Log", "`"$log`"", "-SelfRemove"
+    )
+    if ($DeleteData) { $argList += "-DeleteData" }
+    if ($Detach) {
+        Start-Process -FilePath $ps -ArgumentList $argList -WindowStyle Hidden | Out-Null
+        exit 0
+    }
+    & $ps @argList
+    exit $LASTEXITCODE
 }
 
 # Layout contract: venv <current>\.venv\Scripts\python.exe, API dir, logs
@@ -180,8 +247,11 @@ function Resolve-DataRoot {
 }
 
 # Parse the data-root .env in pure PowerShell (S2-4/S0-A) and export every
-# DEMIURGOS_* key: the bridge between the installer's seed (auth mode,
-# locale) and the env-only backend (_auth_mode()). No Python involved.
+# DEMIURGOS_* key, the gateway credential and the Telegram bot token: the
+# bridge between the installer's seed (auth mode, locale) and the env-only
+# backend (_auth_mode()), plus the token the Profile panel writes to .env
+# (Hermes reads HERMES_HOME\.env at boot, so the launcher hands it over in the
+# gateway child environment). No Python involved.
 function Load-DataRootEnv {
     $envFile = Join-Path $dataRoot ".env"
     if (-not (Test-Path -LiteralPath $envFile -PathType Leaf)) { return }
@@ -197,7 +267,7 @@ function Load-DataRootEnv {
             $value = $value.Substring(1, $value.Length - 2)
         }
         $value = $value.TrimEnd("`r")
-        if ($key -like "DEMIURGOS_*" -or $key -eq "HERMES_GATEWAY_KEY") {
+        if ($key -like "DEMIURGOS_*" -or $key -eq "HERMES_GATEWAY_KEY" -or $key -eq "TELEGRAM_BOT_TOKEN") {
             Set-Item -Path ("Env:" + $key) -Value $value
         }
     }
@@ -497,6 +567,7 @@ $env:DEMIURGOS_DATA_ROOT = $dataRoot
 # Dedicated product profile/checkout (S5): export HERMES_HOME to the API child
 # only when the product profile/checkout is provisioned, mirroring POSIX.
 if ((Test-Path -LiteralPath (Join-Path $productHermesHome "config.yaml") -PathType Leaf) -or
+    (Test-Path -LiteralPath (Join-Path $productAgentRoot ".demiurgos-pin") -PathType Leaf) -or
     (Test-Path -LiteralPath (Join-Path $productAgentRoot ".git") -PathType Container)) {
     $env:HERMES_HOME = $productHermesHome
 }
@@ -566,5 +637,20 @@ switch ($Action) {
     "stop" {
         Stop-Gateway
         Stop-Api
+    }
+    "restart-assistant" {
+        # Gateway-only recovery (POSIX parity): the API and the user's
+        # in-flight work survive. Used by /api/system/assistant/restart and by
+        # the idea-capture panel after saving Telegram configuration.
+        Stop-Gateway
+        Start-Sleep -Seconds 1
+        Start-Gateway
+        if ($hermesBin) {
+            if (Wait-GatewayReady) {
+                Write-Host "Gateway ready on 127.0.0.1:$gatewayPort" -ForegroundColor Green
+            } else {
+                Write-Host "Gateway still warming; check $gatewayErrLog" -ForegroundColor Yellow
+            }
+        }
     }
 }

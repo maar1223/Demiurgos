@@ -1,11 +1,12 @@
 import { FormEvent, useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { createWorld, getOnboardingStatus } from "@/api/onboarding";
 import { createAccount } from "@/api/wiki";
 import type { OnboardingStatus } from "@/api/types";
 import { Button } from "@/components/atoms/Button";
 import { Spinner } from "@/components/atoms/Spinner";
 import { ContentFolderStep } from "@/components/organisms/ContentFolderStep";
+import { ExistingDataStep } from "@/components/organisms/ExistingDataStep";
 import { ErrorBanner } from "@/components/organisms/ErrorBanner";
 import { LocaleForm, authHint } from "@/components/organisms/LocaleForm";
 import { PackageImportPanel } from "@/components/organisms/PackageImportPanel";
@@ -35,20 +36,10 @@ import type { MessageKey } from "@/i18n/messages";
  * clear hint (fail closed, never a silent bypass).
  */
 
-const REMOTE_PENDING: Record<string, { titleKey: MessageKey; descriptionKey: MessageKey; enableLater?: { to: string; labelKey: MessageKey; ariaKey: MessageKey } }> = {
+const REMOTE_PENDING: Record<string, { titleKey: MessageKey; descriptionKey: MessageKey }> = {
   ai: {
     titleKey: "onboarding.remote.ai.title",
     descriptionKey: "onboarding.remote.ai.desc",
-    // S2b (degradable-ai-provider): non-blocking "enable the assistant
-    // later" entry pointing at the existing Assistant Settings panel
-    // (Profile -> Configuration Center -> Conexiones). The AI step is
-    // never a blocker; the affordance only removes the "where do I do
-    // this later?" ambiguity.
-    enableLater: {
-      to: "/perfil?tab=conexiones",
-      labelKey: "onboarding.remote.ai.later",
-      ariaKey: "onboarding.remote.ai.laterAria",
-    },
   },
   telegram: {
     titleKey: "onboarding.remote.telegram.title",
@@ -207,7 +198,12 @@ export default function Onboarding() {
           </div>
         )}
 
-        {status && !status.completed && status.completed_steps.includes("step0") ? (
+        {status && status.existing_data?.needs_answer ? (
+          <ExistingDataStep
+            existingData={status.existing_data}
+            onUsed={() => navigate("/wiki", { replace: true })}
+          />
+        ) : status && !status.completed && status.completed_steps.includes("step0") ? (
           accountWords ? (
             <WordsCard words={accountWords} onConfirm={handleWordsConfirmed} />
           ) : !status.completed_steps.includes("account") ? (
@@ -245,7 +241,7 @@ export default function Onboarding() {
           )
         )}
 
-        {status && (
+        {status && !status.existing_data?.needs_answer && (
           <PendingCards
             remotePending={status.remote_pending}
             worldDone={status.completed_steps.includes("world")}
@@ -345,25 +341,10 @@ function PendingCards(props: { remotePending: string[]; worldDone: boolean }) {
         {items.map((item) => (
           <div
             key={item.titleKey}
-            className="flex items-start justify-between gap-3 rounded-lg border border-edge bg-surface-raised p-4"
+            className="rounded-lg border border-edge bg-surface-raised p-4"
           >
-            <div>
-              <p className="text-body text-primary">{t(item.titleKey)}</p>
-              <p className="mt-1 text-small text-muted">{t(item.descriptionKey)}</p>
-              {item.enableLater && (
-                <Link
-                  to={item.enableLater.to}
-                  aria-label={t(item.enableLater.ariaKey)}
-                  className="mt-2 inline-flex items-center gap-1 text-small font-medium text-action hover:underline"
-                >
-                  {t(item.enableLater.labelKey)}
-                  <span aria-hidden="true">&rarr;</span>
-                </Link>
-              )}
-            </div>
-            <span className="inline-flex shrink-0 items-center rounded-full border border-edge bg-surface-raised px-2.5 py-0.5 text-xs font-medium text-primary">
-              {t("onboarding.pending.badge")}
-            </span>
+            <p className="text-body text-primary">{t(item.titleKey)}</p>
+            <p className="mt-1 text-small text-muted">{t(item.descriptionKey)}</p>
           </div>
         ))}
         {props.worldDone && items.length === 0 && (

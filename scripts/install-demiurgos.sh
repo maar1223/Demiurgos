@@ -431,7 +431,11 @@ provision_hermes_runtime() {
         || fail "SHA256SUMS has no entry for scripts/provision-hermes.sh; fix the channel and re-run"
     verify_sha256 "$script" "$expected" \
         || fail "checksum mismatch for scripts/provision-hermes.sh; the download is corrupt or tampered — fix the channel and re-run"
-    bash "$script" --install-root "$INSTALL_ROOT" \
+    # The provisioner reads the runtime archive checksum from the channel
+    # manifest this core already verified (signed), so pass both the base URL
+    # and the verified manifest path.
+    DEMIURGOS_URL_BASE="$URL_BASE" DEMIURGOS_SUMS_FILE="$SUMS_FILE" \
+        bash "$script" --install-root "$INSTALL_ROOT" \
         || fail "Hermes runtime provisioning failed; the assistant is required by default — see the error above and re-run"
 }
 
@@ -1215,11 +1219,14 @@ sys.path.insert(0, sys.argv[1])
 from hermes_profile_config import (
     merge_disabled_toolsets,
     merge_graph_mcp_server,
+    merge_plugins_enabled,
     remove_engram_mcp_server,
 )
 
 config = Path(sys.argv[2])
 merge_graph_mcp_server(config)
+# Ideas capture: the gateway only loads project plugins opted in here.
+merge_plugins_enabled(config, "demiurgos-idea-capture")
 # Research-only assistant (Phase 3 T3.2): the installer declines the Chromium
 # and cua-driver packages, so their toolsets must never be offered.
 merge_disabled_toolsets(config)

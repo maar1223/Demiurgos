@@ -782,7 +782,7 @@ describe("IdeaCapturePanel — Finalizar", () => {
     vi.restoreAllMocks();
   });
 
-  it("saves the assembled config and shows the exact Hermes command", async () => {
+  it("saves the assembled config without asking for a terminal command", async () => {
     const base = makeStatus({ has_token: true });
     base.config.private_chat_ids = [111];
     base.serve = {
@@ -811,11 +811,11 @@ describe("IdeaCapturePanel — Finalizar", () => {
         .active_world,
     ).toBeUndefined();
     expect(await screen.findByText("Configuración guardada.")).toBeInTheDocument();
-    expect(screen.getByText(/start-gateway\.ps1/)).toBeInTheDocument();
-    expect(screen.getByText(/Listo para ejecutar Hermes/)).toBeInTheDocument();
+    expect(screen.getByText(tEs("ideaCapture.readyToRun"))).toBeInTheDocument();
+    expect(screen.queryByText(/start-gateway\.ps1/)).not.toBeInTheDocument();
   });
 
-  it("never auto-starts Telegram and shows the next manual action", async () => {
+  it("tells the user the assistant restarts to apply the configuration", async () => {
     mocked.getIdeaCaptureStatus.mockResolvedValue(makeStatus({ has_token: true }));
     mocked.saveIdeaCaptureConfig.mockResolvedValue(makeStatus({ has_token: true }));
     const user = userEvent.setup();
@@ -825,11 +825,14 @@ describe("IdeaCapturePanel — Finalizar", () => {
     await user.click(screen.getByRole("button", { name: tEs("ideaCapture.saveConfig") }));
 
     expect(
-      await screen.findByText(/no inicia Telegram automáticamente/i),
+      await screen.findByText(/El asistente se reinicia para aplicar los cambios/),
     ).toBeInTheDocument();
     expect(
       screen.getByText(new RegExp(tEs("ideaCapture.nextStepBody"))),
     ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/no inicia Telegram automáticamente/i),
+    ).not.toBeInTheDocument();
   });
 
   it("shows the fail-closed blocked reasons after saving when serve cannot run", async () => {

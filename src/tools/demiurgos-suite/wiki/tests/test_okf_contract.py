@@ -353,11 +353,22 @@ class TestWorldNameValidation(unittest.TestCase):
     def test_valid_names_normalize(self) -> None:
         self.assertEqual(normalize_world_name("  mi-mundo  "), "mi-mundo")
         self.assertEqual(normalize_world_name("a1_b2"), "a1_b2")
+        # Existing valid names keep their identity (case/underscore preserved).
+        self.assertEqual(normalize_world_name("Vibrantes"), "Vibrantes")
+
+    def test_friendly_names_are_slugified_automatically(self) -> None:
+        self.assertEqual(normalize_world_name("Mi Mundo"), "mi-mundo")
+        self.assertEqual(normalize_world_name("Mi\tMundo"), "mi-mundo")
+        self.assertEqual(normalize_world_name("Café"), "cafe")
+        self.assertEqual(normalize_world_name("Café del Sur"), "cafe-del-sur")
+        self.assertEqual(
+            normalize_world_name("¡Mundo, de Prueba!"), "mundo-de-prueba"
+        )
 
     def test_unsafe_names_are_rejected(self) -> None:
         for raw in ["", "  ", "..", ".", "...", "a/b", "a\\b", "a b/c",
                     "/abs", "sub/../../x", ".hidden", "_privado", "Ideas",
-                    "Mi Mundo", "Mi\tMundo", "Café"]:
+                    "ideas", "Ideas!", "C:/mundo", "***", "???"]:
             self.assertIsNone(normalize_world_name(raw), raw)
 
     def test_non_string_name_is_rejected(self) -> None:
@@ -369,6 +380,14 @@ class TestWorldNameValidation(unittest.TestCase):
         result = create_world(mundos, "../escape")
         self.assertEqual(result.kind, WorldResultKind.INVALID_NAME)
         self.assertFalse(mundos.exists())
+
+    def test_create_world_normalizes_friendly_name(self) -> None:
+        mundos = self._mundos()
+        result = create_world(mundos, "Mi Mundo")
+        self.assertEqual(result.kind, WorldResultKind.CREATED)
+        self.assertEqual(result.name, "mi-mundo")
+        self.assertEqual(result.path, (mundos / "mi-mundo").resolve())
+        self.assertTrue((mundos / "mi-mundo" / "lore").is_dir())
 
 
 class TestWorldCreateIdempotencyCollision(unittest.TestCase):

@@ -177,7 +177,7 @@ def test_helper_is_ascii_only():
 
 def test_launcher_offers_the_install_action_with_an_opt_in_desktop_switch():
     text = _text(PS_LAUNCHER)
-    assert '[ValidateSet("start", "restart", "stop", "install")]' in text
+    assert '[ValidateSet("start", "restart", "stop", "restart-assistant", "install", "uninstall")]' in text
     assert "[switch]$Desktop" in text
 
 

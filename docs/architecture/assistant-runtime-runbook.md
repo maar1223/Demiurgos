@@ -28,7 +28,9 @@ silently:
 | Fork | `https://github.com/maar1223/hermes-agent-demiurgos.git` |
 | Pin | `d046ff9905b8470c4a0cfd5e9da566986056b438` |
 | Patch carried by the fork | `tool_choice: "none"` support (empty toolset), used by one-shot calls |
-| Verified at install time | the pinned **tree** contains `no_tools` in `gateway/platforms/api_server.py`, not merely the branch history |
+| Source artifact | pruned, product-built archive `hermes-runtime-<pin12>.tar.gz` on the signed channel (built from the pin by `scripts/build_hermes_runtime.py`; no git checkout) |
+| Product patches applied at archive build | `pm` `node`/`npm` optional; `ffmpeg` `gpl-shared` + stage prune (no ffplay/docs/dev); `setup-hermes` Demiurgos runtime mode (minimal extras `web`, `mcp`, `telegram`, `edge-tts`, no test environment) |
+| Verified at install time | archive SHA-256 against the signed channel `SHA256SUMS`; the pinned **tree** carries `.demiurgos-pin` and `no_tools` in `gateway/platforms/api_server.py` |
 | Provisioner | `scripts/provision-hermes.sh` (idempotent, `--check` for read-only diagnosis) |
 
 Layout under the install root (`$DEMIURGOS_HOME`, default `$HOME/.demiurgos`):
@@ -37,7 +39,7 @@ Layout under the install root (`$DEMIURGOS_HOME`, default `$HOME/.demiurgos`):
 |---|---|
 | `<root>/current` | symlink to the active app version |
 | `<root>/app/<version>` | installed application payloads |
-| `<root>/hermes-agent` | the pinned git checkout of the runtime |
+| `<root>/hermes-agent` | the pinned pruned runtime tree (`.demiurgos-pin` marks the pin) |
 | `<root>/hermes-agent/.hermes/bin/hermes` | the runtime entry point the launcher invokes |
 | `<root>/hermes` | `HERMES_HOME`: dedicated profile (skills, tools store) |
 | `<root>/hermes/config.yaml` | the assistant provider/model configuration |
@@ -63,12 +65,14 @@ locally drifted checkout is not reproducible on another machine.
    document.
 3. **The bump is verified, not trusted.** A pin bump must: fetch the new commit
    into a staging directory, prove the `no_tools` patch is still in the tree,
-   update `HERMES_PIN` in `scripts/provision-hermes.sh` (and any test that pins
-   it), keep the launcher contract tests green, and pass the assistant wiring
-   gate (§8).
+   update `HERMES_PIN` in `scripts/provision-hermes.{sh,ps1}` (and any test that
+   pins it), rebuild the runtime archive with
+   `scripts/build_hermes_runtime.py` (the release job publishes it and signs
+   its checksum in `SHA256SUMS`), keep the launcher contract tests green, and
+   pass the assistant wiring gate (§8).
 4. **Rollback is the previous pin.** Bumping the pin backwards to the last
    provisioned commit is always allowed; the provisioner moves the previous
-   checkout aside as `<root>/hermes-agent.previous-<timestamp>` instead of
+   tree aside as `<root>/hermes-agent.previous-<timestamp>` instead of
    deleting it.
 
 Rationale (verified evidence, `odd/tasks/hermes-core-runtime.md`): the fork
@@ -79,7 +83,8 @@ provider base URL the assistant settings write. Both classes of breakage arrive
 with an upstream bump and with nothing changing in Demiurgos.
 
 Environment overrides exist only as test seams and for hermetic installers:
-`DEMIURGOS_HERMES_FORK_URL`, `DEMIURGOS_HERMES_PIN`,
+`DEMIURGOS_HERMES_PIN`, `DEMIURGOS_URL_BASE`, `DEMIURGOS_SUMS_FILE`,
+`DEMIURGOS_HERMES_RUNTIME_URL`, `DEMIURGOS_HERMES_RUNTIME_SHA256`,
 `DEMIURGOS_HERMES_SKIP=1`. An override that differs from the shipped pin makes
 the install non-reproducible; treat it as temporary.
 
@@ -97,8 +102,8 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8000/health
 # 2. The runtime pin: exit 0 means provisioned at the pin with a usable launcher.
 <root>/current/scripts/provision-hermes.sh --check
 
-# 3. The pin actually checked out.
-git -C <root>/hermes-agent rev-parse HEAD
+# 3. The pin the tree carries (legacy git checkouts: git -C <root>/hermes-agent rev-parse HEAD).
+cat <root>/hermes-agent/.demiurgos-pin
 
 # 4. The gateway process and its port (default 8642).
 python3 -c "import socket;s=socket.create_connection(('127.0.0.1',8642),2);print('open')"
@@ -203,8 +208,8 @@ right after an update.
 
 ```bash
 <root>/current/scripts/provision-hermes.sh --check   # prints expected vs found
-git -C <root>/hermes-agent rev-parse HEAD            # what is actually there
-git -C <root>/hermes-agent status --short            # local drift? (should be empty)
+cat <root>/hermes-agent/.demiurgos-pin               # what is actually there
+# Legacy git checkout from an older install: git -C <root>/hermes-agent rev-parse HEAD
 ```
 
 **Repair.** Re-run provisioning (§4.3). Local changes inside the checkout are
@@ -215,10 +220,13 @@ it in the source you installed from (§2), not by hand-editing the checkout.
 
 ### 4.3 Re-provision the runtime
 
-Safe and idempotent. It returns immediately when the checkout is already at the
-pin with a usable launcher; otherwise it fetches the pinned commit into a
-staging directory and only then replaces the checkout, moving the previous one
-to `<root>/hermes-agent.previous-<timestamp>`.
+Safe and idempotent. It returns immediately when the pruned tree is already at
+the pin (`.demiurgos-pin`) with a usable launcher; otherwise it downloads the
+pinned runtime archive, verifies its SHA-256 against the signed channel
+manifest, checks the extracted tree, and only then replaces the previous tree
+(moving it to `<root>/hermes-agent.previous-<timestamp>`). A legacy git
+checkout at the pin is still accepted by `--check`/boot and is migrated to the
+pruned tree on the next provisioning run.
 
 ```bash
 # Installed layout
@@ -228,11 +236,14 @@ to `<root>/hermes-agent.previous-<timestamp>`.
 <root>/current/scripts/provision-hermes.sh --install-root /path/to/root
 ```
 
-`setup-hermes.sh` runs with a scratch `HOME`/XDG directories inside the install
-root that are deleted afterwards, so it never writes the user's `~/.local/bin`
-or shell rc files. The first run can take 1–5 minutes; the profile seeding
+`setup-hermes.sh --demiurgos-runtime` runs with a scratch `HOME`/XDG directories
+inside the install root that are deleted afterwards, so it never writes the
+user's `~/.local/bin` or shell rc files and never builds the Hermes test
+environment. It installs the tool closure plus the minimal runtime extras
+(`web`, `mcp`, `telegram`, `edge-tts`); the uv download cache is removed after
+provisioning. The first run is network-bound; the profile seeding
 (`config.yaml`, `.env`, `API_SERVER_ENABLED=true`) also runs on an already
-provisioned checkout, so a missing profile file is repaired without a re-fetch.
+provisioned tree, so a missing profile file is repaired without a re-fetch.
 A Hermes already installed on the machine (on `PATH`, or a personal
 `~/.hermes`) is reported and left untouched.
 

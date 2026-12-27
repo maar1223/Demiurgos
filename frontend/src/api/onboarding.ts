@@ -1,5 +1,6 @@
 import { apiFetch } from "@/api/client";
 import type {
+  ExistingDataChoice,
   LocaleInput,
   OnboardingStatus,
   ReadinessSnapshot,
@@ -25,6 +26,20 @@ export function submitStep0(locale: LocaleInput): Promise<OnboardingStatus> {
   return apiFetch<OnboardingStatus>(`${API_BASE_URL}/api/onboarding/step0`, {
     method: "POST",
     body: JSON.stringify(locale),
+  });
+}
+
+/**
+ * POST /api/onboarding/existing-data — answer the "data from a previous
+ * install" question. "use" keeps the data root untouched; "new_folder" records
+ * the answer so the caller can pick a new folder through the data-root flow.
+ */
+export function answerExistingData(
+  choice: ExistingDataChoice,
+): Promise<OnboardingStatus> {
+  return apiFetch<OnboardingStatus>(`${API_BASE_URL}/api/onboarding/existing-data`, {
+    method: "POST",
+    body: JSON.stringify({ choice }),
   });
 }
 

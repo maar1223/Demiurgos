@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated_by": "scripts/derive_payload_manifest.py",
-  "source_commit": "c26eedf",
+  "source_commit": "9a4fd9a",
   "entrypoints": [
     "src/tools/demiurgos-suite/wiki/api_server.py",
     "src/tools/demiurgos-suite/wiki/idea_capture_ui.py",
@@ -9,6 +9,9 @@
     "src/tools/demiurgos-suite/wiki/assistant_settings.py"
   ],
   "payload": [
+    ".hermes/plugins/demiurgos-idea-capture/__init__.py",
+    ".hermes/plugins/demiurgos-idea-capture/capture_adapter.py",
+    ".hermes/plugins/demiurgos-idea-capture/plugin.yaml",
     "data/methodology/seeds/narrative-character-creation/adjunto-nivel-1-antagonista.md",
     "data/methodology/seeds/narrative-character-creation/adjunto-nivel-1-coprotagonista.md",
     "data/methodology/seeds/narrative-character-creation/adjunto-nivel-1-principal-v1.0.md",
@@ -213,7 +216,8 @@
     "src/tools/sync_lore/utils/world.py"
   ],
   "mandated": [
-    "data/methodology/seeds/**"
+    "data/methodology/seeds/**",
+    ".hermes/plugins/demiurgos-idea-capture/**"
   ],
   "denied": [
     "plantillas/**",
@@ -271,6 +275,7 @@
     "rank_bm25",
     "re",
     "requests",
+    "ruamel",
     "runpy",
     "secrets",
     "shlex",
@@ -349,7 +354,7 @@
     "idea_capture": [
       {
         "file": "src/tools/demiurgos-suite/wiki/api_server.py",
-        "line": 1743
+        "line": 1835
       },
       {
         "file": "src/tools/demiurgos-suite/wiki/idea_capture_ui.py",
@@ -365,11 +370,11 @@
       },
       {
         "file": "src/tools/demiurgos-suite/wiki/idea_capture_ui.py",
-        "line": 1136
+        "line": 1156
       },
       {
         "file": "src/tools/demiurgos-suite/wiki/idea_capture_ui.py",
-        "line": 1152
+        "line": 1172
       }
     ],
     "sync_lore": [

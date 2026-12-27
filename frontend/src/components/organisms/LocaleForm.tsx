@@ -5,6 +5,7 @@ import { ApiError, type LocaleInput, type OnboardingStatus } from "@/api/types";
 import { Button } from "@/components/atoms/Button";
 import { ErrorBanner } from "@/components/organisms/ErrorBanner";
 import { useLocale } from "@/i18n/LocaleProvider";
+import { buildRegionOptions } from "@/lib/regionOptions";
 import type { TFunction } from "@/i18n/messages";
 
 const LANGUAGE_OPTIONS = [
@@ -164,7 +165,7 @@ export function LocaleForm({
         setUiLang(locale.ui);
         setConversationLang(locale.conversation_explicit ? locale.conversation : "");
         setContentLang(locale.content_explicit ? locale.content : "");
-        setRegion(locale.region ?? "");
+        setRegion((locale.region ?? "").trim().toUpperCase());
         setRegionExplicit(locale.region_explicit);
         setTimezone(locale.iana_timezone);
       })
@@ -179,6 +180,10 @@ export function LocaleForm({
   // Rebuilt when the value changes so a stored zone the runtime does not
   // list keeps its own option and stays selected.
   const timeZoneGroups = useMemo(() => buildTimeZoneGroups(timezone), [timezone]);
+  const regionOptions = useMemo(
+    () => buildRegionOptions(region, uiLang),
+    [region, uiLang],
+  );
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -262,13 +267,19 @@ export function LocaleForm({
 
         <label htmlFor="locale-region" className="flex flex-col gap-1 text-small text-primary">
           {t("locale.region")}
-          <input
+          <select
             id="locale-region"
             value={region}
             onChange={(e) => setRegion(e.target.value)}
             className="rounded-lg border border-edge bg-surface px-3 py-2 text-body text-primary"
-            placeholder={t("locale.regionPlaceholder")}
-          />
+          >
+            <option value="">{t("locale.regionNone")}</option>
+            {regionOptions.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
         </label>
 
         <label className="flex items-center gap-2 text-small text-primary">

@@ -1,5 +1,6 @@
 import type { AssistantModelOption } from "@/api/types";
 import { Button } from "@/components/atoms/Button";
+import { Spinner } from "@/components/atoms/Spinner";
 import {
   inputClass,
   labelClass,
@@ -12,31 +13,34 @@ export interface AssistantModelStepProps {
   validated: boolean;
   /** A validated connection backed by an already-stored key. */
   usingStoredKey: boolean;
-  busy: boolean;
+  /** The provider catalog is being fetched automatically. */
+  discovering: boolean;
   error: string | null;
   models: AssistantModelOption[];
   selectedModel: AssistantModelOption | null;
   manualModelId: string;
   onManualModelIdChange: (value: string) => void;
-  onDiscover: () => void;
+  onRetryDiscover: () => void;
   onSelectModel: (id: string) => void;
   onUseManualModel: () => void;
 }
 
 /**
- * Step 2 — discover the provider catalog and choose a model, with a manual-ID
- * fallback for providers whose discovery endpoint is unavailable.
+ * Step 2 — the provider catalog is discovered automatically on arrival and the
+ * author chooses a model from it, with a manual-ID fallback for providers whose
+ * discovery endpoint is unavailable. The retry affordance only appears after a
+ * real discovery failure.
  */
 export function AssistantModelStep({
   validated,
   usingStoredKey,
-  busy,
+  discovering,
   error,
   models,
   selectedModel,
   manualModelId,
   onManualModelIdChange,
-  onDiscover,
+  onRetryDiscover,
   onSelectModel,
   onUseManualModel,
 }: AssistantModelStepProps) {
@@ -65,10 +69,29 @@ export function AssistantModelStep({
               {t("assistantSettings.usingStoredKey")}
             </p>
           )}
-          <Button variant="secondary" onClick={onDiscover} disabled={busy}>
-            {busy ? t("assistantSettings.discovering") : t("assistantSettings.discover")}
-          </Button>
-          {error && <p className="mt-2 text-small text-status-error">{error}</p>}
+          {discovering ? (
+            <p
+              className="flex items-center gap-2 text-small text-muted"
+              aria-live="polite"
+              data-testid="assistant-model-discovering"
+            >
+              <Spinner size="sm" />
+              {t("assistantSettings.discoveringModels")}
+            </p>
+          ) : (
+            error && (
+              <div className="text-small text-status-error">
+                <p role="alert">{error}</p>
+                <Button
+                  className="mt-2"
+                  variant="secondary"
+                  onClick={onRetryDiscover}
+                >
+                  {t("assistantSettings.retryDiscover")}
+                </Button>
+              </div>
+            )
+          )}
 
           {options.length > 0 && (
             <select

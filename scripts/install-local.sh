@@ -265,7 +265,8 @@ PY
 for rel in \
     install.sh install.ps1 start-api.ps1 start-gateway.ps1 \
     scripts/start-demiurgos.sh scripts/demiurgos scripts/install-demiurgos.sh \
-    scripts/install-demiurgos.ps1 scripts/provision-hermes.sh \
+    scripts/install-demiurgos.ps1 scripts/uninstall-demiurgos.sh \
+    scripts/uninstall-demiurgos.ps1 scripts/provision-hermes.sh \
     scripts/provision-hermes.ps1 scripts/collect-diagnostics.sh \
     scripts/lib/verify_checksum.sh scripts/lib/verify_checksum.ps1 \
     scripts/lib/desktop-shortcut.ps1 third-party/hermes/LICENSE \

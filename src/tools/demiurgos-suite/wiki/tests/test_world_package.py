@@ -417,6 +417,33 @@ class TestInspectWorldPackage:
 
 
 class TestImportWorldPackage:
+    def test_import_staging_does_not_use_mkdtemp(
+            self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+        """Windows mkdtemp creates a protected DACL owned by the creating
+        token; an elevated first run (installer-launched app) then left the
+        renamed world unreadable for the later non-elevated app (WinError 5,
+        /health 500). Staging must inherit the parent folder's ACL."""
+        mundos = tmp_path / "mundos"
+        _build_world(mundos, "Origen")
+        archive = tmp_path / "pkg.zip"
+        wp.export_world_package(mundos, "Origen", archive, app_version="dev")
+
+        def _fail_mkdtemp(*args, **kwargs):
+            raise AssertionError(
+                "import staging must not use tempfile.mkdtemp (restricted ACL on Windows)"
+            )
+
+        monkeypatch.setattr(wp.tempfile, "mkdtemp", _fail_mkdtemp)
+        result = wp.import_world_package(archive, mundos, "Destino")
+
+        assert result["status"] == "created"
+        assert (mundos / "Destino" / "lore").is_dir()
+
+    @pytest.mark.skipif(os.name == "nt", reason="POSIX mode bits only")
+    def test_import_staging_is_private_on_posix(self, tmp_path: Path):
+        staging = wp._make_staging_dir(tmp_path)
+        assert stat.S_IMODE(staging.stat().st_mode) == 0o700
+
     def test_collision_rejected_without_mutation(self, tmp_path: Path):
         mundos = tmp_path / "mundos"
         _build_world(mundos, "MundoPrueba")
@@ -657,8 +684,8 @@ class TestImportWorldPackage:
     @pytest.mark.parametrize(
         "bad_name",
         [
-            "", "   ", "../escape", "a/b", "con espacio", "_oculto",
-            ".dot", "Ideas", "trash",
+            "", "   ", "../escape", "a/b", "_oculto",
+            ".dot", "Ideas", "trash", "***",
         ],
     )
     def test_invalid_destination_name_rejected(
@@ -671,6 +698,16 @@ class TestImportWorldPackage:
         with pytest.raises(wp.InvalidWorldNameError):
             wp.import_world_package(archive, mundos, bad_name)
         assert _tree_snapshot(mundos) == before
+        assert _pkg_temp_entries(mundos) == []
+
+    def test_friendly_destination_name_is_normalized(self, tmp_path: Path):
+        mundos = tmp_path / "mundos"
+        mundos.mkdir()
+        archive = tmp_path / "pkg.zip"
+        _write_native_zip(archive, {"lore/a.md": b"# A\n"})
+        result = wp.import_world_package(archive, mundos, "Mundo Copia")
+        assert result["name"] == "mundo-copia"
+        assert (mundos / "mundo-copia" / "lore" / "a.md").is_file()
         assert _pkg_temp_entries(mundos) == []
 
     def test_staging_cleaned_when_publish_collides_after_extract(

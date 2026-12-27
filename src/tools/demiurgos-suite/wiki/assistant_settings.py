@@ -463,7 +463,11 @@ def _set_model_config_content(
     lines = content.splitlines(keepends=True)
     newline = "\r\n" if "\r\n" in content else "\n"
     model_index = next(
-        (index for index, line in enumerate(lines) if re.fullmatch(r"model:\s*(?:\r?\n)?", line)),
+        (
+            index
+            for index, line in enumerate(lines)
+            if re.fullmatch(r"model:(?:[ \t]+[^\r\n]*)?(?:\r?\n)?", line)
+        ),
         None,
     )
     if model_index is None:
@@ -476,6 +480,12 @@ def _set_model_config_content(
             f"{reference}"
             + content
         )
+
+    # An inline value (for example the `model: {}` placeholder seeded by the
+    # fresh-install provisioning) has no child lines. Replace it with the block
+    # header so the old key is never left behind as a duplicate YAML key.
+    if lines[model_index][len("model:") :].strip():
+        lines[model_index] = f"model:{newline}"
 
     block_end = len(lines)
     for index in range(model_index + 1, len(lines)):

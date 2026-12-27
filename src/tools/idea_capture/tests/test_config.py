@@ -85,3 +85,33 @@ def test_env_invalid_warns_and_defaults_to_ai(monkeypatch, tmp_path, caplog):
     assert resolve_capture_mode(_config(tmp_path, "strict")) == "ai"
     assert any(_ENV in r.message and "garbage" in r.message
                for r in caplog.records)
+
+
+def test_load_policy_falls_back_to_ruamel_when_pyyaml_is_missing(tmp_path, monkeypatch):
+    """The Hermes gateway runtime ships ruamel.yaml only; the plugin must load."""
+    import types
+
+    import idea_capture.config as config
+
+    class _SafeYaml:
+        def __init__(self, typ=None):
+            self.typ = typ
+
+        def load(self, text):
+            import yaml as real_yaml
+
+            return real_yaml.safe_load(text)
+
+    ruamel_yaml = types.ModuleType("ruamel.yaml")
+    ruamel_yaml.YAML = _SafeYaml
+    ruamel = types.ModuleType("ruamel")
+    ruamel.yaml = ruamel_yaml
+    monkeypatch.setitem(sys.modules, "ruamel", ruamel)
+    monkeypatch.setitem(sys.modules, "ruamel.yaml", ruamel_yaml)
+    monkeypatch.setattr(config, "yaml", None)
+
+    path = tmp_path / "idea-capture.yaml"
+    path.write_text("private_chat_ids: [123]\napproved_groups: {}\n", encoding="utf-8")
+
+    loaded = config.load_policy(path)
+    assert loaded.policy.private_chat_ids == frozenset({123})

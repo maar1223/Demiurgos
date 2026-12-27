@@ -568,12 +568,40 @@ def register(ctx) -> None:
     def _adapter_factory(cfg):
         return CaptureTelegramAdapter(cfg, capture_handler=_handler)
 
+    # Re-registering "telegram" replaces the bundled platform entry, so this
+    # override must carry the env bridge and auth metadata the gateway needs:
+    # without env_overrides the gateway never maps TELEGRAM_BOT_TOKEN into the
+    # platform config and fails with "No bot token configured". Do not read the
+    # registry here (resolving the bundled plugin during discovery deadlocks).
+    from gateway.config import Platform as _GatewayPlatform
+    from gateway.platform_env import (
+        EnvCred as _EnvCred,
+        home_step as _home_step,
+        reply_mode_step as _reply_mode_step,
+    )
+
+    env_overrides = (
+        _EnvCred(
+            _GatewayPlatform.TELEGRAM,
+            ("TELEGRAM_BOT_TOKEN",),
+            token="TELEGRAM_BOT_TOKEN",
+        ),
+        _reply_mode_step(_GatewayPlatform.TELEGRAM, "TELEGRAM_REPLY_TO_MODE"),
+        _home_step(_GatewayPlatform.TELEGRAM, "TELEGRAM_HOME_CHANNEL"),
+    )
     ctx.register_platform(
         name="telegram",
         label="Telegram (Demiurgos capture)",
         adapter_factory=_adapter_factory,
         check_fn=capture_platform_deps_ready,
         required_env=["TELEGRAM_BOT_TOKEN"],
+        env_overrides=env_overrides,
+        env_enable_credentials=("TELEGRAM_BOT_TOKEN",),
+        allowed_users_env="TELEGRAM_ALLOWED_USERS",
+        allow_all_env="TELEGRAM_ALLOW_ALL_USERS",
+        allow_bots_env="TELEGRAM_ALLOW_BOTS",
+        group_allowed_chats_env="TELEGRAM_GROUP_ALLOWED_CHATS",
+        allowlist_suppresses_pairing=True,
     )
 
 

@@ -14,6 +14,7 @@ import { ReportSection } from "@/components/organisms/ReportSection";
 import { StatusOverviewHeader } from "@/components/organisms/StatusOverviewHeader";
 import { UpdateSection } from "@/components/organisms/UpdateSection";
 import { UsageGuideSection } from "@/components/organisms/UsageGuideSection";
+import { UninstallSection } from "@/components/organisms/UninstallSection";
 import { DeleteWorldModal } from "@/components/organisms/DeleteWorldModal";
 import { WorldPickerDialog } from "@/components/organisms/WorldPickerDialog";
 import { CreateWorldModal } from "@/components/organisms/CreateWorldModal";
@@ -68,7 +69,8 @@ type ProfileSection =
   | "mundos"
   | "actualizaciones"
   | "reporte"
-  | "guia";
+  | "guia"
+  | "desinstalar";
 
 /** The intent-based sections (REQ-PIA-01) with rail label and icon
  *  (REQ-PIA-06). `cuenta` is the default landing section. */
@@ -81,6 +83,7 @@ const PROFILE_SECTIONS: { id: ProfileSection; labelKey: MessageKey; icon: IconNa
   { id: "actualizaciones", labelKey: "profile.section.actualizaciones", icon: "download" },
   { id: "reporte", labelKey: "profile.section.reporte", icon: "error" },
   { id: "guia", labelKey: "profile.section.guia", icon: "file" },
+  { id: "desinstalar", labelKey: "profile.section.desinstalar", icon: "trash" },
 ];
 
 function isProfileSection(value: string | null): value is ProfileSection {
@@ -1271,11 +1274,12 @@ function WorldsSection() {
       setRenameBusy(true);
       setRenameError(null);
       try {
-        await renameWorld(world.name, newName);
+        const renamed = await renameWorld(world.name, newName);
+        const effectiveName = renamed?.new_name || newName;
         // If the renamed world was the selector's active world, keep the
-        // persisted reference pointing at it under the new name.
+        // persisted reference pointing at it under the normalized new name.
         if (getCurrentWorld() === world.name) {
-          setCurrentWorld(newName);
+          setCurrentWorld(effectiveName);
         }
         setRenameTarget(null);
         await mutate();
@@ -1568,6 +1572,8 @@ export default function ProfilePage() {
                 <ReportSection />
               ) : activeSection === "guia" ? (
                 <UsageGuideSection />
+              ) : activeSection === "desinstalar" ? (
+                <UninstallSection />
               ) : (
                 <WorldsSection />
               )}

@@ -308,6 +308,35 @@ class TestAssistantSettings:
         assert paths.config.read_text(encoding="utf-8") == before_config
         assert paths.env.read_text(encoding="utf-8") == before_env
 
+    def test_model_block_replaces_the_fresh_install_placeholder_inline_mapping(self):
+        # Provisioning seeds the profile with an inline `model: {}` mapping.
+        # Saving the provider must replace that key, never prepend a second
+        # `model:` key (Hermes' YAML loader rejects duplicate keys).
+        content = (
+            "model: {}\n"
+            "mcp_servers:\n"
+            "  demiurgos-graph:\n"
+            "    command: python\n"
+        )
+
+        updated = assistant_settings._set_model_config_content(
+            content,
+            "deepseek-flash",
+            "compatible",
+            "https://api.deepseek.com",
+            "${ASSISTANT_PROVIDER_API_KEY}",
+        )
+
+        assert sum(1 for line in updated.splitlines() if line.startswith("model:")) == 1
+        parsed = yaml.safe_load(updated)
+        assert parsed["model"] == {
+            "default": "deepseek-flash",
+            "provider": "custom",
+            "base_url": "https://api.deepseek.com",
+            "api_key": "${ASSISTANT_PROVIDER_API_KEY}",
+        }
+        assert parsed["mcp_servers"] == {"demiurgos-graph": {"command": "python"}}
+
     def test_model_update_preserves_non_legacy_provider_fields(self, client: TestClient):
         paths = assistant_settings._resolve_profile_paths()
         paths.config.write_text(

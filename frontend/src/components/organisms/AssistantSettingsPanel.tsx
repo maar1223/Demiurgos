@@ -80,6 +80,7 @@ export function AssistantSettingsPanel({
   const [visionProbe, setVisionProbe] = useState<AssistantProbeResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [discovering, setDiscovering] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Which probe is in flight, so the combined button can label itself honestly.
   const [runningProbe, setRunningProbe] = useState<"text" | "vision" | null>(null);
@@ -87,6 +88,12 @@ export function AssistantSettingsPanel({
   const apiKeyInputRef = useRef<HTMLInputElement>(null);
   // Keep the transient key outside React state so it survives step unmounts without persistence.
   const apiKeyValueRef = useRef("");
+  // Signature of the connection the catalog was last fetched for, so the
+  // Modelo step discovers once per connection instead of on every re-render.
+  const discoverSignatureRef = useRef("");
+  // Monotonic run id: a stale discovery answer never overwrites a newer one.
+  const discoverRunRef = useRef(0);
+  const connectionDone = validation === "validated";
 
   useEffect(() => {
     if (!authenticated) return;
@@ -130,6 +137,58 @@ export function AssistantSettingsPanel({
           : { label: t("assistantSettings.state.inactive"), variant: "info" },
     );
   }, [onStatus, runtimeState]);
+
+  /** Fetch the real provider catalog. Seeing which models the subscription
+   *  actually offers is the Modelo step's default, never a manual step. */
+  const discover = async () => {
+    if (validation !== "validated") return;
+    const payload = {
+      provider,
+      ...(baseUrl.trim() ? { base_url: baseUrl.trim() } : {}),
+      api_key: apiKeyValueRef.current.trim(),
+    };
+    discoverSignatureRef.current =
+      provider + "|" + baseUrl.trim() + "|" + apiKeyValueRef.current.trim();
+    const run = ++discoverRunRef.current;
+    setDiscovering(true);
+    setError(null);
+    try {
+      const result = await discoverAssistantModels(payload);
+      if (run !== discoverRunRef.current) return;
+      if (result.outcome !== "discovered" || !result.models.length) {
+        throw new Error(result.message ?? t("assistantSettings.noUsableModels"));
+      }
+      setModels(result.models);
+      setSelectedModel((current) => {
+        // Keep the author's existing choice when the catalog still lists it,
+        // and never silently replace a real saved model on auto-discovery.
+        if (current && current.id) {
+          return result.models.find((model) => model.id === current.id) ?? current;
+        }
+        return result.models[0];
+      });
+      setTextProbe(null);
+      setVisionProbe(null);
+    } catch (cause) {
+      if (run !== discoverRunRef.current) return;
+      setModels([]);
+      setError(errorText(cause, t("assistantSettings.noUsableModels")));
+    } finally {
+      if (run === discoverRunRef.current) setDiscovering(false);
+    }
+  };
+
+  // Discovering models is automatic on reaching the Modelo step with a
+  // validated connection: the user should not have to press a button to see
+  // the models their subscription actually offers.
+  useEffect(() => {
+    if (step !== "models" || validation !== "validated") return;
+    const signature =
+      provider + "|" + baseUrl.trim() + "|" + apiKeyValueRef.current.trim();
+    if (discoverSignatureRef.current === signature) return;
+    void discover();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, validation, provider, baseUrl]);
 
   if (auth.isLoading || loading) {
     return <div className="flex items-center gap-2 py-6 text-small text-muted"><Spinner size="sm" /> {t("assistantSettings.checking")}</div>;
@@ -204,30 +263,6 @@ export function AssistantSettingsPanel({
     } catch (cause) {
       setValidation("failed");
       setError(errorText(cause, t("assistantSettings.validateFailed")));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const discover = async () => {
-    if (validation !== "validated") return;
-    setBusy(true);
-    setError(null);
-    try {
-      const result = await discoverAssistantModels(candidate());
-      if (result.outcome !== "discovered" || !result.models.length) {
-        throw new Error(result.message ?? t("assistantSettings.noUsableModels"));
-      }
-      setModels(result.models);
-      setSelectedModel(result.models[0]);
-      setTextProbe(null);
-      setVisionProbe(null);
-    } catch (cause) {
-      setModels([]);
-      setSelectedModel(null);
-      setTextProbe(null);
-      setVisionProbe(null);
-      setError(errorText(cause, t("assistantSettings.noUsableModels")));
     } finally {
       setBusy(false);
     }
@@ -355,7 +390,6 @@ export function AssistantSettingsPanel({
 
   // Honest completion, derived from real state — never from how far the user
   // walked. This is the single source of the navigation preconditions.
-  const connectionDone = validation === "validated";
   // A validated connection with a stored key means the author never has to
   // retype the secret for a model-only change.
   const usingStoredKey = connectionDone && status.key_configured;
@@ -448,13 +482,13 @@ export function AssistantSettingsPanel({
           <AssistantModelStep
             validated={connectionDone}
             usingStoredKey={usingStoredKey}
-            busy={busy}
+            discovering={discovering}
             error={error}
             models={models}
             selectedModel={selectedModel}
             manualModelId={manualModelId}
             onManualModelIdChange={setManualModelId}
-            onDiscover={() => void discover()}
+            onRetryDiscover={() => void discover()}
             onSelectModel={selectModel}
             onUseManualModel={useManualModel}
           />
@@ -488,7 +522,7 @@ export function AssistantSettingsPanel({
         <Button
           variant="ghost"
           onClick={() => move(-1)}
-          disabled={currentIndex === 0 || busy || saved}
+          disabled={currentIndex === 0 || busy || discovering || saved}
         >
           {t("assistantSettings.back")}
         </Button>
@@ -497,7 +531,7 @@ export function AssistantSettingsPanel({
             <Button
               variant="secondary"
               onClick={() => move(1)}
-              disabled={!canAdvance || busy}
+              disabled={!canAdvance || busy || discovering}
               aria-describedby={footerHint ? "assistant-footer-hint" : undefined}
             >
               {t("assistantSettings.next")}

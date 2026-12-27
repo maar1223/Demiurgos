@@ -52,6 +52,7 @@ Ese árbol plano contiene:
 | `scripts/install-demiurgos.{sh,ps1}` | el core versionado |
 | `scripts/lib/verify_checksum.*` | verificación de firma y checksums |
 | `scripts/provision-hermes.*` | runtime conversacional (verificado antes de ejecutar) |
+| `hermes-runtime-<pin12>.tar.gz` | árbol de Hermes podado + parches de producto, construido desde el pin en el job de publicación (`scripts/build_hermes_runtime.py`); su SHA-256 viaja en el `SHA256SUMS` firmado |
 | `uv/uv-<target>-<UV_VERSION>.(tar.gz|zip)` | toolchain pineado por plataforma |
 | `uv-shas.env` | SHA-256 de cada uv archive, cubierto por la firma |
 | `demiurgos-app-<ver>-<cell>.(tar.gz|zip)` | payload por celda (`linux-x86_64`, `linux-aarch64`, `macos-arm64`, `windows-amd64`) |
@@ -207,9 +208,11 @@ genérica en ambos idiomas. Para probar en local:
 
 Cada artefacto incluye `third-party/hermes/LICENSE` con el aviso MIT de Hermes
 (`Copyright (c) 2025 Nous Research`), además del `LICENSE` propio de Demiurgos.
-El runtime de Hermes se instala en la máquina del usuario desde el fork público
-fijado (`scripts/provision-hermes.sh` / `.ps1`); el artefacto no redistribuye
-su árbol de dependencias, pero el aviso viaja igual en el payload.
+El runtime de Hermes se instala en la máquina del usuario como archivo fuente
+podado del fork público fijado, descargado del canal firmado y verificado por
+SHA-256 (`scripts/provision-hermes.sh` / `.ps1`); el archivo conserva la
+licencia MIT de Hermes y su dependencia de Python se resuelve en la máquina,
+pero el aviso viaja igual en el payload.
 
 ## Reglas de oro
 

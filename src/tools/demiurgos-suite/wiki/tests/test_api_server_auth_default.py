@@ -126,3 +126,38 @@ class TestAuthDefaultBaseline:
         response = _delete_json(client, "/api/worlds/Avalor", {"confirm_name": "Avalor"})
         assert response.status_code == 200, response.text
         assert response.json()["world_name"] == "Avalor"
+
+def test_session_status_reports_the_local_dev_session_without_a_vault(
+    client: TestClient,
+):
+    """A fresh install runs in local-dev mode with the vault OFF.
+
+    The AuthGate auto-starts the loopback local-dev session, and the profile
+    settings panels read ``GET /api/auth/session/status`` to decide whether
+    they may fetch/save. That status must report the active local-dev session
+    as authenticated even though ``enabled`` stays false (no login wall).
+    """
+    before = client.get("/api/auth/session/status").json()
+    assert before["mode"] == "local-dev"
+    assert before["enabled"] is False
+    assert before["authenticated"] is False
+
+    started = client.post("/api/auth/local-dev/session")
+    assert started.status_code == 200, started.text
+
+    after = client.get("/api/auth/session/status").json()
+    assert after["mode"] == "local-dev"
+    assert after["enabled"] is False
+    assert after["authenticated"] is True
+    assert after["provider"] == "local-dev"
+    assert after["label"] == "Local development user"
+
+    # The assistant settings read now succeeds with that session.
+    assistant = client.get("/api/profile/assistant")
+    assert assistant.status_code == 200, assistant.text
+    assert "revision" in assistant.json()
+
+    logged_out = client.delete("/api/auth/local-dev/session")
+    assert logged_out.status_code == 200
+    cleared = client.get("/api/auth/session/status").json()
+    assert cleared["authenticated"] is False

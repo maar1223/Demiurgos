@@ -122,6 +122,25 @@ export const messages = {
     "onboarding.intro":
       "Configuración inicial para dejar la instalación operativa. Puedes retomar cada capacidad después desde el Perfil.",
     "onboarding.loadError": "No se pudo consultar el estado de la instalación.",
+    "onboarding.existing.title":
+      "Encontramos datos de Demiurgos en esta máquina",
+    "onboarding.existing.intro":
+      "Parece que reinstalaste Demiurgos o apuntaste a una carpeta que ya tiene contenido. ¿Qué prefieres hacer?",
+    "onboarding.existing.worlds": "{count} mundos",
+    "onboarding.existing.ideas": "{count} ideas",
+    "onboarding.existing.lastActivity": "Último uso: {date}",
+    "onboarding.existing.useTitle": "Usar estos datos",
+    "onboarding.existing.useDesc":
+      "Abre la app con los mundos y las ideas existentes. No se borra ni se mueve nada.",
+    "onboarding.existing.newTitle": "Empezar de cero en otra carpeta",
+    "onboarding.existing.newDesc":
+      "Eliges una carpeta nueva; la actual queda intacta.",
+    "onboarding.existing.note":
+      "No se recuperan el historial de chat, la cuenta local ni las claves del asistente. Puedes cambiar la carpeta más adelante desde Perfil → Mundos.",
+    "onboarding.existing.pickIntro":
+      "Elige la nueva carpeta y reinicia Demiurgos para empezar de cero. Tu carpeta anterior no se modifica.",
+    "onboarding.existing.error": "No se pudo guardar la respuesta.",
+
     "onboarding.step1.title": "Paso 1: idioma, región y zona horaria",
     "onboarding.folder.title": "Dónde viven tus mundos",
     "onboarding.folder.intro":
@@ -152,13 +171,10 @@ export const messages = {
     "onboarding.world.create": "Crear mundo",
     "onboarding.pending.title": "Lo que queda pendiente",
     "onboarding.pending.aria": "Capacidades pendientes",
-    "onboarding.pending.badge": "Pendiente",
     "onboarding.pending.none": "No hay capacidades pendientes.",
     "onboarding.remote.ai.title": "Asistente de Demiurgos (texto y visión)",
     "onboarding.remote.ai.desc":
       "Requiere un modelo local o remoto validado. Se retoma desde el Perfil.",
-    "onboarding.remote.ai.later": "Activar el asistente más tarde",
-    "onboarding.remote.ai.laterAria": "Configurar el asistente más tarde desde el Perfil",
     "onboarding.remote.telegram.title": "Telegram",
     "onboarding.remote.telegram.desc":
       "Requiere conexión y una cuenta configurada. Se retoma desde el Perfil.",
@@ -190,7 +206,7 @@ export const messages = {
     "locale.inherit": "Igual que la interfaz",
     "locale.region":
       "Región (opcional; sugiere valores, nunca impone dialecto)",
-    "locale.regionPlaceholder": "AR, MX, US…",
+    "locale.regionNone": "Sin especificar",
     "locale.regionExplicit": "Confirmo la región de forma explícita (override)",
     "locale.timezone": "Zona horaria (los timestamps se guardan en UTC)",
 
@@ -209,6 +225,38 @@ export const messages = {
     "profile.section.actualizaciones": "Actualizaciones",
     "profile.section.reporte": "Reporte de errores",
     "profile.section.guia": "Guía de uso",
+    "profile.section.desinstalar": "Desinstalar",
+
+    "profile.uninstall.intro":
+      "Desinstala Demiurgos de esta computadora: quita el programa, el estado local y las integraciones del sistema.",
+    "profile.uninstall.cardTitle": "Desinstalar Demiurgos",
+    "profile.uninstall.dataFallback": "tu carpeta de datos",
+    "profile.uninstall.keepNote":
+      "Tus mundos e ideas se conservan por defecto en {path} ({count} mundos).",
+    "profile.uninstall.keepNoteNoCount":
+      "Tus mundos e ideas se conservan por defecto en {path}.",
+    "profile.uninstall.removesTitle": "Se elimina:",
+    "profile.uninstall.removes.program":
+      "El programa instalado y todas sus versiones",
+    "profile.uninstall.removes.state":
+      "Historial de chat, memoria del asistente y sesiones locales",
+    "profile.uninstall.removes.integration":
+      "Accesos directos, menú de inicio y arranque automático",
+    "profile.uninstall.deleteDataLabel":
+      "También borrar mis mundos y datos de Demiurgos",
+    "profile.uninstall.deleteDataWarning":
+      "Esto borra {path} de forma permanente. No se puede deshacer.",
+    "profile.uninstall.button": "Desinstalar Demiurgos",
+    "profile.uninstall.confirmTitle": "¿Desinstalar Demiurgos?",
+    "profile.uninstall.confirmKeep":
+      "Demiurgos se cerrará y se borrará de esta computadora. Tus mundos en {path} se conservarán.",
+    "profile.uninstall.confirmDelete":
+      "Demiurgos se cerrará y se borrará de esta computadora, incluidos tus mundos y datos en {path}. Esta acción no se puede deshacer.",
+    "profile.uninstall.confirmButton": "Desinstalar",
+    "profile.uninstall.error": "No se pudo iniciar la desinstalación.",
+    "profile.uninstall.doneTitle": "Desinstalación iniciada",
+    "profile.uninstall.doneBody":
+      "Demiurgos se está cerrando y borrando de esta computadora. Puedes cerrar esta pestaña.",
 
     "profile.updates.panelTitle": "Actualizaciones",
     "profile.updates.manualHint":
@@ -2417,16 +2465,16 @@ export const messages = {
     "ideaCapture.limitAudioMinutes": "Audio (min)",
     "ideaCapture.limitRetention": "Retención bruta (días)",
     "ideaCapture.finishSectionAria": "Finalizar",
-    "ideaCapture.finishTitle": "Finaliza y arranca la captura",
-    "ideaCapture.finishBody1": "Guarda la configuración y después ejecuta el comando del gateway Hermes en tu terminal para empezar a capturar ideas. Tus ideas se guardan en el",
+    "ideaCapture.finishTitle": "Finaliza la configuración",
+    "ideaCapture.finishBody1": "Guarda la configuración. El asistente de Demiurgos inicia la captura automáticamente y toma los cambios al reiniciarse. Tus ideas se guardan en el",
     "ideaCapture.finishBodyStrong": "Taller de Ideas",
-    "ideaCapture.finishBody2": "(sin elegir mundo). El panel no inicia Telegram automáticamente.",
+    "ideaCapture.finishBody2": "(sin elegir mundo).",
     "ideaCapture.saveConfig": "Guardar configuración",
     "ideaCapture.doneStrong": "Listo.",
-    "ideaCapture.doneBody": "La configuración quedó guardada. Ahora arranca la captura ejecutando el comando exacto:",
-    "ideaCapture.readyToRun": "Listo para ejecutar Hermes.",
-    "ideaCapture.nextStepStrong": "Próximo paso:",
-    "ideaCapture.nextStepBody": "ejecuta el comando en tu terminal. Hermes debe ser el único supervisor de Telegram; no ejecutes el serve de compatibilidad en paralelo.",
+    "ideaCapture.doneBody": "La configuración quedó guardada. El asistente se reinicia para aplicar los cambios cuando ya está en marcha.",
+    "ideaCapture.readyToRun": "Configuración completa.",
+    "ideaCapture.nextStepStrong": "Nota:",
+    "ideaCapture.nextStepBody": "si el bot no responde después de unos segundos, reinicia Demiurgos.",
     "ideaCapture.limitationsTitle": "Limitaciones actuales",
     "ideaCapture.back": "Volver",
     "ideaCapture.continue": "Continuar",
@@ -2438,7 +2486,7 @@ export const messages = {
     "assistantSettings.step.model": "Modelo",
     "assistantSettings.step.probes": "Pruebas",
     "assistantSettings.blocked.connection": "Valida la conexión para continuar.",
-    "assistantSettings.blocked.models": "Elige o descubre un modelo para continuar.",
+    "assistantSettings.blocked.models": "Elige un modelo para continuar.",
     "assistantSettings.loadError": "No se pudo cargar la configuración",
     "assistantSettings.checking": "Cargando configuración…",
     "assistantSettings.sessionCheckError": "No se pudo comprobar la sesión. Verifica la conexión con el servidor e intenta de nuevo.",
@@ -2494,10 +2542,10 @@ export const messages = {
     "assistantSettings.visionSkipped": "La visión no se ejecutó porque la prueba de texto no pasó.",
     "assistantSettings.saving": "Guardando…",
     "assistantSettings.saveConfig": "Guardar configuración",
-    "assistantSettings.validateToDiscover": "Valida la conexión para habilitar el descubrimiento.",
+    "assistantSettings.validateToDiscover": "Valida la conexión para ver los modelos disponibles.",
     "assistantSettings.usingStoredKey": "Usando la clave guardada. No hace falta volver a escribirla para cambiar de modelo.",
-    "assistantSettings.discovering": "Buscando…",
-    "assistantSettings.discover": "Descubrir modelos",
+    "assistantSettings.discoveringModels": "Buscando los modelos disponibles…",
+    "assistantSettings.retryDiscover": "Volver a buscar",
     "assistantSettings.modelAria": "Modelo descubierto",
     "assistantSettings.manualModelLabel": "ID de modelo manual",
     "assistantSettings.useManualModel": "Usar modelo manual",
@@ -2814,6 +2862,25 @@ export const messages = {
     "onboarding.intro":
       "Initial setup to make the installation operational. You can resume each capability later from the Profile.",
     "onboarding.loadError": "Could not check the installation status.",
+    "onboarding.existing.title":
+      "We found Demiurgos data on this machine",
+    "onboarding.existing.intro":
+      "It looks like you reinstalled Demiurgos or pointed at a folder that already has content. What would you like to do?",
+    "onboarding.existing.worlds": "{count} worlds",
+    "onboarding.existing.ideas": "{count} ideas",
+    "onboarding.existing.lastActivity": "Last used: {date}",
+    "onboarding.existing.useTitle": "Use these data",
+    "onboarding.existing.useDesc":
+      "Opens the app with the existing worlds and ideas. Nothing is deleted or moved.",
+    "onboarding.existing.newTitle": "Start fresh in another folder",
+    "onboarding.existing.newDesc":
+      "You pick a new folder; the current one stays untouched.",
+    "onboarding.existing.note":
+      "Chat history, the local account and assistant keys do not come back. You can change the folder later from Profile → Worlds.",
+    "onboarding.existing.pickIntro":
+      "Pick the new folder and restart Demiurgos to start fresh. Your previous folder is not modified.",
+    "onboarding.existing.error": "Could not save the answer.",
+
     "onboarding.step1.title": "Step 1: language, region, and time zone",
     "onboarding.folder.title": "Where your worlds live",
     "onboarding.folder.intro":
@@ -2844,13 +2911,10 @@ export const messages = {
     "onboarding.world.create": "Create world",
     "onboarding.pending.title": "What remains pending",
     "onboarding.pending.aria": "Pending capabilities",
-    "onboarding.pending.badge": "Pending",
     "onboarding.pending.none": "No pending capabilities.",
     "onboarding.remote.ai.title": "Demiurgos Assistant (text and vision)",
     "onboarding.remote.ai.desc":
       "Requires a validated local or remote model. Resumed from the Profile.",
-    "onboarding.remote.ai.later": "Enable the assistant later",
-    "onboarding.remote.ai.laterAria": "Configure the assistant later from the Profile",
     "onboarding.remote.telegram.title": "Telegram",
     "onboarding.remote.telegram.desc":
       "Requires a connection and a configured account. Resumed from the Profile.",
@@ -2881,7 +2945,7 @@ export const messages = {
     "locale.content": "Content language (world prose)",
     "locale.inherit": "Same as interface",
     "locale.region": "Region (optional; suggests values, never imposes a dialect)",
-    "locale.regionPlaceholder": "AR, MX, US…",
+    "locale.regionNone": "Not specified",
     "locale.regionExplicit": "I explicitly confirm the region (override)",
     "locale.timezone": "Time zone (timestamps are stored in UTC)",
 
@@ -2899,6 +2963,38 @@ export const messages = {
     "profile.section.actualizaciones": "Updates",
     "profile.section.reporte": "Bug report",
     "profile.section.guia": "Usage guide",
+    "profile.section.desinstalar": "Uninstall",
+
+    "profile.uninstall.intro":
+      "Uninstalls Demiurgos from this computer: removes the program, the local state and the system integrations.",
+    "profile.uninstall.cardTitle": "Uninstall Demiurgos",
+    "profile.uninstall.dataFallback": "your data folder",
+    "profile.uninstall.keepNote":
+      "Your worlds and ideas are kept by default in {path} ({count} worlds).",
+    "profile.uninstall.keepNoteNoCount":
+      "Your worlds and ideas are kept by default in {path}.",
+    "profile.uninstall.removesTitle": "This removes:",
+    "profile.uninstall.removes.program":
+      "The installed program and all its versions",
+    "profile.uninstall.removes.state":
+      "Chat history, assistant memory and local sessions",
+    "profile.uninstall.removes.integration":
+      "Shortcuts, Start Menu entries and auto-start",
+    "profile.uninstall.deleteDataLabel":
+      "Also delete my worlds and Demiurgos data",
+    "profile.uninstall.deleteDataWarning":
+      "This permanently deletes {path}. It cannot be undone.",
+    "profile.uninstall.button": "Uninstall Demiurgos",
+    "profile.uninstall.confirmTitle": "Uninstall Demiurgos?",
+    "profile.uninstall.confirmKeep":
+      "Demiurgos will close and be removed from this computer. Your worlds in {path} will be kept.",
+    "profile.uninstall.confirmDelete":
+      "Demiurgos will close and be removed from this computer, including your worlds and data in {path}. This action cannot be undone.",
+    "profile.uninstall.confirmButton": "Uninstall",
+    "profile.uninstall.error": "Could not start the uninstall.",
+    "profile.uninstall.doneTitle": "Uninstall started",
+    "profile.uninstall.doneBody":
+      "Demiurgos is closing and being removed from this computer. You can close this tab now.",
 
     "profile.updates.panelTitle": "Updates",
     "profile.updates.manualHint":
@@ -5091,16 +5187,16 @@ export const messages = {
     "ideaCapture.limitAudioMinutes": "Audio (min)",
     "ideaCapture.limitRetention": "Raw retention (days)",
     "ideaCapture.finishSectionAria": "Finish",
-    "ideaCapture.finishTitle": "Finish and start capture",
-    "ideaCapture.finishBody1": "Save the configuration and then run the Hermes gateway command in your terminal to start capturing ideas. Your ideas are stored in the",
+    "ideaCapture.finishTitle": "Finish configuration",
+    "ideaCapture.finishBody1": "Save the configuration. The Demiurgos assistant starts capture automatically and picks up the changes when it restarts. Your ideas are stored in the",
     "ideaCapture.finishBodyStrong": "Ideas Workshop",
-    "ideaCapture.finishBody2": "(without choosing a world). The panel does not start Telegram automatically.",
+    "ideaCapture.finishBody2": "(without choosing a world).",
     "ideaCapture.saveConfig": "Save configuration",
     "ideaCapture.doneStrong": "Done.",
-    "ideaCapture.doneBody": "The configuration was saved. Now start capture by running the exact command:",
-    "ideaCapture.readyToRun": "Ready to run Hermes.",
-    "ideaCapture.nextStepStrong": "Next step:",
-    "ideaCapture.nextStepBody": "run the command in your terminal. Hermes must be the only Telegram supervisor; do not run the compatibility serve in parallel.",
+    "ideaCapture.doneBody": "The configuration was saved. The assistant restarts to apply the changes when it is already running.",
+    "ideaCapture.readyToRun": "Configuration complete.",
+    "ideaCapture.nextStepStrong": "Note:",
+    "ideaCapture.nextStepBody": "if the bot does not respond after a few seconds, restart Demiurgos.",
     "ideaCapture.limitationsTitle": "Current limitations",
     "ideaCapture.back": "Back",
     "ideaCapture.continue": "Continue",
@@ -5112,7 +5208,7 @@ export const messages = {
     "assistantSettings.step.model": "Model",
     "assistantSettings.step.probes": "Probes",
     "assistantSettings.blocked.connection": "Validate the connection to continue.",
-    "assistantSettings.blocked.models": "Choose or discover a model to continue.",
+    "assistantSettings.blocked.models": "Choose a model to continue.",
     "assistantSettings.loadError": "Could not load the configuration",
     "assistantSettings.checking": "Loading configuration…",
     "assistantSettings.sessionCheckError": "Could not check the session. Verify the server connection and try again.",
@@ -5168,10 +5264,10 @@ export const messages = {
     "assistantSettings.visionSkipped": "Vision did not run because the text probe did not pass.",
     "assistantSettings.saving": "Saving…",
     "assistantSettings.saveConfig": "Save configuration",
-    "assistantSettings.validateToDiscover": "Validate the connection to enable discovery.",
+    "assistantSettings.validateToDiscover": "Validate the connection to see the available models.",
     "assistantSettings.usingStoredKey": "Using the stored key. There is no need to retype it to change models.",
-    "assistantSettings.discovering": "Searching…",
-    "assistantSettings.discover": "Discover models",
+    "assistantSettings.discoveringModels": "Looking up the available models…",
+    "assistantSettings.retryDiscover": "Search again",
     "assistantSettings.modelAria": "Discovered model",
     "assistantSettings.manualModelLabel": "Manual model ID",
     "assistantSettings.useManualModel": "Use manual model",

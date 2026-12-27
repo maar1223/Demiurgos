@@ -15,7 +15,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import yaml
+try:  # PyYAML is in the app venv; the Hermes gateway runtime ships ruamel.yaml only.
+    import yaml
+except ImportError:  # pragma: no cover - exercised through the fallback path test
+    yaml = None  # type: ignore[assignment]
 
 from .telegram import IngressPolicy
 
@@ -122,14 +125,25 @@ def load_active_world(config_path: str | Path, fallback: str = "") -> str:
     return fallback.strip()
 
 
+def _parse_yaml(text: str) -> Any:
+    """Parse YAML with PyYAML, falling back to ruamel.yaml in the Hermes runtime."""
+    if yaml is not None:
+        return yaml.safe_load(text)
+    from ruamel.yaml import YAML  # pragma: no cover - Hermes runtime only
+
+    return YAML(typ="safe").load(text)
+
+
 def _load_yaml(config_path: str | Path) -> dict[str, Any]:
     path = Path(config_path)
     if not path.is_file():
         log.warning("idea-capture config %s missing; policy is empty (fail closed)", path)
         return {}
     try:
-        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except yaml.YAMLError as exc:
+        raw = _parse_yaml(path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        if yaml is not None and not isinstance(exc, yaml.YAMLError):
+            raise
         raise ValueError(f"invalid idea-capture config {path}: {exc}") from exc
     if raw is None:
         return {}

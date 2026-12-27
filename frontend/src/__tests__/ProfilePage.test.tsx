@@ -332,7 +332,7 @@ describe("ProfilePage", () => {
     expect(within(section).getByLabelText(tEs("locale.ui"))).toBeInTheDocument();
     expect(within(section).getByLabelText(tEs("locale.conversation"))).toBeInTheDocument();
     expect(within(section).getByLabelText(tEs("locale.content"))).toBeInTheDocument();
-    expect(within(section).getByLabelText(/Región \(opcional/)).toBeInTheDocument();
+    expect(within(section).getByLabelText(/Región \(opcional/)).toHaveRole("combobox");
     expect(within(section).getByLabelText(/Confirmo la región/)).toBeInTheDocument();
     // The timezone is a dropdown (zone + city), not a free-text field.
     expect(within(section).getByLabelText(/Zona horaria/)).toHaveRole("combobox");
@@ -563,6 +563,7 @@ describe("ProfilePage shell — URL-driven sections and ARIA rail (REQ-PIA-03/04
       tEs("profile.section.actualizaciones"),
       tEs("profile.section.reporte"),
       tEs("profile.section.guia"),
+      tEs("profile.section.desinstalar"),
     ]);
     const activeTab = within(tablist).getByRole("tab", { name: tEs("profile.section.cuenta") });
     expect(activeTab).toHaveAttribute("aria-selected", "true");
@@ -592,23 +593,23 @@ describe("ProfilePage shell — URL-driven sections and ARIA rail (REQ-PIA-03/04
     );
 
     fireEvent.keyDown(screen.getByRole("tab", { name: tEs("profile.section.respaldo") }), { key: "End" });
-    expect(screen.getByRole("tab", { name: tEs("profile.section.guia") })).toHaveFocus();
-    expect(screen.getByRole("tab", { name: tEs("profile.section.guia") })).toHaveAttribute(
+    expect(screen.getByRole("tab", { name: tEs("profile.section.desinstalar") })).toHaveFocus();
+    expect(screen.getByRole("tab", { name: tEs("profile.section.desinstalar") })).toHaveAttribute(
       "aria-selected",
       "true",
     );
 
-    fireEvent.keyDown(screen.getByRole("tab", { name: tEs("profile.section.guia") }), { key: "Home" });
+    fireEvent.keyDown(screen.getByRole("tab", { name: tEs("profile.section.desinstalar") }), { key: "Home" });
     expect(screen.getByRole("tab", { name: tEs("profile.section.cuenta") })).toHaveFocus();
     expect(screen.getByRole("tab", { name: tEs("profile.section.cuenta") })).toHaveAttribute(
       "aria-selected",
       "true",
     );
 
-    // ArrowLeft wraps back to the last tab (the usage-guide entry).
+    // ArrowLeft wraps back to the last tab (the uninstall entry).
     fireEvent.keyDown(screen.getByRole("tab", { name: tEs("profile.section.cuenta") }), { key: "ArrowLeft" });
-    expect(screen.getByRole("tab", { name: tEs("profile.section.guia") })).toHaveFocus();
-    expect(screen.getByRole("tab", { name: tEs("profile.section.guia") })).toHaveAttribute(
+    expect(screen.getByRole("tab", { name: tEs("profile.section.desinstalar") })).toHaveFocus();
+    expect(screen.getByRole("tab", { name: tEs("profile.section.desinstalar") })).toHaveAttribute(
       "aria-selected",
       "true",
     );

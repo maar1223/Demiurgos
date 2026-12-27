@@ -85,8 +85,14 @@ _DENIED = ("plantillas/**", "**/tests/**", "**/__pycache__/**", "**/*.pyc")
 _TRANSIENT = (".pytest_cache/**", "**/.pytest_cache/**", "frontend/dist/**")
 
 # Mandated runtime data (Skill Madre, 10 tracked files) — not reachable via
-# imports because it is data, not code.
-MANDATED = ("data/methodology/seeds/**",)
+# imports because it is data, not code. The Demiurgos project plugin
+# (Hermes gateway hooks + capture platform adapter) is loaded by Hermes from
+# <app root>/.hermes/plugins, never imported by api_server, so it must ship
+# explicitly or an installed app gets a vanilla Hermes bot with no capture.
+MANDATED = (
+    "data/methodology/seeds/**",
+    ".hermes/plugins/demiurgos-idea-capture/**",
+)
 
 # The app package itself: the entrypoints live in it and boot requires the
 # package to be complete (dynamic/importlib loads are invisible to ``ast``).

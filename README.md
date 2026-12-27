@@ -128,7 +128,7 @@ No. Si ya tienes un flujo que funciona, Demiurgos no te obliga a migrar: tus arc
 
 ## Instalar Demiurgos
 
-Se instala en tu carpeta de usuario y se abre en el navegador. **No necesitas Python, Node ni compilador.** Solo preparar dos herramientas una vez: `git` (para descargar el asistente) y `minisign` (para verificar la firma de los archivos). El instalador de Demiurgos no pide administrador; el bloque de preparación puede pedir tu contraseña para instalar esas herramientas.
+Se instala en tu carpeta de usuario y se abre en el navegador. **No necesitas Python, Node ni compilador.** Solo preparar dos herramientas una vez: `git` (para descargar el asistente) y `minisign` (para verificar la firma de los archivos). El instalador de Demiurgos no pide administrador para instalar; el bloque de preparación puede pedir tu contraseña para instalar esas herramientas. En Windows, la primera vez puede aparecer un único aviso de administrador (UAC) solo para activar las rutas largas del sistema, que vienen desactivadas de fábrica.
 
 El script de instalación es público y legible: verifica firmas y checksums antes de ejecutar nada.
 
@@ -201,22 +201,21 @@ Al abrirla por primera vez, el **onboarding** te guía para elegir el idioma, la
 
 **Actualizar.** La barra superior te avisa cuando hay una versión nueva en el canal que elegiste; ábrela y pulsa **Instalar y reiniciar**. También puedes buscar actualizaciones a mano en **Perfil → Actualizaciones** (canal Recomendado o Anticipado). Nada se instala sin tu confirmación. Si prefieres reparar la instalación o reinstalar, volver a ejecutar el mismo comando de instalación también repara o actualiza sin duplicar nada.
 
-**Desinstalar.** Primero detén la aplicación y luego borra la carpeta del programa. Tus mundos quedan intactos en `Documentos/Demiurgos`; bórralos solo si tú quieres.
+**Desinstalar.** Abre **Perfil → Desinstalar** y confirma. El desinstalador detiene la aplicación, desactiva el arranque automático y borra el programa, el estado local, los accesos directos y el menú de inicio. Tus mundos quedan intactos en `Documentos/Demiurgos` por defecto; marca la casilla de borrado de datos (o usa `--delete-data`) solo si quieres borrarlos. También está disponible desde la línea de comandos y, en Windows, en Configuración → Aplicaciones instaladas.
 
 ```bash
-# Linux / macOS: detener antes de borrar
-~/.demiurgos/current/scripts/start-demiurgos.sh stop
-rm -rf ~/.demiurgos
-rm -f ~/.local/share/applications/Demiurgos.desktop
-# Opcional: rm -rf "Documentos/Demiurgos"   ← borra tus mundos
+# Linux / macOS
+~/.demiurgos/current/scripts/start-demiurgos.sh uninstall
+# Sin preguntas: --yes   ·   Borrar también los mundos: --delete-data
 ```
 
 ```powershell
 # Windows
-& "$env:LOCALAPPDATA\Demiurgos\current\scripts\start-demiurgos.ps1" stop
-Remove-Item -Recurse -Force "$env:LOCALAPPDATA\Demiurgos"
-# Opcional: borra "Documentos\Demiurgos"      ← borra tus mundos
+& "$env:LOCALAPPDATA\Demiurgos\current\scripts\start-demiurgos.ps1" uninstall
+# Sin preguntas: -Yes   ·   Borrar también los mundos: -DeleteData
 ```
+
+Si reinstalas después, Demiurgos detecta los mundos que quedaron y te pregunta si usar esos datos o empezar de cero en otra carpeta.
 
 **Cambiar la carpeta de datos.** Usa `--data-root RUTA` al instalar, o el ajuste dentro de la aplicación.
 

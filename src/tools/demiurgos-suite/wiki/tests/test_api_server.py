@@ -7208,6 +7208,34 @@ class TestWorldCreateEndpoint:
                     "artefactos", "historia"):
             assert sub in lore_names, f"{sub} should be listed in the lore tree"
 
+    def test_friendly_name_is_normalized_automatically(
+            self, empty_client: TestClient, monkeypatch):
+        """Bug owner: friendly input like "Mi Mundo" must normalize to a safe
+        slug instead of being rejected."""
+        _principal(monkeypatch)
+        resp = empty_client.post(
+            "/api/worlds", json={"name": "Mi Mundo", "lore_skeleton": True})
+        assert resp.status_code == 201, resp.text
+        body = resp.json()
+        assert body["kind"] == "created"
+        assert body["name"] == "mi-mundo"
+        assert (api_server.MUNDOS_DIR / "mi-mundo" / "lore").is_dir()
+        assert (api_server.MUNDOS_DIR / "mi-mundo" / "personajes").is_dir()
+
+    def test_rename_normalizes_friendly_name(
+            self, empty_client: TestClient, monkeypatch):
+        _principal(monkeypatch)
+        created = empty_client.post(
+            "/api/worlds", json={"name": "mi-mundo", "lore_skeleton": False})
+        assert created.status_code == 201, created.text
+        resp = empty_client.post(
+            "/api/worlds/mi-mundo/rename", json={"new_name": "Nuevo Mundo"})
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["new_name"] == "nuevo-mundo"
+        assert (api_server.MUNDOS_DIR / "nuevo-mundo").is_dir()
+        assert not (api_server.MUNDOS_DIR / "mi-mundo").exists()
+
     def test_unsafe_name_returns_400_without_mutation(
             self, empty_client: TestClient, monkeypatch):
         _principal(monkeypatch)
@@ -11673,3 +11701,138 @@ class TestGuidedSessionFork:
 
         monkeypatch.setattr(api_server, "_active_methodology_snapshot", boom)
         assert "methodology_update" not in api_server._guided_public_state(state)
+
+
+# ---------------------------------------------------------------------------
+# Existing-data gate (reinstall question) — route behavior
+# ---------------------------------------------------------------------------
+
+
+class TestExistingDataRoutes:
+    def _make_world(self, tmp_path: Path, name: str = "mundo-uno") -> Path:
+        world = tmp_path / "mundos" / name
+        (world / "personajes").mkdir(parents=True)
+        (world / "personajes" / "ficha.md").write_text("# ficha\n", encoding="utf-8")
+        return world
+
+    def test_fresh_empty_data_root_does_not_ask(self, empty_client: TestClient) -> None:
+        body = empty_client.get("/api/onboarding/status").json()
+        assert body["existing_data"]["needs_answer"] is False
+
+    def test_worlds_with_fresh_state_ask_once_and_use_acknowledges(
+            self, empty_client: TestClient, tmp_path: Path):
+        self._make_world(tmp_path)
+        ideas = tmp_path / "ideas" / "idea-uno.md"
+        ideas.parent.mkdir(parents=True, exist_ok=True)
+        ideas.write_text("# idea\n", encoding="utf-8")
+
+        first = empty_client.get("/api/onboarding/status").json()
+        block = first["existing_data"]
+        assert block["needs_answer"] is True
+        assert block["worlds"] == 1
+        assert block["ideas"] == 1
+        assert block["path"] == str(tmp_path)
+        assert block["last_activity"]
+
+        answered = empty_client.post(
+            "/api/onboarding/existing-data", json={"choice": "use"}
+        )
+        assert answered.status_code == 200, answered.text
+        assert answered.json()["existing_data"]["needs_answer"] is False
+
+        again = empty_client.get("/api/onboarding/status").json()
+        assert again["existing_data"]["needs_answer"] is False
+        persisted = api_server._local_state().snapshot()["existing_data"]
+        assert persisted["acknowledged"] is True
+        assert persisted["choice"] == "use"
+
+    def test_new_folder_choice_is_recorded(self, empty_client: TestClient, tmp_path: Path):
+        self._make_world(tmp_path)
+        resp = empty_client.post(
+            "/api/onboarding/existing-data", json={"choice": "new_folder"}
+        )
+        assert resp.status_code == 200, resp.text
+        assert api_server._local_state().snapshot()["existing_data"]["choice"] == "new_folder"
+        assert empty_client.get("/api/onboarding/status").json()["existing_data"]["needs_answer"] is False
+
+    def test_unknown_choice_is_422(self, empty_client: TestClient) -> None:
+        resp = empty_client.post(
+            "/api/onboarding/existing-data", json={"choice": "explode"}
+        )
+        assert resp.status_code == 422
+
+    def test_vault_on_requires_principal(
+            self, empty_client: TestClient, tmp_path: Path):
+        self._make_world(tmp_path)
+        registry = api_server._local_state()
+        state = registry.snapshot()
+        state.setdefault("capabilities", {})["vault"] = {
+            "enabled": True,
+            "reauth_interval_d": 14,
+        }
+        registry.atomic_commit(state)
+        resp = empty_client.post(
+            "/api/onboarding/existing-data", json={"choice": "use"}
+        )
+        assert resp.status_code == 401
+
+
+class TestExistingDataReadOnlyContract:
+    def _world(self, tmp_path: Path) -> Path:
+        world = tmp_path / "mundos" / "mundo-uno"
+        world.mkdir(parents=True)
+        (world / "ficha.md").write_text("# ficha\n", encoding="utf-8")
+        return world
+
+    @staticmethod
+    def _snapshot(root: Path) -> list[tuple[str, bytes]]:
+        if not root.exists():
+            return []
+        return sorted(
+            (p.relative_to(root).as_posix(), p.read_bytes())
+            for p in root.rglob("*")
+            if p.is_file()
+        )
+
+    def test_get_status_does_not_write_state_or_data(
+            self, empty_client: TestClient, tmp_path: Path):
+        self._world(tmp_path)
+        state_dir = api_server._state_dir()
+        state_before = self._snapshot(state_dir)
+        data_before = self._snapshot(tmp_path)
+        resp = empty_client.get("/api/onboarding/status")
+        assert resp.status_code == 200
+        block = resp.json()["existing_data"]
+        assert set(block) == {"needs_answer", "path", "worlds", "ideas", "last_activity"}
+        assert block["needs_answer"] is True
+        assert self._snapshot(state_dir) == state_before
+        assert self._snapshot(tmp_path) == data_before
+
+    def test_use_and_new_folder_choices_never_touch_the_data(
+            self, empty_client: TestClient, tmp_path: Path):
+        self._world(tmp_path)
+        # The test harness may nest its own state root under tmp_path; only the
+        # author data tree is asserted untouched here.
+        data_before = self._snapshot(tmp_path)
+        data_before = [item for item in data_before if not item[0].startswith("state-root/")]
+
+        def data_now() -> list[tuple[str, bytes]]:
+            return [
+                item
+                for item in self._snapshot(tmp_path)
+                if not item[0].startswith("state-root/")
+            ]
+
+        used = empty_client.post("/api/onboarding/existing-data", json={"choice": "use"})
+        assert used.status_code == 200
+        assert used.json()["existing_data"]["needs_answer"] is False
+        assert data_now() == data_before
+
+        moved = empty_client.post(
+            "/api/onboarding/existing-data", json={"choice": "new_folder"}
+        )
+        assert moved.status_code == 200
+        assert data_now() == data_before
+        persisted = api_server._local_state().snapshot()["existing_data"]
+        assert persisted["choice"] == "new_folder"
+        assert persisted["acknowledged"] is True

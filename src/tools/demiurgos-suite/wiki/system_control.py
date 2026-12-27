@@ -34,6 +34,7 @@ the request leaves the browser.
 from __future__ import annotations
 
 import logging
+import os
 import subprocess
 import tempfile
 import threading
@@ -44,6 +45,13 @@ from typing import Any, Callable
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+
+
+class UninstallRequest(BaseModel):
+    """Body for POST /api/system/uninstall. Data is kept unless opted out."""
+
+    delete_data: bool = False
 
 #: How long to give an instantly-failing launcher (bad path, permission
 #: denied, missing Hermes) before reporting its exit code. A pragma for this
@@ -93,6 +101,30 @@ def _stderr_excerpt(log_path: Path | None, exit_code: int) -> str:
     return f"script exited with code {exit_code} (no stderr output)"
 
 
+def launcher_command(
+    path: Path, action: str, launcher_args: list[str] | None = None
+) -> list[str]:
+    """Build the detached launcher argv for the current OS.
+
+    Windows launchers are ``.ps1`` scripts, which ``CreateProcess`` cannot run
+    directly (WinError 193); they go through ``powershell.exe -File`` with the
+    positional action. ``launcher_args``, when given, replace the positional
+    action (uninstall uses named flags).
+    """
+    if os.name == "nt" and path.suffix.lower() == ".ps1":
+        command = [
+            "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+            "-File", str(path),
+        ]
+    else:
+        command = [str(path)]
+    if launcher_args is not None:
+        command.extend(launcher_args)
+    else:
+        command.append(action)
+    return command
+
+
 def create_system_control_router(
     require_principal: Callable[[Request], Any],
     launcher_path: Path | Callable[[], Path],
@@ -102,6 +134,7 @@ def create_system_control_router(
     on_assistant_restart: Callable[[], None] | None = None,
     coalesce_seconds: float = _ASSISTANT_RESTART_COALESCE_SECONDS,
     clock: Callable[[], float] | None = None,
+    uninstall_argv: Callable[[bool], list[str]] | None = None,
 ) -> APIRouter:
     """Build the /api/system router.
 
@@ -144,7 +177,12 @@ def create_system_control_router(
         if require_principal(request) is None:
             raise HTTPException(status_code=401, detail=_AUTH_REQUIRED_DETAIL)
 
-    def _dispatch(api_action: str, launcher_arg: str) -> JSONResponse:
+    def _dispatch(
+        api_action: str,
+        launcher_arg: str,
+        launcher_args: list[str] | None = None,
+        extra_content: Mapping[str, Any] | None = None,
+    ) -> JSONResponse:
         path = launcher_path() if callable(launcher_path) else launcher_path
         if launcher_available is False:
             return JSONResponse(status_code=503, content={
@@ -165,9 +203,11 @@ def create_system_control_router(
             # Losing the early-failure excerpt must never block the operation.
             stderr_target = None
 
+        # Fixed launcher argv chosen by the host (never user input).
+        command = launcher_command(path, launcher_arg, launcher_args)
         try:
             proc = subprocess.Popen(
-                [str(path), launcher_arg],
+                command,
                 start_new_session=True,
                 stdout=subprocess.DEVNULL,
                 stderr=stderr_target if stderr_target is not None else subprocess.DEVNULL,
@@ -201,10 +241,13 @@ def create_system_control_router(
                     log_path if stderr_target is not None else None, exit_code
                 ),
             })
-        return JSONResponse(status_code=200, content={
+        content: dict[str, Any] = {
             "action": api_action,
             "accepted": True,
-        })
+        }
+        if extra_content:
+            content.update(extra_content)
+        return JSONResponse(status_code=200, content=content)
 
     @router.post("/restart")
     def restart(request: Request) -> JSONResponse:
@@ -277,6 +320,30 @@ def create_system_control_router(
         """
         _guard(request)
         return _dispatch(api_action="shutdown", launcher_arg="stop")
+
+    @router.post("/uninstall")
+    def uninstall(request: Request, body: UninstallRequest | None = None) -> JSONResponse:
+        """Uninstall Demiurgos from this computer.
+
+        Data (worlds, ideas, .env) is kept unless ``delete_data`` is true.
+        Dispatches the launcher's uninstall action detached: the staged
+        uninstaller stops this very process, so the response must flush before
+        the stack goes away (same contract as restart/shutdown).
+        """
+        _guard(request)
+        delete_data = bool(body.delete_data) if body is not None else False
+        if uninstall_argv is None:
+            return JSONResponse(status_code=503, content={
+                "action": "uninstall",
+                "accepted": False,
+                "error": "uninstaller not configured",
+            })
+        return _dispatch(
+            api_action="uninstall",
+            launcher_arg="uninstall",
+            launcher_args=uninstall_argv(delete_data),
+            extra_content={"delete_data": delete_data},
+        )
 
     return router
 

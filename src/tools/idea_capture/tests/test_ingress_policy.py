@@ -48,6 +48,25 @@ class IngressTests(unittest.TestCase):
         self.assertEqual(self.ingress.confirm_world(WorldAction.CANCEL, "vibrantes"), None)
         self.assertEqual(self.ingress.confirm_world(WorldAction.CHANGE_WORLD, "vibrantes", "nec"), "nec")
 
+    def test_hermes_access_lists_cover_private_groups_and_bindings(self):
+        policy = IngressPolicy(
+            frozenset({7}),
+            {99: frozenset({8})},
+            authorized_bindings=frozenset({
+                "telegram:42:42:default",
+                "telegram:-100:77:default",
+            }),
+            require_binding=True,
+        )
+        dm_users, group_chats, group_senders = policy.hermes_access_lists()
+        self.assertEqual(dm_users, ["42", "7"])
+        self.assertEqual(group_chats, ["-100", "99"])
+        self.assertEqual(group_senders, ["77", "8"])
+
+    def test_hermes_access_lists_are_empty_when_nothing_is_authorized(self):
+        policy = IngressPolicy(frozenset(), {})
+        self.assertEqual(policy.hermes_access_lists(), ([], [], []))
+
     def test_launcher_has_no_provider_gate_and_never_starts_a_second_owner(self):
         # S2b (S2-2): Hermes is optional, so the launcher has no provider
         # health gate at all. Idempotency now rests on the API ownership gate:

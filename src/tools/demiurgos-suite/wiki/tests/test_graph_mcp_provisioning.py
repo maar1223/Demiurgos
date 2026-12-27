@@ -334,3 +334,16 @@ def test_corrects_a_bare_python3_command(tmp_path):
 
     assert merge_graph_mcp_server(config) is True
     assert _entry(config)["command"] == sys.executable
+
+
+def test_installers_enable_the_idea_capture_plugin_in_the_hermes_profile():
+    """The gateway loads project plugins only when plugins.enabled lists them.
+
+    Both core installers must merge ``demiurgos-idea-capture`` next to the
+    graph wiring, or an installed app's Telegram bot runs as vanilla Hermes
+    with no capture hook and pairs strangers instead of capturing ideas.
+    """
+    for name in ("install-demiurgos.sh", "install-demiurgos.ps1"):
+        installer = (REPO_ROOT / "scripts" / name).read_text(encoding="utf-8")
+        assert "merge_plugins_enabled" in installer, name
+        assert 'merge_plugins_enabled(config, "demiurgos-idea-capture")' in installer, name

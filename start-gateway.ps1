@@ -144,6 +144,9 @@ $env:HERMES_ENABLE_PROJECT_PLUGINS = "1"
 # dedicated profile without API_SERVER_KEY. The gateway's api_server enables
 # itself only for a usable key (>= 16 chars), while the Demiurgos client
 # authenticates with HERMES_GATEWAY_KEY: both must be the same value.
+# TELEGRAM_BOT_TOKEN lives only in the data-root .env (written by the Profile
+# panel); Hermes reads HERMES_HOME\.env at boot, so export the token here too
+# for standalone runs of this launcher.
 function Read-EnvValue([string]$File, [string]$Key) {
     if (-not (Test-Path -LiteralPath $File -PathType Leaf)) { return "" }
     foreach ($raw in @(Get-Content -LiteralPath $File)) {
@@ -156,6 +159,9 @@ function Read-EnvValue([string]$File, [string]$Key) {
     }
     return ""
 }
+
+$telegramToken = Read-EnvValue (Join-Path $dataRoot ".env") "TELEGRAM_BOT_TOKEN"
+if ($telegramToken) { $env:TELEGRAM_BOT_TOKEN = $telegramToken }
 
 function Set-EnvValue([string]$File, [string]$Key, [string]$Value) {
     $want = "$Key=$Value"
@@ -213,6 +219,7 @@ function Bridge-GatewayKey {
 # HERMES_HOME only when provisioned, and the checkout root only when present so
 # the project plugin imports the bundled adapter from the pinned runtime.
 if ((Test-Path -LiteralPath (Join-Path $productHermesHome "config.yaml") -PathType Leaf) -or
+    (Test-Path -LiteralPath (Join-Path $productAgentRoot ".demiurgos-pin") -PathType Leaf) -or
     (Test-Path -LiteralPath (Join-Path $productAgentRoot ".git") -PathType Container)) {
     $env:HERMES_HOME = $productHermesHome
 } else {

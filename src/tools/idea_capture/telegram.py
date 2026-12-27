@@ -18,6 +18,34 @@ class IngressPolicy:
     authorized_bindings: frozenset[str] = frozenset()
     require_binding: bool = False
 
+    def hermes_access_lists(self) -> tuple[list[str], list[str], list[str]]:
+        """Return ``(dm_users, group_chats, group_senders)`` for Hermes authz.
+
+        The Demiurgos panel's config/idea-capture.yaml is the single source of
+        truth for who may talk to the bot, but Hermes gates each inbound
+        message before the capture hook runs. The plugin adapter seeds its
+        platform extra (``allow_from`` / ``dm_policy`` / group lists) from
+        these lists so an authorized panel chat never gets a pairing code.
+        """
+        dm_users = {str(item) for item in self.private_chat_ids}
+        group_chats = {str(chat) for chat in self.approved_group_senders}
+        group_senders = {
+            str(sender)
+            for senders in self.approved_group_senders.values()
+            for sender in senders
+        }
+        for raw in self.authorized_bindings:
+            parts = str(raw).split(":")
+            if len(parts) < 4 or parts[0] != "telegram":
+                continue
+            chat_id, user_id = parts[1], parts[2]
+            if chat_id == user_id:
+                dm_users.add(user_id)
+            else:
+                group_chats.add(chat_id)
+                group_senders.add(user_id)
+        return sorted(dm_users), sorted(group_chats), sorted(group_senders)
+
 
 class TelegramIngress:
     def __init__(self, policy: IngressPolicy, audit: AuditWriter):

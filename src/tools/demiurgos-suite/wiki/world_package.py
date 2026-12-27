@@ -21,6 +21,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import stat
 import tempfile
@@ -956,6 +957,32 @@ def _extract_archive(
         )
 
 
+def _make_staging_dir(root: Path) -> Path:
+    """Create a unique staging directory inside *root*.
+
+    ``tempfile.mkdtemp`` on Windows creates the directory with a protected
+    DACL owned by the creating token (SYSTEM / Administrators / OWNER RIGHTS).
+    A world imported while the app runs elevated (the installer launches it
+    elevated on first run) kept that ACL after ``os.rename``, so the later
+    non-elevated app hit WinError 5 reading the world and ``/health`` answered
+    500. ``mkdir`` inherits the parent folder's ACL on Windows; on POSIX the
+    staging keeps mkdtemp's private 0700 mode.
+    """
+    for _ in range(100):
+        candidate = root / f".pkg-{secrets.token_hex(8)}"
+        try:
+            candidate.mkdir()
+        except FileExistsError:
+            continue
+        if os.name != "nt":
+            try:
+                os.chmod(candidate, 0o700)
+            except OSError:
+                pass
+        return candidate
+    raise OSError("no se pudo crear un directorio de staging único")
+
+
 def import_world_package(
     archive: Path,
     mundos_dir: Path,
@@ -990,7 +1017,7 @@ def import_world_package(
     staging: Path | None = None
     try:
         try:
-            staging = Path(tempfile.mkdtemp(prefix=".pkg-", dir=str(root)))
+            staging = _make_staging_dir(root)
             tree = staging / "tree"
             tree.mkdir()
         except OSError as exc:

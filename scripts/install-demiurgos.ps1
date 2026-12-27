@@ -4,12 +4,13 @@
 #
 # Parity implementation of scripts/install-demiurgos.sh. Provisions a runnable
 # Demiurgos under %LOCALAPPDATA%\Demiurgos with NO pre-installed
-# Python/Node/compiler, NO admin rights and NO source clone:
+# Python/Node/compiler, NO elevated install and NO source clone:
 #
 #   1. floors preflight      Windows 10/11 x86_64 ONLY (decision #3579),
-#                            LongPathsEnabled, free disk; unsupported
-#                            Windows/arch fail fast with the documented
-#                            manual-install alternative
+#                            LongPathsEnabled (enabled once with a single
+#                            bounded UAC consent when Windows ships it off),
+#                            free disk; unsupported Windows/arch fail fast
+#                            with the documented manual-install alternative
 #   2. version resolve       DEMIURGOS_VERSION else `latest`
 #   3. download+verify       version.json, SHA256SUMS (+ .minisig when
 #                            present), payload from DEMIURGOS_URL_BASE
@@ -40,7 +41,10 @@
 #
 # The core NEVER runs a package manager other than the verified uv, NEVER
 # executes files from the payload (only the launcher the user starts runs),
-# and NEVER requests elevation.
+# and NEVER installs or runs elevated. The ONLY administrator consent it may
+# ask for is one bounded UAC prompt that writes LongPathsEnabled=1 when
+# Windows ships it disabled; declining it fails fast before any file is
+# written and the install itself always stays in the user profile.
 #
 # ASCII-only on purpose: Windows PowerShell 5.1 mis-decodes BOM-less UTF-8.
 #
@@ -152,6 +156,11 @@ function Remove-WorkDirs {
     if ($script:stageDir -and (Test-Path -LiteralPath $script:stageDir)) {
         Remove-Item -LiteralPath $script:stageDir -Recurse -Force -ErrorAction SilentlyContinue
     }
+    # Leave no empty `.staging` shell behind once every work dir is gone.
+    if ((Test-Path -LiteralPath $stagingRoot -PathType Container) -and
+        -not (Get-ChildItem -LiteralPath $stagingRoot -Force -ErrorAction SilentlyContinue)) {
+        Remove-Item -LiteralPath $stagingRoot -Force -ErrorAction SilentlyContinue
+    }
 }
 
 # --- OS / arch --------------------------------------------------------------
@@ -194,6 +203,44 @@ function Get-LongPathsEnabled {
     return $false
 }
 
+# --- long paths (one-time Windows setting) ----------------------------------
+# Windows 10/11 ships LongPathsEnabled=0. Demiurgos needs long paths (deep
+# venv/tool trees and author files). The installer NEVER installs or runs
+# elevated: it asks Windows for ONE administrator consent whose only action is
+# writing this single registry value to 1; the install keeps running in the
+# original non-elevated process. Declining it fails fast before any write.
+function Request-LongPathsElevation {
+    $ps = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
+    if (-not (Test-Path -LiteralPath $ps -PathType Leaf)) {
+        $ps = "powershell.exe"
+    }
+    $cmd = "Set-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name 'LongPathsEnabled' -Value 1 -Type DWord -ErrorAction Stop"
+    $argLine = "-NoProfile -NonInteractive -WindowStyle Hidden -Command `"$cmd`""
+    try {
+        $proc = Start-Process -FilePath $ps -ArgumentList $argLine -Verb RunAs -Wait -PassThru -ErrorAction Stop
+        return ($proc.ExitCode -eq 0)
+    } catch {
+        return $false
+    }
+}
+
+function Enable-LongPathsIfNeeded {
+    if (Get-LongPathsEnabled) { return $true }
+    # Test seam: a faked disabled value never touches the real registry.
+    if ($env:DEMIURGOS_FAKE_LONGPATHS) { return $false }
+    # 1) Direct write: succeeds when this session is already elevated.
+    try {
+        Set-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem" -Name "LongPathsEnabled" -Value 1 -Type DWord -ErrorAction Stop
+        if (Get-LongPathsEnabled) { return $true }
+    } catch { }
+    # 2) One bounded administrator consent (UAC): registry write only.
+    Write-Host "install-demiurgos: Windows long paths are disabled (the Windows default). Asking for administrator permission once to enable them; the installation itself stays per-user."
+    if (Request-LongPathsElevation) {
+        if (Get-LongPathsEnabled) { return $true }
+    }
+    return $false
+}
+
 function Invoke-FloorsCheck {
     # Decision #3579: Windows 10/11 x86_64 ONLY.
     if ($fakeOs -and $fakeOs -ne "Windows") {
@@ -204,8 +251,8 @@ function Invoke-FloorsCheck {
     if ($major -lt $windowsMinMajor) {
         Fail "Windows 10 or newer is required (found $major); upgrade Windows and re-run - or use the manual install alternative from the installation guide"
     }
-    if (-not (Get-LongPathsEnabled)) {
-        Fail "Windows long paths (LongPathsEnabled) are disabled; enable the registry value HKLM\SYSTEM\CurrentControlSet\Control\FileSystem\LongPathsEnabled=1 and re-run - or use the manual install alternative from the installation guide"
+    if (-not (Enable-LongPathsIfNeeded)) {
+        Fail "Windows long paths (LongPathsEnabled) are disabled and could not be enabled automatically (administrator permission was declined or unavailable). Run this in an elevated PowerShell and re-run the installer: Set-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name LongPathsEnabled -Value 1 -Type DWord"
     }
     $driveLetter = $installRoot.Substring(0, 1).ToUpper()
     $drive = Get-PSDrive -Name $driveLetter -ErrorAction SilentlyContinue
@@ -354,6 +401,11 @@ function Invoke-HermesProvision {
     if (-not (Verify-Sha256 -FilePath $script -Expected $expected)) {
         Fail "checksum mismatch for scripts/provision-hermes.ps1; the download is corrupt or tampered - fix the channel and re-run"
     }
+    # The provisioner reads the runtime archive checksum from the channel
+    # manifest this core already verified (signed), so pass both the base URL
+    # and the verified manifest path.
+    $env:DEMIURGOS_URL_BASE = $urlBase
+    $env:DEMIURGOS_SUMS_FILE = $script:sumsFile
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script -InstallRoot $installRoot
     if ($LASTEXITCODE -ne 0) {
         Fail "Hermes runtime provisioning failed; the assistant is required by default - see the error above and re-run"
@@ -401,11 +453,14 @@ sys.path.insert(0, sys.argv[1])
 from hermes_profile_config import (
     merge_disabled_toolsets,
     merge_graph_mcp_server,
+    merge_plugins_enabled,
     remove_engram_mcp_server,
 )
 
 config = Path(sys.argv[2])
 merge_graph_mcp_server(config)
+# Ideas capture: the gateway only loads project plugins opted in here.
+merge_plugins_enabled(config, "demiurgos-idea-capture")
 # Research-only assistant (Phase 3 T3.2): the installer declines the Chromium
 # and cua-driver packages, so their toolsets must never be offered.
 merge_disabled_toolsets(config)
@@ -869,6 +924,35 @@ function Install-DesktopEntries {
     }
 }
 
+# --- Add/Remove Programs entry (Win32 uninstall registration) --------------
+# A real uninstaller: Settings -> Apps lists Demiurgos with its version and
+# icon, and its Uninstall button runs the launcher's uninstall action. HKCU,
+# so it needs no elevation (parity with the per-user install).
+function Register-UninstallEntry {
+    $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Demiurgos"
+    try {
+        New-Item -Path $key -Force | Out-Null
+        $ps = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
+        $launcher = Join-Path $installRoot "current\scripts\start-demiurgos.ps1"
+        $icon = Join-Path $installRoot "current\docs\Logos-Demiurgos\dorado\03_ico_dorado\demiurgos.ico"
+        $uninstall = "`"$ps`" -NoProfile -ExecutionPolicy Bypass -File `"$launcher`" uninstall"
+        New-ItemProperty -Path $key -Name DisplayName -Value "Demiurgos" -PropertyType String -Force | Out-Null
+        New-ItemProperty -Path $key -Name DisplayVersion -Value $version -PropertyType String -Force | Out-Null
+        New-ItemProperty -Path $key -Name Publisher -Value "Demiurgos" -PropertyType String -Force | Out-Null
+        New-ItemProperty -Path $key -Name InstallLocation -Value $installRoot -PropertyType String -Force | Out-Null
+        New-ItemProperty -Path $key -Name UninstallString -Value $uninstall -PropertyType String -Force | Out-Null
+        New-ItemProperty -Path $key -Name QuietUninstallString -Value ($uninstall + " -Yes") -PropertyType String -Force | Out-Null
+        New-ItemProperty -Path $key -Name NoModify -Value 1 -PropertyType DWord -Force | Out-Null
+        New-ItemProperty -Path $key -Name NoRepair -Value 1 -PropertyType DWord -Force | Out-Null
+        if (Test-Path -LiteralPath $icon -PathType Leaf) {
+            New-ItemProperty -Path $key -Name DisplayIcon -Value $icon -PropertyType String -Force | Out-Null
+        }
+        Write-Host "install-demiurgos: Add/Remove Programs entry registered (Demiurgos $version)"
+    } catch {
+        Warn "could not register the Add/Remove Programs entry: $($_.Exception.Message)"
+    }
+}
+
 # A stack that dies while the user is away (suspend, crash) must come back
 # without them. A 5-minute idempotent `start` covers logon and resume, needs no
 # resident process, and needs no admin: the task runs as the current user.
@@ -946,8 +1030,10 @@ try {
         Fail "DEMIURGOS_URL_BASE is not set; it is required (https:// or file:// channel base)"
     }
 
-    New-Item -ItemType Directory -Force -Path $installRoot | Out-Null
+    # Floors run BEFORE creating the install root: a declined LongPaths UAC
+    # prompt must leave no directory or partial state behind.
     Invoke-FloorsCheck
+    New-Item -ItemType Directory -Force -Path $installRoot | Out-Null
     Resolve-Version
 
     # Idempotent re-run: same version already current -> exit 0, nothing to do.
@@ -967,6 +1053,7 @@ try {
         # earlier install that predates the runtime, is repaired by re-running
         # the installer without reinstalling the app.
         Install-DesktopEntries
+        Register-UninstallEntry
         Install-AutoStartTask
         Invoke-HermesProvision
         Invoke-GraphMcpProvision
@@ -975,6 +1062,7 @@ try {
         # the re-run's documented contract stays "nothing to do" / exit 0.
         Invoke-DataRootRepair
         Remove-OldVersions
+        Remove-WorkDirs
         if ($env:DEMIURGOS_RESTART_AFTER_INSTALL -eq "1") {
             Restart-StackAfterInstall
         }
@@ -991,8 +1079,10 @@ try {
     Invoke-GraphMcpProvision
     Invoke-DataRootBootstrap
     Install-DesktopEntries
+    Register-UninstallEntry
     Install-AutoStartTask
     Remove-OldVersions
+    Remove-WorkDirs
 
     if ($env:DEMIURGOS_RESTART_AFTER_INSTALL -eq "1") {
         Restart-StackAfterInstall
