@@ -963,7 +963,15 @@ export default function WikiEditor() {
       navigate(`/wiki/${encodedMundo}/${encodedSection}/${encodedPath}`);
     }
     setPendingNewFile(proposal.is_new_file ? { path: targetPath } : null);
-    setEditedContent(proposal.proposed_content);
+    // Agent-owned frontmatter is hidden from the editor: an existing ficha's
+    // proposal carries the current frontmatter (server-merged) plus the new
+    // body, so only the body is shown/edited in the Diff. The stored proposal
+    // keeps the full content, so accepting persists the original frontmatter.
+    setEditedContent(
+      proposal.is_new_file
+        ? proposal.proposed_content
+        : splitFrontmatter(proposal.proposed_content).body,
+    );
     setIsEditing(true);
     setPreviewOpen(true);
     review.startReview(proposal);
