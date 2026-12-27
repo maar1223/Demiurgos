@@ -42,8 +42,8 @@ export function AssistantProbesStep({
 }: AssistantProbesStepProps) {
   const { t } = useAppLanguage();
   const canRun = !busy && selectedModel !== null && validation === "validated";
-  const canSave =
-    !busy && selectedModel !== null && bothProbesPassed(textProbe, visionProbe);
+  const probesPassed = bothProbesPassed(textProbe, visionProbe);
+  const canSave = !busy && selectedModel !== null && probesPassed;
 
   return (
     <section>
@@ -53,7 +53,11 @@ export function AssistantProbesStep({
       <p className="mt-1 text-small text-muted">
         {t("assistantSettings.probesHint")}
       </p>
-      <Button variant="secondary" onClick={onRunProbes} disabled={!canRun}>
+      <Button
+        variant={canRun && !probesPassed ? "primary" : "secondary"}
+        onClick={onRunProbes}
+        disabled={!canRun}
+      >
         {runningProbe === "text"
           ? t("assistantSettings.probingText")
           : runningProbe === "vision"
@@ -104,7 +108,7 @@ export function AssistantProbesStep({
       </div>
 
       <Button
-        variant="secondary"
+        variant={canSave ? "primary" : "secondary"}
         className="mt-4"
         onClick={onSave}
         disabled={!canSave}
