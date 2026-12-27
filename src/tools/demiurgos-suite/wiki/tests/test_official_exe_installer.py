@@ -49,6 +49,25 @@ def test_builder_script_assembles_the_expected_payload_and_format():
     assert "/win32manifest:" in text and "/win32icon:" in text
 
 
+def test_builder_stamps_the_executable_version_resource():
+    text = BUILDER.read_text(encoding="utf-8")
+    # Windows Properties must show the Demiurgos version and product instead of
+    # the empty 0.0.0.0 defaults from an unstamped stub.
+    for attribute in (
+        "AssemblyFileVersion",
+        "AssemblyInformationalVersion",
+        "AssemblyProduct",
+        "AssemblyTitle",
+    ):
+        assert f"[assembly: {attribute}(" in text
+    # The version resource is compiled from the incoming -Version value.
+    assert "$Version" in text and "AssemblyVersion" in text
+    # The stub is compiled with the generated assembly info...
+    assert "DemiurgosSetup.cs" in text and "$assemblyInfo" in text
+    # ...and its OriginalFilename is the product installer name, not stub.exe.
+    assert "Join-Path $stageRoot 'Demiurgos-Instalador.exe'" in text
+
+
 def test_builder_normalizes_tar_dot_slash_entries():
     setup = (WINDOWS_INSTALLER_DIR / "DemiurgosSetup.cs").read_text(encoding="utf-8")
     assert 'relative.StartsWith(".\\\\")' in setup
@@ -71,6 +90,16 @@ def test_release_workflow_builds_and_publishes_the_official_exe():
     assert "Demiurgos-Instalador" in publish_text
     assert "installer_exe" in publish_text
     assert "Demiurgos-Instalador.exe.sha256" in publish_text
+
+
+def test_release_workflow_rejects_an_unstamped_installer_exe():
+    # The version resource is an invariant of the published installer: a build
+    # that loses it must fail the release job instead of shipping 0.0.0.0.
+    data = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    step_text = yaml.safe_dump(data["jobs"]["windows-installer-exe"])
+    assert "VersionInfo" in step_text
+    assert "ProductVersion" in step_text
+    assert "ProductName" in step_text
 
 
 def test_docs_point_windows_users_to_the_release_exe():
