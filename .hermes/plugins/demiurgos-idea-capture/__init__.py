@@ -316,8 +316,14 @@ def _demiurgos_language() -> str:
 
 
 def _build_guidance_context() -> str:
-    """Compose the capture guidance + Demiurgos language instruction."""
+    """Compose the capture guidance + product channel guidance + language."""
     lang = _demiurgos_language()
+    try:
+        from assistant_guidance import channel_guidance
+
+        product_guidance = channel_guidance(str(lang))
+    except Exception:  # noqa: BLE001 — guidance must never break a turn
+        product_guidance = ""
     lang_instr = (
         f"Always respond in Demiurgos' configured language ({lang})."
         if lang
@@ -334,7 +340,8 @@ def _build_guidance_context() -> str:
             "(use 'tú' forms such as 'elige', 'cuéntame', 'envía'), never "
             "Rioplatense phrasing."
         )
-    return f"{_CAPTURE_GUIDANCE} {_UPDATE_IDEA_GUIDANCE} {lang_instr}"
+    parts = [_CAPTURE_GUIDANCE, _UPDATE_IDEA_GUIDANCE, product_guidance, lang_instr]
+    return " ".join(part for part in parts if part)
 
 _CAPTURE_IDEA_SCHEMA = {
     "name": "capture_idea",
