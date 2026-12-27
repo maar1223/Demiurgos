@@ -89,6 +89,28 @@ def test_readiness_fails_fast_when_the_api_process_died(tmp_path) -> None:
 
 
 @_BASH_PROBE
+def test_readiness_waits_while_the_tracked_pid_is_alive(tmp_path) -> None:
+    """A just-spawned child is still pre-exec for a few ms, so its command line
+    does not match the uvicorn shape yet: a live pid must not be declared dead."""
+    log = tmp_path / "logs" / "launcher.log"
+    log.parent.mkdir()
+    pid_file = tmp_path / "api.pid"
+    pid_file.write_text(f"{os.getpid()}\n")
+    body = (
+        'http_health_ok(){ return 1; }; '
+        f'pid_file(){{ echo "{pid_file}"; }}; '
+        'owned_pid(){ return 1; }; '
+        'HEALTH_POLLS=2; HEALTH_POLL_INTERVAL=0.05; '
+        'wait_for_health 8000 api && echo ready || echo failed'
+    )
+    done = _run(body, log, tmp_path)
+
+    assert "failed" in done.stdout
+    text = log.read_text(encoding="utf-8") if log.exists() else ""
+    assert "exited before" not in text
+
+
+@_BASH_PROBE
 def test_readiness_succeeds_when_the_api_answers(tmp_path) -> None:
     log = tmp_path / "launcher.log"
     body = 'http_health_ok(){ return 0; }; wait_for_health 8000 api && echo ready'
