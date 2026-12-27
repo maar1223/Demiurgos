@@ -39,6 +39,14 @@ _COPY_PREFIXES = (
 
 
 class TestReleasePayloadLayout:
+    def test_every_action_pin_is_a_full_commit_sha(self) -> None:
+        # A truncated or mistyped pin only fails at job setup time ("Unable to
+        # resolve action"), after the release workflow has already started.
+        uses = re.findall(r"uses:\s*(\S+)@([0-9a-f]+)", _RELEASE.read_text(encoding="utf-8"))
+        assert uses
+        bad = [(action, sha) for action, sha in uses if len(sha) != 40]
+        assert not bad, bad
+
     def test_the_launcher_source_exists_in_the_repo(self) -> None:
         assert _LAUNCHER.is_file()
 
