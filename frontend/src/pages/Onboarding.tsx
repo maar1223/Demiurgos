@@ -1,59 +1,48 @@
-import { FormEvent, useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { FormEvent, useEffect, useState, type ReactNode } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { createWorld, getOnboardingStatus } from "@/api/onboarding";
 import { createAccount } from "@/api/wiki";
 import type { OnboardingStatus } from "@/api/types";
-import { Button } from "@/components/atoms/Button";
 import { Spinner } from "@/components/atoms/Spinner";
 import { ContentFolderStep } from "@/components/organisms/ContentFolderStep";
 import { ExistingDataStep } from "@/components/organisms/ExistingDataStep";
 import { ErrorBanner } from "@/components/organisms/ErrorBanner";
-import { LocaleForm, authHint } from "@/components/organisms/LocaleForm";
-import { PackageImportPanel } from "@/components/organisms/PackageImportPanel";
+import { LocaleForm } from "@/components/organisms/LocaleForm";
+import { OnboardingAccountStep } from "@/components/organisms/OnboardingAccountStep";
+import { OnboardingRail, type RailGroup, type RailItemState } from "@/components/organisms/OnboardingRail";
+import { OnboardingSummary, type OptionalStatus } from "@/components/organisms/OnboardingSummary";
+import { OnboardingWordsCard } from "@/components/organisms/OnboardingWordsCard";
+import { OnboardingWorldStep } from "@/components/organisms/OnboardingWorldStep";
 import { useAppLanguage } from "@/hooks/useAppLanguage";
 import { markFirstValueHandoffPending } from "@/lib/firstValueHandoff";
 import { setCurrentWorld } from "@/lib/currentWorld";
-import type { MessageKey } from "@/i18n/messages";
 
 /**
- * First-run onboarding (OC1/OC2, Slice 1).
+ * First-run onboarding (OC1/OC2, redesign).
  *
- * Flow: step 0 (locale) → account (always active on a fresh install) → content
- * folder (step 4: where the worlds live) → world creation → ready. Remote steps
- * (AI, Telegram, Backup) are NEVER blocking and are reported as pending — they
- * are resumed from the Profile (`/perfil`).
+ * Shell: a progress rail maps the 4 required steps (welcome + language,
+ * account, content folder, first world) and the 3 optional capabilities
+ * (Assistant, Telegram, Backup). Flow: step 0 (locale) → account → recovery
+ * words → content folder → world → "Lo esencial está listo" summary. Remote
+ * steps are NEVER blocking and are resumed from the Profile.
+ *
  * Completed steps are never replayed after a restart (server is
- * authoritative).
+ * authoritative). After the world exists the summary separates required
+ * (4 of 4) from optional (X of 3) and links each optional item to its Profile
+ * section (OC12). `/onboarding?resumen=1` re-opens the summary for a completed
+ * installation (entry point of the Navbar configuration-status pill).
  *
- * The account step (R-AC-01) is BLOCKING and ALWAYS active on a fresh install
- * (vault-settings-configure removed the credentials-mode guard): username +
- * optional password, and the recovery words are generated server-side and
- * shown to the user EXACTLY ONCE. The backend derives "account" as the next
- * step; the account creation endpoint answers 200 with the vault OFF
- * (S-AC-01b), so no `.env` edit is required.
- *
- * Writes are gated on the authenticated local principal; a 401 surfaces a
- * clear hint (fail closed, never a silent bypass).
+ * The account step (R-AC-01) is BLOCKING and ALWAYS active on a fresh install:
+ * username + optional password (with a reveal toggle), and the recovery words
+ * are generated server-side and shown to the user EXACTLY ONCE. The backend
+ * derives "account" as the next step; the account creation endpoint answers
+ * 200 with the vault OFF (S-AC-01b), so no `.env` edit is required.
  */
-
-const REMOTE_PENDING: Record<string, { titleKey: MessageKey; descriptionKey: MessageKey }> = {
-  ai: {
-    titleKey: "onboarding.remote.ai.title",
-    descriptionKey: "onboarding.remote.ai.desc",
-  },
-  telegram: {
-    titleKey: "onboarding.remote.telegram.title",
-    descriptionKey: "onboarding.remote.telegram.desc",
-  },
-  backup_handoff: {
-    titleKey: "onboarding.remote.backup.title",
-    descriptionKey: "onboarding.remote.backup.desc",
-  },
-};
-
 export default function Onboarding() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { t } = useAppLanguage();
+  const resumenRequested = searchParams.get("resumen") === "1";
   const [status, setStatus] = useState<OnboardingStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
@@ -73,13 +62,22 @@ export default function Onboarding() {
   const [accountBusy, setAccountBusy] = useState(false);
   const [accountError, setAccountError] = useState<unknown>(null);
 
+  // Summary view: reached right after the world exists, or via ?resumen=1.
+  const [showSummary, setShowSummary] = useState(false);
+  const [createdWorld, setCreatedWorld] = useState<string | null>(null);
+  const [optionalStatus, setOptionalStatus] = useState<OptionalStatus>({
+    assistant: false,
+    telegram: false,
+    backup: false,
+  });
+
   const loadStatus = () => {
     setLoading(true);
     setError(null);
     void getOnboardingStatus()
       .then((next) => {
         setStatus(next);
-        if (next.completed) {
+        if (next.completed && !resumenRequested && !showSummary) {
           navigate("/wiki", { replace: true });
         }
       })
@@ -89,6 +87,13 @@ export default function Onboarding() {
 
   useEffect(loadStatus, [navigate]);
 
+  /** Refresh the status without the blocking spinner (summary transition). */
+  const refreshStatusQuietly = () => {
+    void getOnboardingStatus()
+      .then((next) => setStatus(next))
+      .catch(() => undefined);
+  };
+
   const handleStep0Saved = (next: OnboardingStatus) => {
     // The server is authoritative: step 0 is committed, so the next blocking
     // step renders from the refreshed status. A fully completed install is
@@ -97,44 +102,6 @@ export default function Onboarding() {
     if (next.completed) {
       navigate("/perfil", { replace: true });
     }
-  };
-
-  const handleCreateWorld = (event: FormEvent) => {
-    event.preventDefault();
-    setBusy(true);
-    setWriteError(null);
-    void createWorld(worldName.trim(), loreSkeleton)
-      .then((result) => {
-        if (result.kind === "collision" || result.kind === "invalid_name") {
-          setWriteError(new Error(result.message));
-          setBusy(false);
-          return;
-        }
-        setBusy(false);
-        if (result.kind === "created") {
-          // First-value handoff (first-value-handoff spec): the created
-          // world is marked pending so its WikiWorld shows the one-time hero;
-          // it is also the active world for the session.
-          setCurrentWorld(result.name);
-          markFirstValueHandoffPending(result.name);
-          navigate(`/wiki/${encodeURIComponent(result.name)}`, {
-            replace: true,
-          });
-        } else {
-          // already_exists / io_error keep the prior landing.
-          navigate("/wiki", { replace: true });
-        }
-      })
-      .catch((cause: unknown) => {
-        setWriteError(cause);
-        setBusy(false);
-      });
-  };
-
-  const handleOpenImportedWorld = (name: string) => {
-    setCurrentWorld(name);
-    markFirstValueHandoffPending(name);
-    navigate(`/wiki/${encodeURIComponent(name)}`, { replace: true });
   };
 
   const handleCreateAccount = (event: FormEvent) => {
@@ -157,17 +124,65 @@ export default function Onboarding() {
       });
   };
 
+  const handleWordsConfirmed = () => {
+    // Hide the one-time words card, then refresh the status: the account
+    // step is done server-side, so the next step is offered.
+    setAccountWords(null);
+    loadStatus();
+  };
+
   const handleContentFolderDone = () => {
     // The step is committed server-side and nothing moved: refresh so the
     // world step is offered next, on the folder the app actually has open.
     loadStatus();
   };
 
-  const handleWordsConfirmed = () => {
-    // Hide the one-time words card, then refresh the status: the account
-    // step is done server-side, so the world step is offered next.
-    setAccountWords(null);
-    loadStatus();
+  const handleCreateWorld = (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setWriteError(null);
+    void createWorld(worldName.trim(), loreSkeleton)
+      .then((result) => {
+        if (result.kind === "collision" || result.kind === "invalid_name") {
+          setWriteError(new Error(result.message));
+          setBusy(false);
+          return;
+        }
+        setBusy(false);
+        if (result.kind === "created") {
+          // The summary screen comes before entering the world; the
+          // first-value handoff is armed when the author enters the world.
+          setCreatedWorld(result.name);
+          setWorldName(result.name);
+          setShowSummary(true);
+          refreshStatusQuietly();
+        } else {
+          // already_exists / io_error keep the prior landing.
+          navigate("/wiki", { replace: true });
+        }
+      })
+      .catch((cause: unknown) => {
+        setWriteError(cause);
+        setBusy(false);
+      });
+  };
+
+  const handleOpenImported = (name: string) => {
+    setCreatedWorld(name);
+    setWorldName(name);
+    setShowSummary(true);
+    refreshStatusQuietly();
+  };
+
+  const handleEnterWorld = (target: string | null) => {
+    const world = target ?? createdWorld;
+    if (!world) {
+      navigate("/wiki", { replace: true });
+      return;
+    }
+    setCurrentWorld(world);
+    markFirstValueHandoffPending(world);
+    navigate(`/wiki/${encodeURIComponent(world)}`, { replace: true });
   };
 
   if (loading) {
@@ -178,271 +193,201 @@ export default function Onboarding() {
     );
   }
 
-  const hint = authHint(error ?? writeError, t);
-
-  return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-surface px-4 py-12">
-      <div className="w-full max-w-xl">
-        <h1 className="font-heading text-h3 text-primary">{t("onboarding.title")}</h1>
-        <p className="mt-2 text-body text-muted">{t("onboarding.intro")}</p>
-
-        {!!error && !status && (
-          <div className="mt-6">
-            <ErrorBanner message={t("onboarding.loadError")} onRetry={loadStatus} />
-          </div>
-        )}
-
-        {hint && (
-          <div className="mt-6" role="alert">
-            <ErrorBanner message={hint} onRetry={() => setWriteError(null)} />
-          </div>
-        )}
-
-        {status && status.existing_data?.needs_answer ? (
-          <ExistingDataStep
-            existingData={status.existing_data}
-            onUsed={() => navigate("/wiki", { replace: true })}
-          />
-        ) : status && !status.completed && status.completed_steps.includes("step0") ? (
-          accountWords ? (
-            <WordsCard words={accountWords} onConfirm={handleWordsConfirmed} />
-          ) : !status.completed_steps.includes("account") ? (
-            <AccountStep
-              username={accountUsername}
-              onUsername={setAccountUsername}
-              password={accountPassword}
-              onPassword={setAccountPassword}
-              busy={accountBusy}
-              error={accountError}
-              onSubmit={handleCreateAccount}
-            />
-          ) : status.current_step === "content_folder" ? (
-            <ContentFolderStep onDone={handleContentFolderDone} />
-          ) : (
-            <WorldStep
-              worldName={worldName}
-              onWorldName={setWorldName}
-              loreSkeleton={loreSkeleton}
-              onLoreSkeleton={setLoreSkeleton}
-              busy={busy}
-              error={writeError}
-              onSubmit={handleCreateWorld}
-              onOpenImported={handleOpenImportedWorld}
-            />
-          )
-        ) : (
-          status && (
-            <div className="mt-8 rounded-lg border border-edge bg-surface-raised p-6">
-              <h2 className="font-heading text-h4 text-primary">
-                {t("onboarding.step1.title")}
-              </h2>
-              <LocaleForm onSaved={handleStep0Saved} submitLabel={t("common.continue")} />
-            </div>
-          )
-        )}
-
-        {status && !status.existing_data?.needs_answer && (
-          <PendingCards
-            remotePending={status.remote_pending}
-            worldDone={status.completed_steps.includes("world")}
-          />
-        )}
+  if (!status) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-surface px-4">
+        <ErrorBanner
+          message={
+            error instanceof Error && error.message
+              ? error.message
+              : t("onboarding.loadError")
+          }
+          onRetry={loadStatus}
+        />
       </div>
-    </div>
-  );
-}
+    );
+  }
 
-function WorldStep(props: {
-  worldName: string;
-  onWorldName: (v: string) => void;
-  loreSkeleton: boolean;
-  onLoreSkeleton: (v: boolean) => void;
-  busy: boolean;
-  error: unknown;
-  onSubmit: (e: FormEvent) => void;
-  onOpenImported: (name: string) => void;
-}) {
-  const { t } = useAppLanguage();
-  return (
-    <div className="mt-8 grid gap-4">
-      <form onSubmit={props.onSubmit} className="rounded-lg border border-edge bg-surface-raised p-6">
-        <h2 className="font-heading text-h4 text-primary">{t("onboarding.world.title")}</h2>
-        <p className="mt-1 text-small text-muted">{t("onboarding.world.intro")}</p>
+  const step0Done = status.completed_steps.includes("step0");
+  const accountDone = status.completed_steps.includes("account");
+  const currentStep = status.current_step;
+  const showExistingBranch =
+    status.existing_data?.needs_answer === true && !showSummary;
+  const isCompletedView =
+    !showExistingBranch && (showSummary || (resumenRequested && status.completed));
+  const configuredOptional = [
+    optionalStatus.assistant,
+    optionalStatus.telegram,
+    optionalStatus.backup,
+  ].filter(Boolean).length;
 
-        <div className="mt-5 grid gap-4">
-          <label htmlFor="onboarding-world-name" className="flex flex-col gap-1 text-small text-primary">
-            {t("onboarding.world.name")}
-            <input
-              id="onboarding-world-name"
-              value={props.worldName}
-              onChange={(e) => props.onWorldName(e.target.value)}
-              required
-              className="rounded-lg border border-edge bg-surface px-3 py-2 text-body text-primary"
-              placeholder={t("onboarding.world.namePlaceholder")}
-            />
-          </label>
+  // Rail model — the always-visible map of required and optional steps.
+  let railGroups: RailGroup[];
+  let railLabel: string;
+  let railSub: string;
+  let railPercent: number;
 
-          <label className="flex items-center gap-2 text-small text-primary">
-            <input
-              type="checkbox"
-              checked={props.loreSkeleton}
-              onChange={(e) => props.onLoreSkeleton(e.target.checked)}
-              className="h-4 w-4"
-            />
-            {t("onboarding.world.loreSkeleton")}
-          </label>
-        </div>
+  if (showExistingBranch) {
+    railLabel = t("onboarding.rail.progress", { current: 1, total: 2 });
+    railSub = t("onboarding.rail.previousInstall");
+    railPercent = 25;
+    railGroups = [
+      {
+        title: t("onboarding.rail.dataGroup"),
+        items: [
+          { id: "data", label: t("onboarding.rail.step.data"), state: "current" },
+          { id: "myWorld", label: t("onboarding.rail.step.myWorld"), state: "todo" },
+        ],
+      },
+    ];
+  } else {
+    const stepIndex = !step0Done
+      ? 0
+      : !accountDone
+        ? 1
+        : currentStep === "content_folder"
+          ? 2
+          : currentStep === "world"
+            ? 3
+            : 4;
+    const requiredDefs = [
+      { id: "language", label: t("onboarding.rail.step.language") },
+      { id: "account", label: t("onboarding.rail.step.account") },
+      { id: "folder", label: t("onboarding.rail.step.folder") },
+      { id: "world", label: t("onboarding.rail.step.world") },
+    ];
+    const required = requiredDefs.map((item, index) => {
+      const state: RailItemState =
+        isCompletedView || index < stepIndex
+          ? "done"
+          : index === stepIndex
+            ? "current"
+            : "todo";
+      return { ...item, state };
+    });
+    const optionalDefs = [
+      { id: "assistant", label: t("onboarding.rail.step.assistant"), configured: optionalStatus.assistant },
+      { id: "telegram", label: t("onboarding.rail.step.telegram"), configured: optionalStatus.telegram },
+      { id: "backup", label: t("onboarding.rail.step.backup"), configured: optionalStatus.backup },
+    ];
+    const optional = optionalDefs.map((item) => ({
+      id: item.id,
+      label: item.label,
+      state: (item.configured ? "configured" : "todo") as RailItemState,
+    }));
+    railGroups = [
+      { title: t("onboarding.rail.required"), items: required },
+      { title: t("onboarding.rail.optional"), items: optional },
+    ];
+    if (isCompletedView) {
+      railLabel = t("onboarding.rail.requiredComplete");
+      railSub = t("onboarding.rail.optionalCount", {
+        configured: configuredOptional,
+        total: 3,
+      });
+      railPercent = 100;
+    } else {
+      railLabel = t("onboarding.rail.progress", {
+        current: Math.min(stepIndex + 1, 4),
+        total: 4,
+      });
+      railSub = t("onboarding.rail.minutes");
+      railPercent = Math.round(((Math.min(stepIndex, 3) + 0.5) / 4) * 100);
+    }
+  }
 
-        {!!props.error && (
-          <p className="mt-4 text-small text-status-error" role="alert">
-            {props.error instanceof Error
-              ? props.error.message
-              : t("onboarding.world.createError")}
-          </p>
-        )}
-
-        <div className="mt-6 flex items-center justify-end">
-          <Button type="submit" disabled={props.busy || !props.worldName.trim()}>
-            {props.busy ? t("common.creating") : t("onboarding.world.create")}
-          </Button>
-        </div>
-      </form>
-
-      <section className="rounded-lg border border-edge bg-surface-raised p-6">
-        <h2 className="font-heading text-h4 text-primary">
-          {t("onboarding.world.importTitle")}
-        </h2>
-        <p className="mt-1 text-small text-muted">
-          {t("onboarding.world.importIntro")}
+  let content: ReactNode;
+  if (showExistingBranch) {
+    content = (
+      <ExistingDataStep
+        existingData={status.existing_data!}
+        onUsed={() => navigate("/wiki", { replace: true })}
+      />
+    );
+  } else if (isCompletedView) {
+    content = (
+      <OnboardingSummary
+        createdWorld={createdWorld}
+        username={accountUsername.trim() || null}
+        onEnterWorld={handleEnterWorld}
+        onOptionalStatus={setOptionalStatus}
+      />
+    );
+  } else if (status.completed) {
+    // The redirect from loadStatus is in flight.
+    content = null;
+  } else if (!step0Done) {
+    content = (
+      <div>
+        <p className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-action">
+          <span className="h-1.5 w-1.5 rounded-full bg-action" aria-hidden="true" />
+          {t("onboarding.welcome.eyebrow")}
         </p>
-        <div className="mt-4">
-          <PackageImportPanel
-            existingWorldNames={[]}
-            currentWorld={null}
-            triggerLabel={t("onboarding.world.importPackage")}
-            onOpenImported={props.onOpenImported}
-            autoOpenOnSuccess
-          />
-        </div>
-      </section>
-    </div>
-  );
-}
-
-function PendingCards(props: { remotePending: string[]; worldDone: boolean }) {
-  const { t } = useAppLanguage();
-  const items = props.remotePending
-    .map((step) => REMOTE_PENDING[step])
-    .filter(Boolean);
-  return (
-    <section aria-label={t("onboarding.pending.aria")} className="mt-8">
-      <h2 className="font-heading text-h4 text-primary">{t("onboarding.pending.title")}</h2>
-      <div aria-live="polite" className="mt-3 grid gap-3">
-        {items.map((item) => (
-          <div
-            key={item.titleKey}
-            className="rounded-lg border border-edge bg-surface-raised p-4"
-          >
-            <p className="text-body text-primary">{t(item.titleKey)}</p>
-            <p className="mt-1 text-small text-muted">{t(item.descriptionKey)}</p>
-          </div>
-        ))}
-        {props.worldDone && items.length === 0 && (
-          <p className="text-small text-muted">{t("onboarding.pending.none")}</p>
-        )}
-      </div>
-    </section>
-  );
-}
-
-function AccountStep(props: {
-  username: string;
-  onUsername: (v: string) => void;
-  password: string;
-  onPassword: (v: string) => void;
-  busy: boolean;
-  error: unknown;
-  onSubmit: (e: FormEvent) => void;
-}) {
-  const { t } = useAppLanguage();
-  const hint = authHint(props.error, t);
-  return (
-    <form onSubmit={props.onSubmit} className="mt-8 rounded-lg border border-edge bg-surface-raised p-6">
-      <h2 className="font-heading text-h4 text-primary">{t("onboarding.account.title")}</h2>
-      <p className="mt-1 text-small text-muted">{t("onboarding.account.intro")}</p>
-
-      <div className="mt-5 grid gap-4">
-        <label htmlFor="onboarding-account-username" className="flex flex-col gap-1 text-small text-primary">
-          {t("onboarding.account.username")}
-          <input
-            id="onboarding-account-username"
-            value={props.username}
-            onChange={(e) => props.onUsername(e.target.value)}
-            required
-            autoComplete="username"
-            className="rounded-lg border border-edge bg-surface px-3 py-2 text-body text-primary focus:border-icon-muted focus:outline-none"
-            placeholder={t("onboarding.account.usernamePlaceholder")}
-          />
-        </label>
-
-        <label htmlFor="onboarding-account-password" className="flex flex-col gap-1 text-small text-primary">
-          {t("onboarding.account.password")}
-          <input
-            id="onboarding-account-password"
-            type="password"
-            value={props.password}
-            onChange={(e) => props.onPassword(e.target.value)}
-            autoComplete="new-password"
-            className="rounded-lg border border-edge bg-surface px-3 py-2 text-body text-primary focus:border-icon-muted focus:outline-none"
-            placeholder={t("onboarding.account.passwordPlaceholder")}
-          />
-        </label>
-      </div>
-
-      <div className="mt-5 rounded-lg border border-action/40 bg-action/10 p-3">
-        <p className="text-small text-primary">{t("onboarding.account.wordsIntro")}</p>
-      </div>
-
-      {hint && (
-        <div className="mt-4" role="alert">
-          <ErrorBanner message={hint} onRetry={() => undefined} />
-        </div>
-      )}
-      {!!props.error && !hint && (
-        <p className="mt-4 text-small text-status-error" role="alert">
-          {props.error instanceof Error
-            ? props.error.message
-            : t("onboarding.account.createError")}
+        <h1 className="font-heading text-h2 text-primary">{t("onboarding.title")}</h1>
+        <p className="mt-2.5 max-w-[62ch] text-body text-muted">
+          {t("onboarding.intro")}
         </p>
-      )}
-
-      <div className="mt-6 flex items-center justify-end">
-        <Button type="submit" disabled={props.busy || !props.username.trim()}>
-          {props.busy ? t("common.creating") : t("onboarding.account.create")}
-        </Button>
+        <div className="mt-6 rounded-xl border border-edge bg-surface-raised p-5 shadow-sm">
+          <h2 className="font-heading text-body font-semibold text-primary">
+            {t("onboarding.welcome.localeCard")}
+          </h2>
+          <LocaleForm onSaved={handleStep0Saved} submitLabel={t("common.continue")} />
+        </div>
+        <div className="mt-5 flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-edge px-4 py-3 text-small text-muted">
+          <span className="text-xs font-bold uppercase tracking-widest text-action">
+            {t("onboarding.welcome.planLabel")}
+          </span>
+          <span className="text-primary">{t("onboarding.welcome.planAccount")}</span>
+          <span aria-hidden="true">→</span>
+          <span className="text-primary">{t("onboarding.welcome.planFolder")}</span>
+          <span aria-hidden="true">→</span>
+          <span className="text-primary">{t("onboarding.welcome.planWorld")}</span>
+          <span>{t("onboarding.welcome.planOptional")}</span>
+        </div>
       </div>
-    </form>
-  );
-}
+    );
+  } else if (!accountDone) {
+    content = accountWords ? (
+      <OnboardingWordsCard words={accountWords} onConfirm={handleWordsConfirmed} />
+    ) : (
+      <OnboardingAccountStep
+        username={accountUsername}
+        onUsername={setAccountUsername}
+        password={accountPassword}
+        onPassword={setAccountPassword}
+        busy={accountBusy}
+        error={accountError}
+        onSubmit={handleCreateAccount}
+      />
+    );
+  } else if (currentStep === "content_folder") {
+    content = <ContentFolderStep onDone={handleContentFolderDone} />;
+  } else {
+    content = (
+      <OnboardingWorldStep
+        worldName={worldName}
+        onWorldName={setWorldName}
+        loreSkeleton={loreSkeleton}
+        onLoreSkeleton={setLoreSkeleton}
+        busy={busy}
+        error={writeError}
+        onSubmit={handleCreateWorld}
+        onOpenImported={handleOpenImported}
+      />
+    );
+  }
 
-/** The recovery words, shown EXACTLY once after account creation (S-AC-01a/b)
- *  or rotation. The server persists only their hash — losing them plus the
- *  password means the vault is permanently locked (R-NF-03). */
-function WordsCard({ words, onConfirm }: { words: string; onConfirm: () => void }) {
-  const { t } = useAppLanguage();
   return (
-    <div className="mt-8 rounded-lg border border-status-success/40 bg-surface-raised p-6">
-      <h2 className="font-heading text-h4 text-primary">{t("onboarding.words.title")}</h2>
-      <p className="mt-1 text-small text-muted">{t("onboarding.words.intro")}</p>
-      <p
-        className="mt-4 break-words rounded-lg border border-edge bg-surface p-4 font-mono text-body text-primary"
-        data-testid="onboarding-words"
-      >
-        {words}
-      </p>
-      <div className="mt-6 flex items-center justify-end">
-        <Button onClick={onConfirm}>{t("onboarding.words.confirm")}</Button>
-      </div>
+    <div className="grid min-h-screen grid-cols-1 bg-surface md:grid-cols-[288px_minmax(0,1fr)]">
+      <OnboardingRail
+        label={railLabel}
+        sub={railSub}
+        percent={railPercent}
+        groups={railGroups}
+      />
+      <main className="px-4 py-10 md:px-10 md:py-12">
+        <div className="mx-auto w-full max-w-2xl">{content}</div>
+      </main>
     </div>
   );
 }

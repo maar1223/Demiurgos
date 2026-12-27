@@ -5,6 +5,7 @@ import {
   MemoryRouter,
   Route,
   Routes,
+  useLocation,
   useParams,
 } from "react-router-dom";
 import { renderHook } from "@testing-library/react";
@@ -27,6 +28,12 @@ vi.mock("@/api/config", () => ({
   getLocale: vi.fn(),
 }));
 
+vi.mock("@/api/contentRoot", () => ({
+  getContentRoot: vi.fn(),
+  setContentRoot: vi.fn(),
+  commitContentFolderStep: vi.fn(),
+}));
+
 vi.mock("@/api/wiki", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/api/wiki")>();
   return {
@@ -40,9 +47,11 @@ vi.mock("@/api/wiki", async (importOriginal) => {
 import {
   createWorld,
   getOnboardingStatus,
+  getReadiness,
   submitStep0,
 } from "@/api/onboarding";
 import { getLocale } from "@/api/config";
+import { getContentRoot } from "@/api/contentRoot";
 import { createAccount, getAuthStatus, listWorlds } from "@/api/wiki";
 import type { Mock } from "vitest";
 
@@ -81,6 +90,46 @@ const ACCOUNT_DONE_STATUS = {
   blocking_pending: ["world"],
 };
 
+/** After the first world exists the install is completed (summary view). */
+const COMPLETED_STATUS = {
+  ...FRESH_STATUS,
+  completed: true,
+  current_step: "ready",
+  completed_steps: ["step0", "account", "content_folder", "world", "ready"],
+  pending_steps: ["ai", "telegram", "backup_handoff"],
+  blocking_pending: [],
+};
+
+const READINESS = {
+  local_editor: { probe: "local_editor", ok: true, detail: "storage round-trip ok" },
+  cards: {
+    assistant: "pending",
+    telegram: "pending",
+    backup: "pending",
+    identity: "configured",
+    world: "configured",
+    locale: "configured",
+    offline: "configured",
+    import: "pending",
+  },
+  legacy: [],
+};
+
+const CONTENT_ROOT = {
+  path: "/home/autora/Documentos/Demiurgos",
+  origin: "pointer",
+  configured: true,
+  recorded_path: "/home/autora/Documentos/Demiurgos",
+  pending_restart: false,
+  pinned: false,
+  usable: true,
+  worlds: 0,
+  disk: { free_bytes: 48_000_000_000, total_bytes: 500_000_000_000, volume: null },
+  mode: "unknown",
+  warning: null,
+  reason: null,
+};
+
 function renderOnboarding(initialEntry = "/onboarding") {
   return render(
     <MemoryRouter initialEntries={[initialEntry]}>
@@ -91,7 +140,7 @@ function renderOnboarding(initialEntry = "/onboarding") {
           path="/wiki/:mundo"
           element={<WikiWorldProbe />}
         />
-        <Route path="/perfil" element={<div data-testid="perfil">perfil</div>} />
+        <Route path="/perfil" element={<ProfileProbe />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -101,6 +150,17 @@ function renderOnboarding(initialEntry = "/onboarding") {
 function WikiWorldProbe() {
   const { mundo } = useParams<{ mundo: string }>();
   return <div data-testid="wiki-world">world:{mundo}</div>;
+}
+
+/** Probe rendering the profile path + query, to assert deep links. */
+function ProfileProbe() {
+  const location = useLocation();
+  return (
+    <div data-testid="perfil">
+      {location.pathname}
+      {location.search}
+    </div>
+  );
 }
 
 describe("useOnboardingGate (ONB-1.1 first-run gate)", () => {
@@ -153,25 +213,59 @@ describe("Onboarding page (ONB-1.1/ONB-1.4 + account step R-AC-01)", () => {
       iana_timezone: "UTC",
     });
     (getAuthStatus as Mock).mockResolvedValue(CREDENTIALS_AUTH);
+    (getReadiness as Mock).mockReset();
+    (getReadiness as Mock).mockResolvedValue(READINESS);
+    (getContentRoot as Mock).mockReset();
+    (getContentRoot as Mock).mockResolvedValue(CONTENT_ROOT);
+    (listWorlds as Mock).mockReset();
+    (listWorlds as Mock).mockResolvedValue([]);
   });
 
   afterEach(() => {
     vi.clearAllMocks();
   });
 
-  it("shows step 0 (locale) and the remote pending cards on a fresh install", async () => {
+  it("shows step 0 (locale) with the progress rail map and the plan", async () => {
     (getOnboardingStatus as Mock).mockResolvedValue(FRESH_STATUS);
     renderOnboarding();
 
     expect(
-      await screen.findByRole("heading", { name: /idioma, región y zona horaria/i }),
+      await screen.findByRole("heading", { name: tEs("onboarding.title") }),
     ).toBeInTheDocument();
     expect(screen.getByLabelText("Idioma de la interfaz")).toBeInTheDocument();
     expect(screen.getByLabelText("Idioma de conversación (asistente)")).toBeInTheDocument();
     expect(screen.getByLabelText("Idioma de contenido (prosa del mundo)")).toBeInTheDocument();
-    expect(screen.getByText("Asistente de Demiurgos (texto y visión)")).toBeInTheDocument();
-    expect(screen.getByText("Telegram")).toBeInTheDocument();
-    expect(screen.getByText("Respaldo y restauración")).toBeInTheDocument();
+
+    const rail = screen.getByRole("complementary", {
+      name: tEs("onboarding.rail.aria"),
+    });
+    expect(
+      within(rail).getByText(tEs("onboarding.rail.progress", { current: 1, total: 4 })),
+    ).toBeInTheDocument();
+    expect(within(rail).getByText(tEs("onboarding.rail.minutes"))).toBeInTheDocument();
+    const stepKeys = [
+      "onboarding.rail.step.language",
+      "onboarding.rail.step.account",
+      "onboarding.rail.step.folder",
+      "onboarding.rail.step.world",
+      "onboarding.rail.step.assistant",
+      "onboarding.rail.step.telegram",
+      "onboarding.rail.step.backup",
+    ] as const;
+    for (const key of stepKeys) {
+      expect(within(rail).getByText(tEs(key))).toBeInTheDocument();
+    }
+    expect(within(rail).getByText(tEs("onboarding.rail.required"))).toBeInTheDocument();
+    expect(within(rail).getByText(tEs("onboarding.rail.optional"))).toBeInTheDocument();
+    expect(within(rail).getByText(tEs("onboarding.rail.note"))).toBeInTheDocument();
+
+    // "Lo que sigue" plan strip
+    expect(
+      screen.getByText(tEs("onboarding.welcome.planLabel")),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(tEs("onboarding.welcome.planWorld")),
+    ).toBeInTheDocument();
   });
 
   it("submits three independent languages + region + IANA timezone", async () => {
@@ -180,7 +274,7 @@ describe("Onboarding page (ONB-1.1/ONB-1.4 + account step R-AC-01)", () => {
     const user = userEvent.setup();
     renderOnboarding();
 
-    await screen.findByRole("heading", { name: /idioma, región y zona horaria/i });
+    await screen.findByRole("heading", { name: tEs("onboarding.title") });
     await user.selectOptions(screen.getByLabelText("Idioma de la interfaz"), "en");
     const regionSelect = screen.getByLabelText(/Región \(opcional/);
     expect(regionSelect).toHaveRole("combobox");
@@ -228,18 +322,84 @@ describe("Onboarding page (ONB-1.1/ONB-1.4 + account step R-AC-01)", () => {
       expect(createAccount).toHaveBeenCalledWith("el-autor", "clave-fuerte"),
     );
 
-    // The words are shown once (S-AC-01a) with the loss warning (R-NF-03).
-    expect(await screen.findByTestId("onboarding-words")).toHaveTextContent(
-      "alpha beta gamma delta",
-    );
+    // The words are shown once (S-AC-01a) as a numbered grid with the loss
+    // warning (R-NF-03); continuing requires the explicit confirmation.
+    const wordsGrid = await screen.findByTestId("onboarding-words");
+    for (const word of ["alpha", "beta", "gamma", "delta"]) {
+      expect(within(wordsGrid).getByText(word)).toBeInTheDocument();
+    }
+    expect(screen.getByText(tEs("onboarding.words.warning"))).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Guardé mis palabras" }));
+    const continueButton = screen.getByRole("button", {
+      name: tEs("common.continue"),
+    });
+    expect(continueButton).toBeDisabled();
+    await user.click(screen.getByLabelText(tEs("onboarding.words.savedLabel")));
+    expect(continueButton).toBeEnabled();
+    await user.click(continueButton);
 
     // Words never shown again; the world step is offered next.
     expect(screen.queryByTestId("onboarding-words")).not.toBeInTheDocument();
     expect(
       await screen.findByRole("heading", { name: tEs("onboarding.world.title") }),
     ).toBeInTheDocument();
+  });
+
+  it("copies and downloads the recovery words, and shows an eye toggle on the password", async () => {
+    (getOnboardingStatus as Mock).mockResolvedValue(STEP0_DONE_STATUS);
+    (createAccount as Mock).mockResolvedValue({
+      username: "el-autor",
+      words: "alpha beta gamma delta",
+    });
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    const createObjectURL = vi.fn().mockReturnValue("blob:words");
+    const revokeObjectURL = vi.fn();
+    Object.defineProperty(URL, "createObjectURL", {
+      value: createObjectURL,
+      configurable: true,
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      value: revokeObjectURL,
+      configurable: true,
+    });
+    const anchorClick = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => undefined);
+
+    renderOnboarding();
+
+    await screen.findByRole("heading", { name: tEs("onboarding.account.title") });
+    await user.type(screen.getByLabelText("Usuario"), "el-autor");
+
+    const password = screen.getByLabelText(tEs("onboarding.account.password"));
+    await user.type(password, "clave-fuerte");
+    expect(password).toHaveAttribute("type", "password");
+    await user.click(screen.getByRole("button", { name: "Mostrar" }));
+    expect(password).toHaveAttribute("type", "text");
+    await user.click(screen.getByRole("button", { name: "Ocultar" }));
+    expect(password).toHaveAttribute("type", "password");
+
+    await user.click(screen.getByRole("button", { name: "Crear cuenta" }));
+    await screen.findByTestId("onboarding-words");
+
+    await user.click(
+      screen.getByRole("button", { name: tEs("onboarding.words.copy") }),
+    );
+    expect(writeText).toHaveBeenCalledWith("alpha beta gamma delta");
+    expect(
+      await screen.findByRole("button", { name: tEs("onboarding.words.copied") }),
+    ).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: tEs("onboarding.words.download") }),
+    );
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    expect(anchorClick).toHaveBeenCalledTimes(1);
   });
 
   it("creates a passwordless account (empty password → undefined)", async () => {
@@ -294,9 +454,19 @@ describe("Onboarding page (ONB-1.1/ONB-1.4 + account step R-AC-01)", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("creates a world, sets the handoff pending flag and lands on its wiki", async () => {
-    (getOnboardingStatus as Mock).mockResolvedValue(ACCOUNT_DONE_STATUS);
-    (createWorld as Mock).mockResolvedValue({ kind: "created", name: "mi-mundo", path: "/x", message: "" });
+  it("creates a world, shows the summary, and enters the world only on demand", async () => {
+    (getOnboardingStatus as Mock)
+      .mockResolvedValueOnce(ACCOUNT_DONE_STATUS)
+      .mockResolvedValue(COMPLETED_STATUS);
+    (createWorld as Mock).mockResolvedValue({
+      kind: "created",
+      name: "mi-mundo",
+      path: "/x",
+      message: "",
+    });
+    (listWorlds as Mock).mockResolvedValue([
+      { name: "mi-mundo", path: "/x", lore_count: 0, character_count: 0, reference_count: 0 },
+    ]);
     const user = userEvent.setup();
     renderOnboarding();
 
@@ -305,7 +475,28 @@ describe("Onboarding page (ONB-1.1/ONB-1.4 + account step R-AC-01)", () => {
     await user.click(screen.getByRole("button", { name: "Crear mundo" }));
 
     await waitFor(() => expect(createWorld).toHaveBeenCalledWith("mi-mundo", true));
-    expect(await screen.findByTestId("wiki-world")).toHaveTextContent("world:mi-mundo");
+
+    // Summary first: required 4 of 4 vs optional 0 of 3. The first-value
+    // handoff is NOT armed until the author enters the world.
+    expect(
+      await screen.findByRole("heading", { name: tEs("onboarding.summary.title") }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(tEs("onboarding.summary.requiredPill")),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        tEs("onboarding.summary.optionalPill", { configured: 0, total: 3 }),
+      ),
+    ).toBeInTheDocument();
+    expect(localStorage.getItem(FIRST_VALUE_HANDOFF_PENDING_KEY)).toBeNull();
+
+    await user.click(
+      screen.getByRole("button", { name: tEs("onboarding.summary.enterWorld") }),
+    );
+    expect(await screen.findByTestId("wiki-world")).toHaveTextContent(
+      "world:mi-mundo",
+    );
     expect(localStorage.getItem(FIRST_VALUE_HANDOFF_PENDING_KEY)).toBe(
       '["mi-mundo"]',
     );
@@ -399,7 +590,7 @@ describe("Onboarding page (ONB-1.1/ONB-1.4 + account step R-AC-01)", () => {
     const user = userEvent.setup();
     renderOnboarding();
 
-    await screen.findByRole("heading", { name: /idioma, región y zona horaria/i });
+    await screen.findByRole("heading", { name: tEs("onboarding.title") });
     await user.click(screen.getByRole("button", { name: "Continuar" }));
 
     expect(
@@ -407,27 +598,97 @@ describe("Onboarding page (ONB-1.1/ONB-1.4 + account step R-AC-01)", () => {
     ).toBeInTheDocument();
   });
 
-  it("keeps remote capabilities visibly pending offline", async () => {
-    (getOnboardingStatus as Mock).mockResolvedValue(ACCOUNT_DONE_STATUS);
-    renderOnboarding();
+  it("summary lists optional capabilities as pending with direct profile entries (resumen=1)", async () => {
+    (getOnboardingStatus as Mock).mockResolvedValue(COMPLETED_STATUS);
+    (listWorlds as Mock).mockResolvedValue([
+      { name: "mi-mundo", path: "/x", lore_count: 0, character_count: 0, reference_count: 0 },
+    ]);
+    const user = userEvent.setup();
+    renderOnboarding("/onboarding?resumen=1");
 
-    await screen.findByRole("heading", { name: tEs("onboarding.world.title") });
-    expect(screen.getByText("Asistente de Demiurgos (texto y visión)")).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: tEs("onboarding.summary.title") }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(tEs("onboarding.summary.requiredPill")),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        tEs("onboarding.summary.optionalPill", { configured: 0, total: 3 }),
+      ),
+    ).toBeInTheDocument();
+    const optionalSection = screen.getByRole("region", {
+      name: tEs("onboarding.summary.optionalAria"),
+    });
+    expect(
+      within(optionalSection).getByText(
+        tEs("onboarding.summary.optional.assistant.title"),
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(optionalSection).getByText(
+        tEs("onboarding.summary.optional.telegram.title"),
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(optionalSection).getByText(
+        tEs("onboarding.summary.optional.backup.title"),
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(tEs("onboarding.rail.requiredComplete")),
+    ).toBeInTheDocument();
+
+    // Every optional item is actionable (no "resume from the Profile" dead end).
+    const configureButtons = screen.getAllByRole("button", {
+      name: tEs("onboarding.summary.configureNow"),
+    });
+    expect(configureButtons).toHaveLength(3);
+
+    await user.click(configureButtons[0]);
+    expect(await screen.findByTestId("perfil")).toHaveTextContent(
+      "/perfil?tab=conexiones",
+    );
   });
 
-  it("does not offer the broken 'activate the assistant later' link", async () => {
-    // The pending card only declares the capability as pending; resuming
-    // happens from the Profile, and /perfil is gated while onboarding is
-    // incomplete (the link redirected back to /onboarding).
-    (getOnboardingStatus as Mock).mockResolvedValue(ACCOUNT_DONE_STATUS);
-    renderOnboarding();
+  it("marks optional capabilities as configured from readiness and links backup to its section", async () => {
+    (getOnboardingStatus as Mock).mockResolvedValue(COMPLETED_STATUS);
+    (getReadiness as Mock).mockResolvedValue({
+      ...READINESS,
+      cards: { ...READINESS.cards, assistant: "configured", telegram: "configured" },
+    });
+    const user = userEvent.setup();
+    renderOnboarding("/onboarding?resumen=1");
 
-    await screen.findByRole("heading", { name: tEs("onboarding.world.title") });
-    expect(screen.getByText("Asistente de Demiurgos (texto y visión)")).toBeInTheDocument();
-    expect(screen.queryByText("Activar el asistente más tarde")).toBeNull();
+    await screen.findByRole("heading", { name: tEs("onboarding.summary.title") });
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          tEs("onboarding.summary.optionalPill", { configured: 2, total: 3 }),
+        ),
+      ).toBeInTheDocument(),
+    );
     expect(
-      screen.queryByRole("link", { name: "Configurar el asistente más tarde desde el Perfil" }),
-    ).toBeNull();
+      screen.getAllByRole("button", { name: tEs("onboarding.summary.review") }),
+    ).toHaveLength(2);
+    await user.click(
+      screen.getByRole("button", { name: tEs("onboarding.summary.configureNow") }),
+    );
+    expect(await screen.findByTestId("perfil")).toHaveTextContent(
+      "/perfil?tab=respaldo",
+    );
+  });
+
+  it("does not treat ?resumen=1 as a summary while the install is still incomplete", async () => {
+    (getOnboardingStatus as Mock).mockResolvedValue(FRESH_STATUS);
+    renderOnboarding("/onboarding?resumen=1");
+
+    expect(
+      await screen.findByRole("heading", { name: tEs("onboarding.title") }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: tEs("onboarding.summary.title") }),
+    ).not.toBeInTheDocument();
   });
 
   it("prefills step 0 from the saved locale via the shared LocaleForm (REQ-PIA-12)", async () => {
@@ -445,7 +706,7 @@ describe("Onboarding page (ONB-1.1/ONB-1.4 + account step R-AC-01)", () => {
     });
     renderOnboarding();
 
-    await screen.findByRole("heading", { name: /idioma, región y zona horaria/i });
+    await screen.findByRole("heading", { name: tEs("onboarding.title") });
     expect(screen.getByLabelText("Idioma de la interfaz")).toHaveValue("en");
     // AD-7: without explicit domain flags the conversation/content selects
     // prefill as "inherit" (""), resolving to the ui value on save.
@@ -471,7 +732,7 @@ describe("Onboarding page (ONB-1.1/ONB-1.4 + account step R-AC-01)", () => {
     (getOnboardingStatus as Mock).mockResolvedValue(FRESH_STATUS);
     renderOnboarding();
 
-    await screen.findByRole("heading", { name: /idioma, región y zona horaria/i });
+    await screen.findByRole("heading", { name: tEs("onboarding.title") });
     const tzSelect = screen.getByLabelText(/Zona horaria/);
 
     // Under the old free-text implementation this control was an <input>
@@ -485,7 +746,7 @@ describe("Onboarding page (ONB-1.1/ONB-1.4 + account step R-AC-01)", () => {
     (getOnboardingStatus as Mock).mockResolvedValue(FRESH_STATUS);
     renderOnboarding();
 
-    await screen.findByRole("heading", { name: /idioma, región y zona horaria/i });
+    await screen.findByRole("heading", { name: tEs("onboarding.title") });
     const tzSelect = screen.getByLabelText(/Zona horaria/);
 
     // City is derived from the last path segment (underscores → spaces).
@@ -515,7 +776,7 @@ describe("Onboarding page (ONB-1.1/ONB-1.4 + account step R-AC-01)", () => {
     });
     renderOnboarding();
 
-    await screen.findByRole("heading", { name: /idioma, región y zona horaria/i });
+    await screen.findByRole("heading", { name: tEs("onboarding.title") });
     const tzSelect = screen.getByLabelText(/Zona horaria/);
     const alias = within(tzSelect).getByRole("option", {
       name: "America/Argentina/Buenos_Aires - Buenos Aires",
@@ -539,7 +800,7 @@ describe("Onboarding page (ONB-1.1/ONB-1.4 + account step R-AC-01)", () => {
     });
     renderOnboarding();
 
-    await screen.findByRole("heading", { name: /idioma, región y zona horaria/i });
+    await screen.findByRole("heading", { name: tEs("onboarding.title") });
     const tzSelect = screen.getByLabelText(/Zona horaria/);
     const utc = within(tzSelect).getByRole("option", { name: "UTC" });
     expect(utc).toHaveValue("UTC");
@@ -555,7 +816,7 @@ describe("Onboarding page (ONB-1.1/ONB-1.4 + account step R-AC-01)", () => {
       (getOnboardingStatus as Mock).mockResolvedValue(FRESH_STATUS);
       renderOnboarding();
 
-      await screen.findByRole("heading", { name: /idioma, región y zona horaria/i });
+      await screen.findByRole("heading", { name: tEs("onboarding.title") });
       const tzSelect = screen.getByLabelText(/Zona horaria/);
       expect(tzSelect).toHaveRole("combobox");
       expect(
@@ -575,7 +836,7 @@ describe("Onboarding page (ONB-1.1/ONB-1.4 + account step R-AC-01)", () => {
       (getOnboardingStatus as Mock).mockResolvedValue(FRESH_STATUS);
       renderOnboarding();
 
-      await screen.findByRole("heading", { name: /idioma, región y zona horaria/i });
+      await screen.findByRole("heading", { name: tEs("onboarding.title") });
       const tzSelect = screen.getByLabelText(/Zona horaria/);
       // The three mocked zones plus the stored "UTC" the engine did not list.
       expect(within(tzSelect).getAllByRole("option")).toHaveLength(4);
