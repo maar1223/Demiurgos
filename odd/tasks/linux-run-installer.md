@@ -22,10 +22,10 @@ sources, release workflow YAML contract tests.
 
 ## Tasks
 
-- [x] T1 / S4-S5 — `linux-installer/` sources (stub + offline installer), `scripts/build-linux-installer.sh`, focused tests. Route: inline. Commit: 267ac1b.
-- [x] T2 / S6-S7 — release workflow job `linux-installer-run` (matrix cells), publish versioned `.run` assets + `.sha256`, keep stable aliases; workflow contract tests. Route: inline. Commit: 267ac1b.
-- [ ] T3 / S7-S8 — docs updated for the `.run` installer and versioned asset names; the website companion update stays pending until a release actually publishes the `.run` asset (the site button must point at an existing versioned asset). Route: inline. Docs: commit 267ac1b.
-- [x] T4 / S9 — hermetic local verification: build a `.run` from a fixture template, extract/install into a temp root, assert relocation + boot wiring. Route: inline. Commit: 267ac1b.
+- [x] T1 / S4-S5 — `linux-installer/` sources (stub + offline installer), `scripts/build-linux-installer.sh`, focused tests. Route: inline. Commit: 3b3da41.
+- [x] T2 / S6-S7 — release workflow job `linux-installer-run` (matrix cells), publish versioned `.run` assets + `.sha256`, keep stable aliases; workflow contract tests. Route: inline. Commit: 3b3da41.
+- [ ] T3 / S7-S8 — docs updated for the `.run` installer and versioned asset names; the website companion update stays pending until a release actually publishes the `.run` asset (the site button must point at an existing versioned asset). Route: inline. Docs: commit 3b3da41.
+- [x] T4 / S9 — hermetic local verification: build a `.run` from a fixture template, extract/install into a temp root, assert relocation + boot wiring. Route: inline. Commit: 3b3da41.
 - [ ] T5 / S9 — Clean install in an Ubuntu VM (Owner); blocked on the VM being available. Route: inline.
 
 ## Log
