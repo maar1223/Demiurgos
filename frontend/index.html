@@ -6,26 +6,23 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Demiurgos — Wiki</title>
     <script>
-      // Anti-FOUC: resolve the theme (localStorage > prefers-color-scheme)
-      // and apply `.dark` on <html> before the first paint. Also swaps the
-      // favicon (gray "D" in light, golden "D" in dark) to match. Standalone
-      // by design — hooks/useTheme mirrors the same logic at runtime.
+      // Anti-FOUC: resolve the theme (stored choice, default dark) and apply
+      // `.dark` on <html> before the first paint. Also swaps the favicon
+      // (gray "D" in light, golden "D" in dark) to match. Standalone by
+      // design — hooks/useTheme mirrors the same logic at runtime.
       (function () {
         try {
           var stored = localStorage.getItem("demiurgos-theme");
-          var dark =
-            stored === "dark" ||
-            ((stored === null || stored === "system") &&
-              window.matchMedia &&
-              window.matchMedia("(prefers-color-scheme: dark)").matches);
+          var dark = stored !== "light";
           if (dark) document.documentElement.classList.add("dark");
           var favicon = document.querySelector('link[rel="icon"]');
           if (favicon) {
             favicon.href = dark ? "/favicon-dark.svg" : "/favicon-light.svg";
           }
         } catch (e) {
-          // localStorage unavailable (blocked storage / file://) — the
-          // default light theme and favicon stay in place.
+          // localStorage unavailable (blocked storage / file://) — still
+          // favor the default dark theme and favicon.
+          document.documentElement.classList.add("dark");
         }
       })();
     </script>
