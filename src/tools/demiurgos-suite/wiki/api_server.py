@@ -1241,6 +1241,13 @@ _ASSISTANT_ACCEPTANCE_CONVERGENCE_LOCK = threading.Lock()
 #: look at the wrong moment and silently never converge. Wait for it, bounded.
 ASSISTANT_CONVERGENCE_WAIT_SECONDS = 90.0
 ASSISTANT_CONVERGENCE_POLL_SECONDS = 3.0
+#: A cold Hermes turn measured ~57 s on Windows (save-time probe is 20 s), so
+#: the off-request-path convergence allows a longer bounded wait.
+ASSISTANT_CONVERGENCE_PROBE_TIMEOUT_SECONDS = 90.0
+#: Minimum spacing between convergence requests triggered by pending status
+#: reads (the assistant panel polls every 10 s while pending).
+ASSISTANT_CONVERGENCE_RETRY_SECONDS = 15.0
+_ASSISTANT_CONVERGENCE_NEXT_REQUEST_AT = 0.0
 
 
 def _converge_assistant_acceptance(
@@ -1269,6 +1276,10 @@ def _converge_assistant_acceptance(
             deadline = clock() + max(0.0, wait_seconds)
             while not _assistant_gateway_probe().is_running():
                 if clock() >= deadline:
+                    logger.info(
+                        "assistant acceptance convergence: gateway not running "
+                        "within %.0fs", wait_seconds
+                    )
                     return False
                 sleep(poll_seconds)
             revision = assistant_settings.current_config_revision()
@@ -1286,7 +1297,13 @@ def _converge_assistant_acceptance(
                 or evidence.get("runtime") == "accepted"
             ):
                 return False
-            if not _assistant_runtime_run_probe():
+            if not _assistant_runtime_run_probe(
+                timeout_seconds=ASSISTANT_CONVERGENCE_PROBE_TIMEOUT_SECONDS
+            ):
+                logger.info(
+                    "assistant acceptance convergence: proof run did not "
+                    "complete for revision %s", revision
+                )
                 return False
             state["assistant_acceptance"] = {
                 **evidence,
@@ -1311,20 +1328,45 @@ def _assistant_gateway_probe() -> "HermesGatewayProbe":
     return _GATEWAY_PROBE
 
 
-def _assistant_runtime_run_probe() -> bool:
+def _assistant_runtime_run_probe(timeout_seconds: float | None = None) -> bool:
     """One bounded real Hermes run: the only truthful save-time acceptance.
 
     Gateway liveness accepts a run asynchronously even when the provider cannot
     be resolved, so it can report "Activo" while every answer fails closed. This
     probe submits a tiny run through the documented runs API and only accepts a
     completed, non-empty output. Every failure path fails closed.
+
+    *timeout_seconds* overrides the probe's own bound (the save-time call
+    keeps its short default; background convergence passes a longer one).
     """
     try:
+        options: dict[str, Any] = {}
+        if timeout_seconds is not None:
+            options["timeout_seconds"] = timeout_seconds
         return HermesRunProbe(
-            _hermes_api_base(_GATEWAY_URL), api_key=_GATEWAY_KEY
+            _hermes_api_base(_GATEWAY_URL), api_key=_GATEWAY_KEY, **options
         ).probe()
     except Exception:
         return False
+
+
+def _request_assistant_convergence() -> None:
+    """Heal a live-but-unproven assistant from a status read, throttled.
+
+    A status read that resolves ``pending-reload`` (live gateway, acceptance
+    not yet ``accepted`` for the current revision) asks for one background
+    convergence. The panel polls every 10 s while pending, so the request is
+    spaced by ``ASSISTANT_CONVERGENCE_RETRY_SECONDS`` and the single-flight
+    guard in ``_schedule_assistant_convergence`` prevents a probe per read.
+    """
+    global _ASSISTANT_CONVERGENCE_NEXT_REQUEST_AT
+    now = time.monotonic()
+    if now < _ASSISTANT_CONVERGENCE_NEXT_REQUEST_AT:
+        return
+    _ASSISTANT_CONVERGENCE_NEXT_REQUEST_AT = (
+        now + ASSISTANT_CONVERGENCE_RETRY_SECONDS
+    )
+    _schedule_assistant_convergence()
 
 
 def _resolve_assistant_runtime_state(revision: int) -> str:
@@ -1349,6 +1391,10 @@ def _resolve_assistant_runtime_state(revision: int) -> str:
         and evidence.get("runtime") == "accepted"
     ):
         return "active"
+    # Live gateway with unproven acceptance: heal in the background (a cold
+    # first Hermes turn outlasts the save-time probe, so waiting for a manual
+    # restart would leave the banner stuck forever).
+    _request_assistant_convergence()
     return "pending-reload"
 
 

@@ -71,13 +71,30 @@ def _wire(monkeypatch, *, running=True, probe=True):
     gateway = _Gateway(running)
     probes: list[bool] = []
 
-    def _probe() -> bool:
+    def _probe(*_args, **_kwargs) -> bool:
         probes.append(True)
         return probe
 
     monkeypatch.setattr(api_server, "_assistant_gateway_probe", lambda: gateway)
     monkeypatch.setattr(api_server, "_assistant_runtime_run_probe", _probe)
     return gateway, probes
+
+
+def _wire_probe_with_args(monkeypatch, *, running=True, probe=True):
+    gateway = _Gateway(running)
+    calls: list[tuple[tuple, dict]] = []
+
+    def _probe(*args, **kwargs):
+        calls.append((args, kwargs))
+        return probe
+
+    monkeypatch.setattr(api_server, "_assistant_gateway_probe", lambda: gateway)
+    monkeypatch.setattr(api_server, "_assistant_runtime_run_probe", _probe)
+    return gateway, calls
+
+
+def _reset_convergence_throttle(monkeypatch) -> None:
+    monkeypatch.setattr(api_server, "_ASSISTANT_CONVERGENCE_NEXT_REQUEST_AT", 0.0)
 
 
 def test_a_stale_non_accepted_acceptance_converges_to_active(
@@ -175,7 +192,7 @@ def test_convergence_waits_for_the_gateway_to_come_up(tmp_path: Path, monkeypatc
     monkeypatch.setattr(
         api_server,
         "_assistant_runtime_run_probe",
-        lambda: probes.append(True) or True,
+        lambda *_args, **_kwargs: probes.append(True) or True,
     )
 
     assert api_server._converge_assistant_acceptance(
@@ -203,3 +220,70 @@ def test_missing_probe_evidence_for_the_current_revision_is_not_accepted(
 
     assert api_server._converge_assistant_acceptance() is False
     assert probes == []
+
+
+def test_pending_status_read_schedules_a_convergence_probe(
+    tmp_path: Path, monkeypatch
+):
+    """The panel polls /api/profile/assistant every 10 s while pending; a read
+    that sees a live gateway with an unproven acceptance must request the
+    background convergence so a cold-start assistant heals without a restart."""
+    _prepare(tmp_path, monkeypatch, _evidence())
+    _wire(monkeypatch, running=True, probe=True)
+    scheduled: list[int] = []
+    monkeypatch.setattr(
+        api_server, "_schedule_assistant_convergence",
+        lambda: scheduled.append(1),
+    )
+    _reset_convergence_throttle(monkeypatch)
+
+    assert api_server._resolve_assistant_runtime_state(_REVISION) == "pending-reload"
+    assert scheduled == [1]
+    # The 10 s poll must not spawn a probe run on every read.
+    assert api_server._resolve_assistant_runtime_state(_REVISION) == "pending-reload"
+    assert scheduled == [1]
+
+
+def test_pending_read_without_a_live_gateway_never_schedules(
+    tmp_path: Path, monkeypatch
+):
+    _prepare(tmp_path, monkeypatch, _evidence())
+    _wire(monkeypatch, running=False, probe=True)
+    scheduled: list[int] = []
+    monkeypatch.setattr(
+        api_server, "_schedule_assistant_convergence",
+        lambda: scheduled.append(1),
+    )
+    _reset_convergence_throttle(monkeypatch)
+
+    assert api_server._resolve_assistant_runtime_state(_REVISION) == "saved-not-active"
+    assert scheduled == []
+
+
+def test_active_read_never_schedules(tmp_path: Path, monkeypatch):
+    _prepare(tmp_path, monkeypatch, _evidence("accepted"))
+    _wire(monkeypatch, running=True, probe=True)
+    scheduled: list[int] = []
+    monkeypatch.setattr(
+        api_server, "_schedule_assistant_convergence",
+        lambda: scheduled.append(1),
+    )
+    _reset_convergence_throttle(monkeypatch)
+
+    assert api_server._resolve_assistant_runtime_state(_REVISION) == "active"
+    assert scheduled == []
+
+
+def test_convergence_probe_waits_for_a_cold_provider_turn(
+    tmp_path: Path, monkeypatch
+):
+    """A cold Hermes turn took 57 s on the Windows VM; the save-time 20 s probe
+    times out, so the background convergence must allow a longer bounded wait."""
+    _prepare(tmp_path, monkeypatch, _evidence())
+    _gateway, calls = _wire_probe_with_args(monkeypatch, running=True, probe=True)
+
+    assert api_server._converge_assistant_acceptance() is True
+    assert len(calls) == 1
+    args, kwargs = calls[0]
+    timeout = kwargs.get("timeout_seconds", args[0] if args else None)
+    assert timeout is not None and timeout >= 60.0
