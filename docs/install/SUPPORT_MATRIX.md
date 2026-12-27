@@ -20,6 +20,17 @@ aplicación, el servidor de la interfaz y el **importador de documentos
 `.docx` / `.pdf`**. No hay funciones que aparezcan o desaparezcan según el
 sistema.
 
+## Instalador por sistema
+
+| Plataforma | Instalador oficial |
+|---|---|
+| Windows | Un único archivo `.exe` (`Demiurgos-Instalador-<versión>.exe`), sin internet |
+| Linux | Un único archivo `.run` por arquitectura (`Demiurgos-Instalador-<versión>-linux-x86_64.run` / `-linux-aarch64.run`), sin internet |
+| macOS | Ruta por canal (`install.sh`), que verifica la firma minisign |
+
+La ruta por canal (`install.sh`) sigue disponible en Linux como alternativa
+avanzada; requiere `git` y `minisign`.
+
 ## Lo que NO soportamos
 
 | Plataforma | Motivo | Qué hace el instalador |

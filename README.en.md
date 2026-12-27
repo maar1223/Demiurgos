@@ -128,9 +128,9 @@ No. If you already have a workflow that works, Demiurgos does not force you to m
 
 ## Install Demiurgos
 
-It installs into your user folder and opens in the browser. **You do not need Python, Node or a compiler.** On Windows the install is a single `.exe` that already includes everything: there are no tools to prepare. On Linux and macOS you prepare two tools once: `git` (to download the assistant) and `minisign` (to verify the signature of the files). The Demiurgos installer does not ask for administrator rights to install; on Windows the first time shows a single administrator prompt (UAC) only to enable Windows long paths, which ship disabled by default.
+It installs into your user folder and opens in the browser. **You do not need Python, Node or a compiler.** On Windows and Linux the install is a single file that already includes everything: `.exe` on Windows and `.run` on Linux. There are no tools to prepare and no internet is needed during the install. On macOS you prepare two tools once: `git` (to download the assistant) and `minisign` (to verify the signature of the files). The Demiurgos installer does not ask for administrator rights to install; on Windows the first time shows a single administrator prompt (UAC) only to enable Windows long paths, which ship disabled by default.
 
-The Windows installer and the Linux/macOS script are public and readable: they verify signatures and checksums before running anything.
+The Windows and Linux installers and the macOS script are public and readable: they verify signatures and checksums before running anything.
 
 | System | Works? |
 | --- | --- |
@@ -139,18 +139,9 @@ The Windows installer and the Linux/macOS script are public and readable: they v
 | Linux 64-bit (x86_64 or ARM64), glibc 2.28 or newer | Yes |
 | Intel Mac, macOS older than 13, Linux musl / Alpine | No |
 
-### 1. Prepare `git` and `minisign` (Linux and macOS only)
+### 1. Prepare `git` and `minisign` (macOS only)
 
-**Windows** does not need this step: the `.exe` installer includes everything.
-
-**Linux**
-
-```bash
-# Debian / Ubuntu
-sudo apt install git minisign
-# Fedora: sudo dnf install git minisign
-# Arch:   sudo pacman -S git minisign
-```
+**Windows and Linux** do not need this step: their installers include everything.
 
 **macOS (Apple Silicon, macOS 13 or newer)**
 
@@ -162,19 +153,40 @@ brew install git minisign
 
 ### 2. Install Demiurgos
 
+The official installers are downloaded from the install page and carry the version in the file name so two versions are easy to tell apart at a glance:
+
+- Windows: `Demiurgos-Instalador-<version>.exe`
+- Linux x86_64: `Demiurgos-Instalador-<version>-linux-x86_64.run`
+- Linux ARM64: `Demiurgos-Instalador-<version>-linux-aarch64.run`
+
+They are also listed on the [latest release](https://github.com/maar1223/demiurgos-releases/releases/latest), each with its SHA-256 beside it.
+
 **Windows 10/11** — download and run the official installer:
 
-[Download Demiurgos for Windows](https://github.com/maar1223/demiurgos-releases/releases/latest/download/Demiurgos-Instalador.exe)
+[Download Demiurgos for Windows](https://demiurgos.app/en/install/)
 
-It is a single `.exe` file (about 335 MB) with everything included: no internet is needed during the install. Double-click it, follow the wizard and watch the real extraction progress. At the end, Windows asks for a single administrator prompt to enable long paths. It is not Authenticode-signed yet: it is normal for Windows or the browser to warn; choose "Keep" or "More info → Run anyway". The published SHA-256 ships next to the download (`Demiurgos-Instalador.exe.sha256`).
+It is a single `.exe` file (about 335 MB) with everything included: no internet is needed during the install. Double-click it, follow the wizard and watch the real extraction progress. At the end, Windows asks for a single administrator prompt to enable long paths. It is not Authenticode-signed yet: it is normal for Windows or the browser to warn; choose "Keep" or "More info → Run anyway". The published SHA-256 ships next to the download (`Demiurgos-Instalador-<version>.exe.sha256`).
 
-**Linux / macOS**
+**Linux 64-bit** — download and run the official installer:
+
+[Download Demiurgos for Linux](https://demiurgos.app/en/install/)
+
+It is a single `.run` file with everything included: no internet, `git`, `minisign`, Python or administrator rights needed. Make it executable and run it from a terminal:
+
+```bash
+chmod +x Demiurgos-Instalador-<version>-linux-x86_64.run
+./Demiurgos-Instalador-<version>-linux-x86_64.run
+```
+
+On ARM64 use `Demiurgos-Instalador-<version>-linux-aarch64.run`. It installs into `~/.demiurgos` (or the folder you set with `DEMIURGOS_HOME`) and creates the applications menu entry and the desktop shortcut. Like the `.exe`, it has no code signature yet: verify the published SHA-256 (`Demiurgos-Instalador-<version>-linux-x86_64.run.sha256`) if you want to check it by hand.
+
+**macOS and the channel path (advanced Linux/Windows)**
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/maar1223/demiurgos-releases/main/install.sh | bash
 ```
 
-The Linux/macOS installer verifies signatures and checksums before running anything. It takes a few minutes depending on your connection; do not close the window.
+The channel installer verifies signatures and checksums before running anything. It takes a few minutes depending on your connection; do not close the window. On Linux it needs `git` and `minisign`; the `.run` file needs neither.
 
 ### 3. Open Demiurgos
 

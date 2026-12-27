@@ -2,24 +2,21 @@
 
 ## Antes de empezar
 
-- **Windows** usa un único instalador `.exe` que ya incluye todo: no necesitas
-  terminal ni preparar herramientas.
-- **Linux y macOS** necesitan una terminal abierta y preparar **`git`** y
-  **`minisign`** una sola vez (abajo).
+- **Windows y Linux** usan un único instalador (`.exe` o `.run`) que ya incluye
+  todo: no necesitas preparar herramientas ni internet durante la instalación.
+- **macOS** (y la ruta avanzada por canal en Linux/Windows) necesitan una
+  terminal abierta y preparar **`git`** y **`minisign`** una sola vez (abajo).
 - **No** hace falta ser administrador para instalar, ni tener Python, ni Node,
   ni compilador. En Windows puede aparecer **un único aviso de administrador**
   la primera vez, solo para activar las rutas largas del sistema.
+- Los instaladores llevan la versión en el nombre (`Demiurgos-Instalador-<versión>.exe`
+  y `Demiurgos-Instalador-<versión>-linux-x86_64.run` / `-linux-aarch64.run`) para
+  que puedas distinguir dos versiones a simple vista.
 - Sistemas soportados: ver [`SUPPORT_MATRIX.md`](SUPPORT_MATRIX.md).
 
-## Prepara `git` y `minisign` (Linux y macOS)
+## Prepara `git` y `minisign` (solo macOS y ruta por canal)
 
-**Linux:**
-
-```bash
-sudo apt install git minisign      # Debian / Ubuntu
-# Fedora: sudo dnf install git minisign
-# Arch:   sudo pacman -S git minisign
-```
+**Windows y Linux** no necesitan este paso: sus instaladores incluyen todo.
 
 **macOS:**
 
@@ -29,20 +26,15 @@ sudo apt install git minisign      # Debian / Ubuntu
 brew install git minisign
 ```
 
-## Linux y macOS
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/maar1223/demiurgos-releases/main/install.sh | bash
-```
-
 ## Windows
 
 Descarga el instalador oficial (un único archivo `.exe` de unos 335 MB con
-todo incluido; la instalación no necesita internet):
+todo incluido; la instalación no necesita internet) desde la
+[página de instalación](https://demiurgos.app/instalar/) o la
+[última versión publicada](https://github.com/maar1223/demiurgos-releases/releases/latest)
+(`Demiurgos-Instalador-<versión>.exe`):
 
-[Descargar Demiurgos para Windows](https://github.com/maar1223/demiurgos-releases/releases/latest/download/Demiurgos-Instalador.exe)
-
-Hacé doble clic en `Demiurgos-Instalador.exe` y seguí el asistente. La barra
+Hacé doble clic en el `.exe` y seguí el asistente. La barra
 muestra el progreso real de la extracción y el tiempo transcurrido.
 
 > **Aviso de administrador (solo la primera vez).** Windows 10/11 viene con las
@@ -57,7 +49,38 @@ El instalador todavía no tiene firma Authenticode, así que es normal que el
 navegador o SmartScreen avisen. En Edge o Chrome, elegí «Conservar» o
 «Mantener»; si aparece «Windows protegió tu PC», elegí «Más información» y
 después «Ejecutar de todas formas». El SHA-256 publicado viaja al lado de la
-descarga (`Demiurgos-Instalador.exe.sha256`).
+descarga (`Demiurgos-Instalador-<versión>.exe.sha256`).
+
+## Linux 64 bits
+
+Descarga el instalador oficial para tu arquitectura
+(`Demiurgos-Instalador-<versión>-linux-x86_64.run` o
+`Demiurgos-Instalador-<versión>-linux-aarch64.run`) desde la
+[página de instalación](https://demiurgos.app/instalar/) o la
+[última versión publicada](https://github.com/maar1223/demiurgos-releases/releases/latest).
+Es un único archivo `.run` con todo incluido: no necesita internet, `git`,
+`minisign`, Python ni permisos de administrador.
+
+```bash
+chmod +x Demiurgos-Instalador-<versión>-linux-x86_64.run
+./Demiurgos-Instalador-<versión>-linux-x86_64.run
+```
+
+El instalador extrae el contenido, lo coloca en `~/.demiurgos` (o en la carpeta
+que indiques con `DEMIURGOS_HOME`), prepara el espacio para tus mundos y crea
+la entrada del menú de aplicaciones y el acceso del escritorio. El SHA-256
+publicado viaja al lado de la descarga
+(`Demiurgos-Instalador-<versión>-linux-x86_64.run.sha256`).
+
+## macOS y ruta por canal (avanzada)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/maar1223/demiurgos-releases/main/install.sh | bash
+```
+
+El instalador por canal verifica las firmas y los checksums antes de ejecutar
+nada. En Linux requiere `git` y `minisign`; el `.run` no necesita ninguno de los
+dos. En macOS es la vía oficial actual.
 
 ## Se instala aquí
 
