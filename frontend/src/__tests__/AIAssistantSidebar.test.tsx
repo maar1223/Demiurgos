@@ -397,7 +397,7 @@ describe("AIAssistantSidebar pending edit proposals inbox", () => {
     fetchPendingEditsMock.mockResolvedValue({ count: 0, items: [] });
   });
 
-  it("lists the world's pending proposals on mount and opens the Diff on click", async () => {
+  it("opens the full proposals screen from the header and launches the Diff on click", async () => {
     const onEditProposal = vi.fn();
     fetchPendingEditsMock.mockResolvedValue({ count: 1, items: [proposal] });
     const user = userEvent.setup();
@@ -406,9 +406,16 @@ describe("AIAssistantSidebar pending edit proposals inbox", () => {
       <AIAssistantSidebar mundo="Marescalia" onEditProposal={onEditProposal} />,
     );
 
-    const inbox = await screen.findByTestId("pending-edit-proposals");
-    expect(inbox).toHaveTextContent("Propuestas pendientes (1)");
-    expect(screen.getByText("personajes/ilse-farera.md")).toBeInTheDocument();
+    const trigger = await screen.findByTestId("proposals-trigger");
+    await waitFor(() => expect(trigger).toHaveTextContent("1"));
+    await user.click(trigger);
+
+    expect(
+      await screen.findByRole("heading", { name: "Propuestas pendientes" }),
+    ).toBeInTheDocument();
+    expect(await screen.findByTestId("pending-edit-proposals")).toHaveTextContent(
+      "personajes/ilse-farera.md",
+    );
     expect(screen.getByText("Cambiar la edad a 28")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Revisar" }));
@@ -421,23 +428,35 @@ describe("AIAssistantSidebar pending edit proposals inbox", () => {
       count: items.length,
       items,
     }));
+    const user = userEvent.setup();
     render(<AIAssistantSidebar mundo="Marescalia" onEditProposal={vi.fn()} />);
 
     await waitFor(() =>
       expect(fetchPendingEditsMock).toHaveBeenCalledWith("Marescalia", 0),
     );
-    expect(
-      screen.queryByTestId("pending-edit-proposals"),
-    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("proposals-trigger")).not.toHaveTextContent("1");
 
     items = [proposal];
     await act(async () => {
       window.dispatchEvent(new Event("focus"));
     });
+    await waitFor(() =>
+      expect(fetchPendingEditsMock.mock.calls.length).toBeGreaterThanOrEqual(2),
+    );
 
+    await user.click(screen.getByTestId("proposals-trigger"));
     expect(await screen.findByTestId("pending-edit-proposals")).toHaveTextContent(
       "personajes/ilse-farera.md",
     );
+  });
+
+  it("shows an empty state on the proposals screen when nothing is pending", async () => {
+    const user = userEvent.setup();
+    render(<AIAssistantSidebar mundo="Marescalia" onEditProposal={vi.fn()} />);
+    await user.click(screen.getByTestId("proposals-trigger"));
+    expect(
+      await screen.findByText("No hay propuestas pendientes."),
+    ).toBeInTheDocument();
   });
 
   it("reports the pending count for the tab badge", async () => {
