@@ -6,7 +6,7 @@ $build=Join-Path $homeDir 'FinalBuild'
 if (Test-Path $build) { Remove-Item $build -Recurse -Force }
 $payload=Join-Path $build 'payload'
 New-Item -ItemType Directory -Force -Path $payload, (Join-Path $payload 'hermes-runtime') | Out-Null
-foreach ($f in @('install-offline.ps1','DemiurgosSetup.cs','demiurgos.ico')) {
+foreach ($f in @('install-offline.ps1','DemiurgosSetup.cs','app.manifest','demiurgos.ico')) {
   Invoke-WebRequest -Uri "$base/$f" -OutFile (Join-Path $build $f) -UseBasicParsing
 }
 Copy-Item (Join-Path $build 'install-offline.ps1') (Join-Path $payload 'install-offline.ps1')
@@ -31,7 +31,7 @@ Write-Output ("payload staging mb=$size")
 $csc='C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path $csc)) { throw 'csc.exe not found' }
 $stub=Join-Path $build 'stub.exe'
-& $csc /nologo /optimize+ /target:exe /r:System.dll "/win32icon:$(Join-Path $build 'demiurgos.ico')" "/out:$stub" (Join-Path $build 'DemiurgosSetup.cs')
+& $csc /nologo /optimize+ /target:exe /r:System.dll /r:System.IO.Compression.dll "/win32icon:$(Join-Path $build 'demiurgos.ico')" "/win32manifest:$(Join-Path $build 'app.manifest')" "/out:$stub" (Join-Path $build 'DemiurgosSetup.cs')
 if ($LASTEXITCODE -ne 0) { throw "csc failed $LASTEXITCODE" }
 Write-Output ("stub bytes=" + (Get-Item $stub).Length)
 # pack payload zip
