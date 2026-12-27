@@ -31,6 +31,7 @@ import shlex
 import shutil
 import stat
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -57,6 +58,13 @@ MENU_NAME = "Demiurgos.desktop"
 _POSIX_BASH = pytest.mark.skipif(
     os.name == "nt" or shutil.which("bash") is None,
     reason="POSIX-bash probe: on Windows a bare `bash` is the WSL stub",
+)
+
+# freedesktop (.desktop) integration is Linux-only: macOS ships a .app bundle
+# and a Finder symlink instead (covered by the macOS-specific tests below).
+_LINUX_BASH = pytest.mark.skipif(
+    os.name == "nt" or sys.platform == "darwin" or shutil.which("bash") is None,
+    reason="freedesktop desktop-entry probe (Linux)",
 )
 
 
@@ -164,7 +172,7 @@ def test_each_xdg_user_dir_reads_its_own_key(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-@_POSIX_BASH
+@_LINUX_BASH
 def test_install_writes_both_entries(tmp_path):
     """A fresh device is enterable from the menu and from the Desktop."""
     (tmp_path / "home" / "Escritorio").mkdir(parents=True, exist_ok=True)
@@ -188,7 +196,7 @@ def test_install_writes_both_entries(tmp_path):
     assert "current/scripts" not in exec_line
 
 
-@_POSIX_BASH
+@_LINUX_BASH
 def test_install_removes_the_legacy_lowercase_desktop_entry(tmp_path):
     """2026-12-23: a pre-2026-12-10 install left a second lowercase icon."""
     desktop = tmp_path / "home" / "Escritorio"
@@ -246,7 +254,7 @@ def test_install_keeps_an_unrelated_lowercase_file(tmp_path):
     assert (desktop / MENU_NAME).is_file()
 
 
-@_POSIX_BASH
+@_LINUX_BASH
 def test_installer_removes_the_legacy_lowercase_desktop_icon(tmp_path):
     root = tmp_path / "install"
     (root / "current" / "desktop").mkdir(parents=True)
@@ -285,7 +293,7 @@ def test_installer_removes_the_legacy_lowercase_desktop_icon(tmp_path):
     assert not legacy.exists()
 
 
-@_POSIX_BASH
+@_LINUX_BASH
 def test_install_desktop_writes_the_icon_into_the_localized_folder(tmp_path):
     desktop = tmp_path / "home" / "Escritorio"
     desktop.mkdir(parents=True, exist_ok=True)
@@ -304,7 +312,7 @@ def test_install_desktop_writes_the_icon_into_the_localized_folder(tmp_path):
     assert not (tmp_path / "home" / "Desktop").exists()
 
 
-@_POSIX_BASH
+@_LINUX_BASH
 def test_install_desktop_skips_the_icon_without_failing_when_folder_is_missing(tmp_path):
     _write_user_dirs(tmp_path, 'XDG_DESKTOP_DIR="$HOME/NoExiste"')
 
@@ -314,7 +322,7 @@ def test_install_desktop_skips_the_icon_without_failing_when_folder_is_missing(t
     assert "NoExiste" in result.stderr
 
 
-@_POSIX_BASH
+@_LINUX_BASH
 def test_install_desktop_skips_the_icon_when_the_folder_is_read_only(tmp_path):
     """An unwritable Desktop must not fail `install`: the menu entry is enough."""
     if os.geteuid() == 0:
@@ -364,7 +372,7 @@ def test_desktop_dir_falls_back_when_user_dirs_is_unreadable(tmp_path):
         assert result.stdout.rstrip("\n") == str(tmp_path / "home" / "Desktop")
 
 
-@_POSIX_BASH
+@_LINUX_BASH
 def test_install_falls_back_to_local_share_without_xdg_data_home(tmp_path):
     env = _env(tmp_path)
     env.pop("XDG_DATA_HOME")
@@ -376,7 +384,7 @@ def test_install_falls_back_to_local_share_without_xdg_data_home(tmp_path):
     assert (tmp_path / "home" / ".local" / "share" / "applications" / MENU_NAME).is_file()
 
 
-@_POSIX_BASH
+@_LINUX_BASH
 def test_install_is_idempotent(tmp_path):
     desktop = tmp_path / "home" / "Escritorio"
     desktop.mkdir(parents=True, exist_ok=True)
