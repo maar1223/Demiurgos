@@ -4,15 +4,16 @@
 > comando. Deriva de la decisión **#3579** (matriz achicada) y del contrato de
 > layout congelado en `docs/architecture/INSTALL_LAYOUT.md`.
 >
-> Estado: **decidida**. La versión mínima exacta de macOS la confirma la prueba
-> de dependencias (*closure proof*, D3) antes de publicar el primer release.
+> Estado: **decidida**. **macOS está pausado por ahora** (2026-12-27): no hay
+> una máquina de pruebas disponible y su empaquetado de release y jobs de CI
+> quedaron desactivados para no publicar artefactos sin verificar ni frenar los
+> releases. El código conserva la rama macOS del instalador.
 
 ## Lo que soportamos
 
 | Plataforma | Arquitectura | Requisito mínimo |
 |---|---|---|
 | Windows 10 / 11 | x86_64 | — (rutas largas habilitadas) |
-| macOS | **arm64 (Apple Silicon)** | macOS ≥ 13 |
 | Linux | x86_64 / aarch64 | **glibc ≥ 2.28** |
 
 En **todos** los sistemas soportados funciona el paquete completo: la
@@ -20,12 +21,21 @@ aplicación, el servidor de la interfaz y el **importador de documentos
 `.docx` / `.pdf`**. No hay funciones que aparezcan o desaparezcan según el
 sistema.
 
+## Instalador por sistema
+
+| Plataforma | Instalador oficial |
+|---|---|
+| Windows | Un único archivo `.exe` (`Demiurgos-Instalador-<versión>.exe`), sin internet |
+| Linux | Un único archivo `.run` por arquitectura (`Demiurgos-Instalador-<versión>-linux-x86_64.run` / `-linux-aarch64.run`), sin internet |
+
+La ruta por canal (`install.sh`) sigue disponible en Linux como alternativa
+avanzada; requiere `git` y `minisign`.
+
 ## Lo que NO soportamos
 
 | Plataforma | Motivo | Qué hace el instalador |
 |---|---|---|
-| macOS **Intel** (x86_64) | fuera de la matriz decidida: el closure de wheels resuelve hoy, pero no hay prueba de instalación real en Intel ni se promete soporte | frena al inicio con un mensaje claro y ofrece la vía manual |
-| macOS **anterior a la versión mínima** | dependencias del sistema demasiado viejas | frena nombrando la versión requerida |
+| **macOS** (cualquier versión, incluido Apple Silicon e Intel) | soporte **pausado por ahora**: no hay máquina de pruebas disponible y su empaquetado de release y CI quedaron desactivados | no se publican artefactos para macOS; la vía por canal conserva la rama macOS en el código, sin soporte ni garantía |
 | Linux **musl / Alpine** | el conjunto de dependencias obligatorias no resuelve sin compilador | frena con el mensaje explícito de no soportado |
 | Linux con **glibc < 2.28** | ídem | frena nombrando el piso de glibc |
 

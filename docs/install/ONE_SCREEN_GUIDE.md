@@ -2,18 +2,26 @@
 
 ## Antes de empezar
 
-- **Windows** usa un único instalador `.exe` que ya incluye todo: no necesitas
-  terminal ni preparar herramientas.
-- **Linux y macOS** necesitan una terminal abierta y preparar **`git`** y
-  **`minisign`** una sola vez (abajo).
+- **Windows y Linux** usan un único instalador (`.exe` o `.run`) que ya incluye
+  todo: no necesitas preparar herramientas ni internet durante la instalación.
+- La **ruta avanzada por canal** (Linux) necesita una terminal abierta y
+  preparar **`git`** y **`minisign`** una sola vez (abajo).
+- **macOS no está soportado por ahora**: no hay una máquina de pruebas disponible
+  y su instalación quedó pausada (no se publican artefactos para macOS).
 - **No** hace falta ser administrador para instalar, ni tener Python, ni Node,
   ni compilador. En Windows puede aparecer **un único aviso de administrador**
   la primera vez, solo para activar las rutas largas del sistema.
+- Los instaladores llevan la versión en el nombre (`Demiurgos-Instalador-<versión>.exe`
+  y `Demiurgos-Instalador-<versión>-linux-x86_64.run` / `-linux-aarch64.run`) para
+  que puedas distinguir dos versiones a simple vista.
 - Sistemas soportados: ver [`SUPPORT_MATRIX.md`](SUPPORT_MATRIX.md).
 
-## Prepara `git` y `minisign` (Linux y macOS)
+## Prepara `git` y `minisign` (solo ruta por canal)
 
-**Linux:**
+**Windows y Linux** no necesitan este paso con su instalador: el `.exe` y el
+`.run` incluyen todo. La ruta por canal (abajo) sí necesita `git` y `minisign`.
+
+**Linux (ruta por canal):**
 
 ```bash
 sudo apt install git minisign      # Debian / Ubuntu
@@ -21,28 +29,15 @@ sudo apt install git minisign      # Debian / Ubuntu
 # Arch:   sudo pacman -S git minisign
 ```
 
-**macOS:**
-
-```bash
-# Si no tienes Homebrew:
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-brew install git minisign
-```
-
-## Linux y macOS
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/maar1223/demiurgos-releases/main/install.sh | bash
-```
-
 ## Windows
 
 Descarga el instalador oficial (un único archivo `.exe` de unos 335 MB con
-todo incluido; la instalación no necesita internet):
+todo incluido; la instalación no necesita internet) desde la
+[página de instalación](https://demiurgos.app/instalar/) o la
+[última versión publicada](https://github.com/maar1223/demiurgos-releases/releases/latest)
+(`Demiurgos-Instalador-<versión>.exe`):
 
-[Descargar Demiurgos para Windows](https://github.com/maar1223/demiurgos-releases/releases/latest/download/Demiurgos-Instalador.exe)
-
-Hacé doble clic en `Demiurgos-Instalador.exe` y seguí el asistente. La barra
+Hacé doble clic en el `.exe` y seguí el asistente. La barra
 muestra el progreso real de la extracción y el tiempo transcurrido.
 
 > **Aviso de administrador (solo la primera vez).** Windows 10/11 viene con las
@@ -57,11 +52,42 @@ El instalador todavía no tiene firma Authenticode, así que es normal que el
 navegador o SmartScreen avisen. En Edge o Chrome, elegí «Conservar» o
 «Mantener»; si aparece «Windows protegió tu PC», elegí «Más información» y
 después «Ejecutar de todas formas». El SHA-256 publicado viaja al lado de la
-descarga (`Demiurgos-Instalador.exe.sha256`).
+descarga (`Demiurgos-Instalador-<versión>.exe.sha256`).
+
+## Linux 64 bits
+
+Descarga el instalador oficial para tu arquitectura
+(`Demiurgos-Instalador-<versión>-linux-x86_64.run` o
+`Demiurgos-Instalador-<versión>-linux-aarch64.run`) desde la
+[página de instalación](https://demiurgos.app/instalar/) o la
+[última versión publicada](https://github.com/maar1223/demiurgos-releases/releases/latest).
+Es un único archivo `.run` con todo incluido: no necesita internet, `git`,
+`minisign`, Python ni permisos de administrador.
+
+```bash
+chmod +x Demiurgos-Instalador-<versión>-linux-x86_64.run
+./Demiurgos-Instalador-<versión>-linux-x86_64.run
+```
+
+El instalador extrae el contenido, lo coloca en `~/.demiurgos` (o en la carpeta
+que indiques con `DEMIURGOS_HOME`), prepara el espacio para tus mundos y crea
+la entrada del menú de aplicaciones y el acceso del escritorio. El SHA-256
+publicado viaja al lado de la descarga
+(`Demiurgos-Instalador-<versión>-linux-x86_64.run.sha256`).
+
+## Ruta por canal (avanzada)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/maar1223/demiurgos-releases/main/install.sh | bash
+```
+
+El instalador por canal verifica las firmas y los checksums antes de ejecutar
+nada. En Linux requiere `git` y `minisign`; el `.run` no necesita ninguno de los
+dos.
 
 ## Se instala aquí
 
-| | Linux / macOS | Windows |
+| | Linux | Windows |
 |---|---|---|
 | Raíz | `~/.demiurgos` | `%LOCALAPPDATA%\Demiurgos` |
 | Versión actual | `~/.demiurgos/current` | `%LOCALAPPDATA%\Demiurgos\current` |
@@ -112,7 +138,7 @@ corriendo, no arranca una segunda instancia.
 ## Si algo falla
 
 1. Mira los registros en `logs/` (arriba). Son permanentes: no se borran solos.
-2. En Linux/macOS, genera un paquete de diagnóstico para pedir ayuda:
+2. En Linux, genera un paquete de diagnóstico para pedir ayuda:
 
    ```bash
    ~/.demiurgos/current/scripts/collect-diagnostics.sh

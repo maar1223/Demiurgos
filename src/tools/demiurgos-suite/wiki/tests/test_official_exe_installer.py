@@ -102,8 +102,12 @@ def test_release_workflow_rejects_an_unstamped_installer_exe():
     assert "ProductName" in step_text
 
 
-def test_docs_point_windows_users_to_the_release_exe():
+def test_docs_point_windows_users_to_the_versioned_release_exe():
     for name in ("README.md", "README.en.md", "docs/install/ONE_SCREEN_GUIDE.md"):
         text = (REPO_ROOT / name).read_text(encoding="utf-8")
-        assert "releases/latest/download/Demiurgos-Instalador.exe" in text, name
+        # The default download carries the version in the file name so two
+        # downloaded versions stay distinguishable at a glance; the stable alias
+        # is compatibility only and is no longer the documented default.
+        assert "Demiurgos-Instalador-<versi" in text, name
+        assert "releases/latest/download/Demiurgos-Instalador.exe" not in text, name
         assert "install.ps1 | iex" not in text, name

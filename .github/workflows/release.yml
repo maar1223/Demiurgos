@@ -18,8 +18,10 @@
 # publish + smoke jobs are skipped. The packaging matrix is NOT run on pull
 # requests (Actions-minute cost guard) — ci.yml is the PR gate.
 #
-# Support matrix mirrors decision #3579 (narrowed): Windows amd64; macOS >= 13
-# arm64 (Apple Silicon); Linux x86_64 / aarch64 glibc >= 2.28. Intel macOS,
+# Support matrix mirrors decision #3579 (narrowed): Windows amd64; Linux
+# x86_64 / aarch64 glibc >= 2.28. macOS packaging is paused for now (no test
+# machine available and the macos-15 runner kept blocking releases); the
+# macOS code paths stay in the installers, but no macOS payload is published.
 # musl/Alpine and glibc < 2.28 are NOT supported targets (the installer fails
 # fast with a clear message; ci.yml keeps the documented expected-fail job).
 #
@@ -91,9 +93,6 @@ jobs:
             format: tar.gz
           - os: ubuntu-24.04-arm
             cell: linux-aarch64
-            format: tar.gz
-          - os: macos-15
-            cell: macos-arm64
             format: tar.gz
           - os: windows-latest
             cell: windows-amd64
@@ -213,7 +212,6 @@ jobs:
             '{version: $version,
               artifacts: {($cell): {artifact: $artifact, format: $fmt, sha256: $sha}},
               floors: {windows: "10/11 x86_64",
-                       macos: ">= 13 arm64 (Apple Silicon)",
                        linux: "glibc >= 2.28 (x86_64 / aarch64)"}}' \
             > "version-${cell}.json"
           # (8) self-check: exactly one dist tree and one checksum file per cell
@@ -315,7 +313,6 @@ jobs:
             artifacts = @{ $cell = @{ artifact = $archive; format = $fmt; sha256 = $h } }
             floors   = @{
               windows = '10/11 x86_64'
-              macos   = '>= 13 arm64 (Apple Silicon)'
               linux   = 'glibc >= 2.28 (x86_64 / aarch64)'
             }
           }
@@ -773,9 +770,145 @@ jobs:
             Demiurgos-Instalador-*.exe.sha256
           retention-days: 7
 
+  linux-installer-run:
+    # Builds the official single-file Linux installer .run from this release's
+    # own artifacts: the real core installer provisions the prebuilt tree at a
+    # placeholder root from a hermetic channel, then
+    # scripts/build-linux-installer.sh assembles the shell stub + payload +
+    # DMGSFX01 footer. Runs on master dry runs and tags; it never publishes.
+    name: Linux installer (.run, ${{ matrix.cell }})
+    needs: [package, hermes-runtime]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            cell: linux-x86_64
+            uv_target: x86_64-unknown-linux-gnu
+            uv_key: UV_SHA_X86_64_LINUX_GNU
+          - os: ubuntu-24.04-arm
+            cell: linux-aarch64
+            uv_target: aarch64-unknown-linux-gnu
+            uv_key: UV_SHA_AARCH64_LINUX_GNU
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Download the packaged Linux artifact
+        uses: actions/download-artifact@d3f86a1060a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: package-${{ matrix.cell }}
+          path: package
+
+      - name: Download the Hermes runtime archive
+        uses: actions/download-artifact@d3f86a1060a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: hermes-runtime
+          path: runtime
+
+      - name: Build the hermetic channel and the test signing key
+        shell: bash
+        run: |
+          set -euo pipefail
+          channel="$RUNNER_TEMP/channel"
+          rm -rf "$channel"
+          mkdir -p "$channel/scripts/lib" "$channel/uv"
+          archive="$(find package -maxdepth 1 -name "demiurgos-app-*-${{ matrix.cell }}.tar.gz" | head -n1)"
+          [ -n "$archive" ] || { echo "no ${{ matrix.cell }} payload archive found" >&2; exit 1; }
+          record="$(find package -maxdepth 1 -name 'version-*.json' | head -n1)"
+          [ -n "$record" ] || { echo "no package version record found" >&2; exit 1; }
+          version="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "$record")"
+          [ -n "$version" ] || { echo "the package record has no version" >&2; exit 1; }
+          cp "$archive" "$channel/"
+          cp scripts/install-demiurgos.sh "$channel/scripts/install-demiurgos.sh"
+          cp scripts/provision-hermes.sh "$channel/scripts/provision-hermes.sh"
+          cp scripts/lib/verify_checksum.sh "$channel/scripts/lib/verify_checksum.sh"
+          runtime="$(find runtime -maxdepth 1 -name 'hermes-runtime-*.tar.gz' | head -n1)"
+          [ -n "$runtime" ] || { echo "no Hermes runtime archive found" >&2; exit 1; }
+          cp "$runtime" "$channel/"
+          uv_local="uv-${{ matrix.uv_target }}-${UV_VERSION}.tar.gz"
+          curl -fsSL --proto '=https' --retry 3 --max-time 300 \
+            -o "$channel/uv/$uv_local" \
+            "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-${{ matrix.uv_target }}.tar.gz"
+          uv_sha="$(sha256sum "$channel/uv/$uv_local" | awk '{print $1}')"
+          printf '%s=%s\n' "${{ matrix.uv_key }}" "$uv_sha" > "$channel/uv-shas.env"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq minisign >/dev/null
+          umask 077
+          minisign -G -W -p "$RUNNER_TEMP/test.pub" -s "$RUNNER_TEMP/test.key" >/dev/null
+          (cd "$channel" && find . -type f ! -name SHA256SUMS ! -name SHA256SUMS.minisig \
+            -printf '%P\0' | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS)
+          minisign -Sm "$channel/SHA256SUMS" -s "$RUNNER_TEMP/test.key" >/dev/null
+          pub_line="$(grep '^RW' "$RUNNER_TEMP/test.pub" | head -n1)"
+          [ -n "$pub_line" ] || { echo "no minisign public key line" >&2; exit 1; }
+          {
+            printf 'DEMIURGOS_TEST_VERSION=%s\n' "$version"
+            printf 'DEMIURGOS_TEST_CHANNEL=%s\n' "$channel"
+            printf 'MINISIGN_PUBKEY=%s\n' "$pub_line"
+          } >> "$GITHUB_ENV"
+          echo "channel ready: $channel (version $version)"
+
+      - name: Install the release at the placeholder template root
+        shell: bash
+        run: |
+          set -euo pipefail
+          channel="$DEMIURGOS_TEST_CHANNEL"
+          version="$DEMIURGOS_TEST_VERSION"
+          root="$RUNNER_TEMP/demiurgos-template"
+          data="$RUNNER_TEMP/template-data"
+          rm -rf "$root" "$data"
+          export DEMIURGOS_HOME="$root"
+          export DEMIURGOS_DATA_ROOT="$data"
+          export DEMIURGOS_VERSION="$version"
+          export DEMIURGOS_URL_BASE="file://$channel"
+          export DEMIURGOS_NO_BROWSER=1
+          unset DEMIURGOS_HERMES_SKIP || true
+          bash "$channel/scripts/install-demiurgos.sh"
+          for req in app python hermes-agent hermes/tools hermes/installs hermes/config.yaml; do
+            [ -e "$root/$req" ] || { echo "template root is missing $req after install" >&2; exit 1; }
+          done
+          echo "OK: template root provisioned at $root for $version"
+
+      - name: Build the single-file installer .run
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$DEMIURGOS_TEST_VERSION"
+          cell="${{ matrix.cell }}"
+          run="Demiurgos-Instalador-${version}-${cell}.run"
+          bash scripts/build-linux-installer.sh \
+            --install-root "$RUNNER_TEMP/demiurgos-template" \
+            --version "$version" \
+            --cell "$cell" \
+            --output "$run"
+          [ -f "$run" ] || { echo "installer .run missing: $run" >&2; exit 1; }
+          size="$(wc -c < "$run" | tr -d '[:space:]')"
+          if [ "$size" -lt 100000000 ]; then
+            echo "installer .run is suspiciously small: $size bytes" >&2
+            exit 1
+          fi
+          [ "$(tail -c 8 "$run")" = "DMGSFX01" ] || {
+            echo "installer .run has no DMGSFX01 footer" >&2
+            exit 1
+          }
+          sha="$(sha256sum "$run" | awk '{print $1}')"
+          printf '%s  %s\n' "$sha" "$run" > "$run.sha256"
+          echo "installer ready: $run ($size bytes, sha256 $sha)"
+
+      - name: Upload the Linux installer artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: linux-installer-${{ matrix.cell }}
+          path: |
+            Demiurgos-Instalador-*-linux-*.run
+            Demiurgos-Instalador-*-linux-*.run.sha256
+          retention-days: 7
+
   publish:
     name: Publish to the public channel
-    needs: [package, hermes-runtime, windows-installer-exe]
+    needs: [package, hermes-runtime, windows-installer-exe, linux-installer-run]
     # TAG GUARD (task 7.5 / 7.7): inert on branches — the dry run never
     # publishes, and no vX.Y.Z tag is pushed until S5b has landed (gate 10).
     if: startsWith(github.ref, 'refs/tags/v')
@@ -798,6 +931,12 @@ jobs:
         with:
           name: windows-installer
           path: installer
+      - name: Download the Linux installer .run artifacts
+        uses: actions/download-artifact@d3f86a1060a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: linux-installer-*
+          merge-multiple: true
+          path: installer-linux
       - name: Guard bilingual release trailers on the tag range
         run: |
           set -euo pipefail
@@ -975,10 +1114,28 @@ jobs:
           cp "$installer_exe" installer/Demiurgos-Instalador.exe
           installer_hash="$(awk '{print $1}' "$installer_sha")"
           printf '%s  Demiurgos-Instalador.exe\n' "$installer_hash" > installer/Demiurgos-Instalador.exe.sha256
+          # Linux single-file installers: the versioned asset name is what the
+          # docs and the website point at (two downloaded versions must stay
+          # distinguishable at a glance); a stable per-cell alias is kept for
+          # compatibility. Both live in the release assets, not the channel
+          # repo (files over 100 MB).
+          linux_assets=()
+          for cell in linux-x86_64 linux-aarch64; do
+            linux_run="installer-linux/Demiurgos-Instalador-${core}-${cell}.run"
+            linux_sha="installer-linux/Demiurgos-Instalador-${core}-${cell}.run.sha256"
+            test -f "$linux_run"
+            test -f "$linux_sha"
+            linux_hash="$(awk '{print $1}' "$linux_sha")"
+            linux_alias="Demiurgos-Instalador-${cell}.run"
+            cp "$linux_run" "installer-linux/${linux_alias}"
+            printf '%s  %s\n' "$linux_hash" "$linux_alias" > "installer-linux/${linux_alias}.sha256"
+            linux_assets+=("../${linux_run}" "../${linux_sha}"
+              "../installer-linux/${linux_alias}" "../installer-linux/${linux_alias}.sha256")
+          done
           cd channel
-          # The official Windows installer .exe lives in the release assets
-          # (the channel repo rejects files over 100 MB); its checksum travels
-          # beside it. Channel files stay for POSIX and compatibility.
+          # The official Windows and Linux installers live in the release
+          # assets (the channel repo rejects files over 100 MB); their checksums
+          # travel beside them. Channel files stay for POSIX and compatibility.
           gh release create --repo "$public_repo" "$tag" \
             demiurgos-app-${core}-* hermes-runtime-*.tar.gz SHA256SUMS SHA256SUMS.minisig version.json uv-shas.env \
             scripts/install-demiurgos.sh scripts/install-demiurgos.ps1 \
@@ -986,6 +1143,7 @@ jobs:
             install.sh install.ps1 install.cmd \
             "../${installer_exe}" "../${installer_sha}" \
             "../installer/Demiurgos-Instalador.exe" "../installer/Demiurgos-Instalador.exe.sha256" \
+            "${linux_assets[@]}" \
             $prerelease_flag \
             --title "Demiurgos ${tag}" \
             --notes-file "$RELEASE_NOTES_FILE"
