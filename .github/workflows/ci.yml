@@ -38,7 +38,8 @@ jobs:
   backend:
     # Task 7.4 — wheels-only uv matrix (no setup-python, no bare pip),
     # mirroring the narrowed support matrix (decision #3579):
-    # Windows amd64; macOS >= 13 arm64; Linux x86_64 / aarch64 glibc >= 2.28.
+    # Windows amd64; Linux x86_64 / aarch64 glibc >= 2.28. macOS is paused
+    # (no test machine; its runner kept blocking releases).
     name: Backend wheels-only (${{ matrix.cell }})
     # The suite includes the POSIX Hermes-absent boot cell, which serves the
     # built SPA at "/" (the launcher hardcodes <app-root>/frontend/dist), so the
@@ -56,9 +57,6 @@ jobs:
             venv_python: .venv/bin/python
           - os: ubuntu-24.04-arm
             cell: linux-aarch64-glibc
-            venv_python: .venv/bin/python
-          - os: macos-15
-            cell: macos-arm64
             venv_python: .venv/bin/python
           - os: windows-latest
             cell: windows-amd64
@@ -131,7 +129,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -264,7 +262,7 @@ jobs:
             src/tools/demiurgos-suite/wiki/tests/test_static_app_serving.py -q
 
   launcher:
-    # Task 7.4 — launcher behaviour matrix on ubuntu / macOS arm64 / Windows.
+    # Task 7.4 — launcher behaviour matrix on ubuntu / Windows (macOS paused).
     name: Launcher (${{ matrix.os }})
     # The POSIX Hermes-absent boot cell serves the built SPA at "/": the launcher
     # hardcodes DEMIURGOS_FRONTEND_DIST="$APP_ROOT/frontend/dist", so the built
@@ -276,12 +274,6 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            venv_python: .venv/bin/python
-            launcher_files: >-
-              src/tools/demiurgos-suite/wiki/tests/test_launcher_portable.py
-              src/tools/demiurgos-suite/wiki/tests/test_launcher_root_propagation.py
-              src/tools/demiurgos-suite/wiki/tests/test_launcher_boot_smoke.py
-          - os: macos-15
             venv_python: .venv/bin/python
             launcher_files: >-
               src/tools/demiurgos-suite/wiki/tests/test_launcher_portable.py

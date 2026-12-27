@@ -114,7 +114,7 @@ Demiurgos corre en tu equipo y se abre en `http://127.0.0.1:8000`. No hay una cu
 
 **Hoy sí.** Wiki y editor con historial y papelera; grafo de entidades y Relaciones y Canon; importador de Word, PDF, Markdown y Notion; Asistente de Demiurgos; creación guiada de personajes; talleres de Mundo, Ideas y Herramientas; captura de ideas por tu bot privado de Telegram; bóveda local; respaldo y restauración; exportación de una ficha o idea a PDF; proveedores de IA locales (Ollama, LM Studio) o remotos compatibles; interfaz en español e inglés; tema claro y oscuro.
 
-**Hoy no.** Colaboración multiusuario; plantillas específicas por sistema de juego; exportación de un mundo entero (la ficha individual sí se exporta a PDF); despliegue remoto o en VPS; macOS Intel, macOS anterior a 13 y Linux musl / Alpine.
+**Hoy no.** Colaboración multiusuario; plantillas específicas por sistema de juego; exportación de un mundo entero (la ficha individual sí se exporta a PDF); despliegue remoto o en VPS; macOS (por ahora sin soporte) y Linux musl / Alpine.
 
 **En evaluación.** Rendimiento del importador con miles de notas y consumo de recursos: todavía no hay mediciones públicas. Las extensiones se priorizan según las peticiones de la comunidad, sin fechas comprometidas.
 
@@ -128,27 +128,29 @@ No. Si ya tienes un flujo que funciona, Demiurgos no te obliga a migrar: tus arc
 
 ## Instalar Demiurgos
 
-Se instala en tu carpeta de usuario y se abre en el navegador. **No necesitas Python, Node ni compilador.** En Windows y Linux la instalación es un único archivo que ya trae todo lo necesario: `.exe` en Windows y `.run` en Linux. No hay que preparar herramientas ni hace falta internet durante la instalación. En macOS hay que preparar una vez `git` (para descargar el asistente) y `minisign` (para verificar la firma de los archivos). El instalador de Demiurgos no pide administrador para instalar; en Windows la primera vez aparece un único aviso de administrador (UAC) solo para activar las rutas largas del sistema, que vienen desactivadas de fábrica.
+Se instala en tu carpeta de usuario y se abre en el navegador. **No necesitas Python, Node ni compilador.** En Windows y Linux la instalación es un único archivo que ya trae todo lo necesario: `.exe` en Windows y `.run` en Linux. No hay que preparar herramientas ni hace falta internet durante la instalación. El instalador de Demiurgos no pide administrador para instalar; en Windows la primera vez aparece un único aviso de administrador (UAC) solo para activar las rutas largas del sistema, que vienen desactivadas de fábrica.
 
-Los instaladores de Windows y Linux y el script de macOS son públicos y legibles: verifican firmas y checksums antes de ejecutar nada.
+Hoy **macOS no está soportado**: no hay una máquina de pruebas disponible y su instalación quedó pausada. El código conserva la rama de macOS, pero no se publican artefactos ni se da soporte.
+
+Los instaladores de Windows y Linux y el script del canal son públicos y legibles: verifican firmas y checksums antes de ejecutar nada.
 
 | Sistema | ¿Funciona? |
 | --- | --- |
 | Windows 10 / 11, 64 bits | Sí |
-| macOS 13 o superior, Apple Silicon (M1/M2/M3…) | Sí |
 | Linux 64 bits (x86_64 o ARM64), glibc 2.28 o superior | Sí |
-| macOS Intel, macOS anterior a 13, Linux musl / Alpine | No |
+| macOS (por ahora sin soporte), Linux musl / Alpine | No |
 
-### 1. Prepara `git` y `minisign` (solo macOS)
+### 1. Prepara `git` y `minisign` (solo ruta por canal)
 
-**Windows y Linux** no necesitan este paso: sus instaladores incluyen todo.
+**Windows y Linux** no necesitan este paso con su instalador: el `.exe` y el `.run` incluyen todo. La ruta por canal (abajo) sí necesita `git` y `minisign`.
 
-**macOS (Apple Silicon, macOS 13 o superior)**
+**Linux (ruta por canal)**
 
 ```bash
-# Si no tienes Homebrew:
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-brew install git minisign
+# Debian / Ubuntu
+sudo apt install git minisign
+# Fedora: sudo dnf install git minisign
+# Arch:   sudo pacman -S git minisign
 ```
 
 ### 2. Instala Demiurgos
@@ -180,7 +182,7 @@ chmod +x Demiurgos-Instalador-<versión>-linux-x86_64.run
 
 En ARM64 usá `Demiurgos-Instalador-<versión>-linux-aarch64.run`. Instala en `~/.demiurgos` (o en la carpeta que indiques con `DEMIURGOS_HOME`) y crea el acceso en el menú de aplicaciones y en el escritorio. Igual que el `.exe`, todavía no tiene firma de código: verificá el SHA-256 publicado (`Demiurgos-Instalador-<versión>-linux-x86_64.run.sha256`) si querés comprobarlo a mano.
 
-**macOS y ruta por canal (Linux/Windows avanzado)**
+**Ruta por canal (Linux/Windows avanzado)**
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/maar1223/demiurgos-releases/main/install.sh | bash
@@ -194,7 +196,6 @@ El instalador por canal verifica las firmas y los checksums antes de ejecutar na
 | --- | --- |
 | **Linux** | Menú de aplicaciones → **Demiurgos**. Se abre el navegador. |
 | **Windows** | Menú Inicio → **Demiurgos**. Se abre el navegador. |
-| **macOS** | Aplicaciones → **Demiurgos** (en `~/Applications`) o el acceso directo del escritorio. Se abre el navegador. |
 
 La aplicación queda en `http://127.0.0.1:8000`; si el navegador no se abre solo, entra a esa dirección a mano.
 
@@ -210,7 +211,7 @@ Al abrirla por primera vez, el **onboarding** te guía para elegir el idioma, la
 **Desinstalar.** Abre **Perfil → Desinstalar** y confirma. El desinstalador detiene la aplicación, desactiva el arranque automático y borra el programa, el estado local, los accesos directos y el menú de inicio. Tus mundos quedan intactos en `Documentos/Demiurgos` por defecto; marca la casilla de borrado de datos (o usa `--delete-data`) solo si quieres borrarlos. También está disponible desde la línea de comandos y, en Windows, en Configuración → Aplicaciones instaladas.
 
 ```bash
-# Linux / macOS
+# Linux
 ~/.demiurgos/current/scripts/start-demiurgos.sh uninstall
 # Sin preguntas: --yes   ·   Borrar también los mundos: --delete-data
 ```
@@ -225,7 +226,7 @@ Si reinstalas después, Demiurgos detecta los mundos que quedaron y te pregunta 
 
 **Cambiar la carpeta de datos.** Usa `--data-root RUTA` al instalar, o el ajuste dentro de la aplicación.
 
-**Si algo falla.** Los registros están en `~/.demiurgos/logs/` (Linux/macOS) o `%LOCALAPPDATA%\Demiurgos\logs\` (Windows). Revisa la [guía de instalación completa](docs/install/ONE_SCREEN_GUIDE.md) y la [matriz de sistemas soportados](docs/install/SUPPORT_MATRIX.md). Para pedir ayuda, en Linux/macOS puedes generar un diagnóstico con `~/.demiurgos/current/scripts/collect-diagnostics.sh`; en Windows, adjunta los registros y usa **Perfil → Reporte de errores** dentro de la aplicación.
+**Si algo falla.** Los registros están en `~/.demiurgos/logs/` (Linux) o `%LOCALAPPDATA%\Demiurgos\logs\` (Windows). Revisa la [guía de instalación completa](docs/install/ONE_SCREEN_GUIDE.md) y la [matriz de sistemas soportados](docs/install/SUPPORT_MATRIX.md). Para pedir ayuda, en Linux puedes generar un diagnóstico con `~/.demiurgos/current/scripts/collect-diagnostics.sh`; en Windows, adjunta los registros y usa **Perfil → Reporte de errores** dentro de la aplicación.
 
 </details>
 

@@ -4,8 +4,10 @@
 
 - **Windows y Linux** usan un único instalador (`.exe` o `.run`) que ya incluye
   todo: no necesitas preparar herramientas ni internet durante la instalación.
-- **macOS** (y la ruta avanzada por canal en Linux/Windows) necesitan una
-  terminal abierta y preparar **`git`** y **`minisign`** una sola vez (abajo).
+- La **ruta avanzada por canal** (Linux) necesita una terminal abierta y
+  preparar **`git`** y **`minisign`** una sola vez (abajo).
+- **macOS no está soportado por ahora**: no hay una máquina de pruebas disponible
+  y su instalación quedó pausada (no se publican artefactos para macOS).
 - **No** hace falta ser administrador para instalar, ni tener Python, ni Node,
   ni compilador. En Windows puede aparecer **un único aviso de administrador**
   la primera vez, solo para activar las rutas largas del sistema.
@@ -14,16 +16,17 @@
   que puedas distinguir dos versiones a simple vista.
 - Sistemas soportados: ver [`SUPPORT_MATRIX.md`](SUPPORT_MATRIX.md).
 
-## Prepara `git` y `minisign` (solo macOS y ruta por canal)
+## Prepara `git` y `minisign` (solo ruta por canal)
 
-**Windows y Linux** no necesitan este paso: sus instaladores incluyen todo.
+**Windows y Linux** no necesitan este paso con su instalador: el `.exe` y el
+`.run` incluyen todo. La ruta por canal (abajo) sí necesita `git` y `minisign`.
 
-**macOS:**
+**Linux (ruta por canal):**
 
 ```bash
-# Si no tienes Homebrew:
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-brew install git minisign
+sudo apt install git minisign      # Debian / Ubuntu
+# Fedora: sudo dnf install git minisign
+# Arch:   sudo pacman -S git minisign
 ```
 
 ## Windows
@@ -72,7 +75,7 @@ la entrada del menú de aplicaciones y el acceso del escritorio. El SHA-256
 publicado viaja al lado de la descarga
 (`Demiurgos-Instalador-<versión>-linux-x86_64.run.sha256`).
 
-## macOS y ruta por canal (avanzada)
+## Ruta por canal (avanzada)
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/maar1223/demiurgos-releases/main/install.sh | bash
@@ -80,11 +83,11 @@ curl -fsSL https://raw.githubusercontent.com/maar1223/demiurgos-releases/main/in
 
 El instalador por canal verifica las firmas y los checksums antes de ejecutar
 nada. En Linux requiere `git` y `minisign`; el `.run` no necesita ninguno de los
-dos. En macOS es la vía oficial actual.
+dos.
 
 ## Se instala aquí
 
-| | Linux / macOS | Windows |
+| | Linux | Windows |
 |---|---|---|
 | Raíz | `~/.demiurgos` | `%LOCALAPPDATA%\Demiurgos` |
 | Versión actual | `~/.demiurgos/current` | `%LOCALAPPDATA%\Demiurgos\current` |
@@ -135,7 +138,7 @@ corriendo, no arranca una segunda instancia.
 ## Si algo falla
 
 1. Mira los registros en `logs/` (arriba). Son permanentes: no se borran solos.
-2. En Linux/macOS, genera un paquete de diagnóstico para pedir ayuda:
+2. En Linux, genera un paquete de diagnóstico para pedir ayuda:
 
    ```bash
    ~/.demiurgos/current/scripts/collect-diagnostics.sh

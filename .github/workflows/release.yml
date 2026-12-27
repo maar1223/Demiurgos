@@ -18,8 +18,10 @@
 # publish + smoke jobs are skipped. The packaging matrix is NOT run on pull
 # requests (Actions-minute cost guard) — ci.yml is the PR gate.
 #
-# Support matrix mirrors decision #3579 (narrowed): Windows amd64; macOS >= 13
-# arm64 (Apple Silicon); Linux x86_64 / aarch64 glibc >= 2.28. Intel macOS,
+# Support matrix mirrors decision #3579 (narrowed): Windows amd64; Linux
+# x86_64 / aarch64 glibc >= 2.28. macOS packaging is paused for now (no test
+# machine available and the macos-15 runner kept blocking releases); the
+# macOS code paths stay in the installers, but no macOS payload is published.
 # musl/Alpine and glibc < 2.28 are NOT supported targets (the installer fails
 # fast with a clear message; ci.yml keeps the documented expected-fail job).
 #
@@ -91,9 +93,6 @@ jobs:
             format: tar.gz
           - os: ubuntu-24.04-arm
             cell: linux-aarch64
-            format: tar.gz
-          - os: macos-15
-            cell: macos-arm64
             format: tar.gz
           - os: windows-latest
             cell: windows-amd64
@@ -213,7 +212,6 @@ jobs:
             '{version: $version,
               artifacts: {($cell): {artifact: $artifact, format: $fmt, sha256: $sha}},
               floors: {windows: "10/11 x86_64",
-                       macos: ">= 13 arm64 (Apple Silicon)",
                        linux: "glibc >= 2.28 (x86_64 / aarch64)"}}' \
             > "version-${cell}.json"
           # (8) self-check: exactly one dist tree and one checksum file per cell
@@ -315,7 +313,6 @@ jobs:
             artifacts = @{ $cell = @{ artifact = $archive; format = $fmt; sha256 = $h } }
             floors   = @{
               windows = '10/11 x86_64'
-              macos   = '>= 13 arm64 (Apple Silicon)'
               linux   = 'glibc >= 2.28 (x86_64 / aarch64)'
             }
           }

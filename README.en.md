@@ -114,7 +114,7 @@ Demiurgos runs on your computer and opens at `http://127.0.0.1:8000`. There is n
 
 **Today yes.** Wiki and editor with history and trash; entity graph and Relationships and Canon; Word, PDF, Markdown and Notion importer; Demiurgos Assistant; guided character creation; World, Ideas and Tools workshops; idea capture through your own private Telegram bot; local vault; backup and restore; export of a single entry or idea to PDF; local AI providers (Ollama, LM Studio) or compatible remote ones; Spanish and English interface; light and dark themes.
 
-**Today no.** Multi-user collaboration; game-system-specific templates; exporting a whole world (a single entry does export to PDF); remote or VPS deployment; Intel Macs, macOS older than 13 and Linux musl / Alpine.
+**Today no.** Multi-user collaboration; game-system-specific templates; exporting a whole world (a single entry does export to PDF); remote or VPS deployment; macOS (unsupported for now) and Linux musl / Alpine.
 
 **Under evaluation.** Importer performance with thousands of notes and resource consumption: there are no public measurements yet. Extensions are prioritized by community requests, with no committed dates.
 
@@ -128,27 +128,29 @@ No. If you already have a workflow that works, Demiurgos does not force you to m
 
 ## Install Demiurgos
 
-It installs into your user folder and opens in the browser. **You do not need Python, Node or a compiler.** On Windows and Linux the install is a single file that already includes everything: `.exe` on Windows and `.run` on Linux. There are no tools to prepare and no internet is needed during the install. On macOS you prepare two tools once: `git` (to download the assistant) and `minisign` (to verify the signature of the files). The Demiurgos installer does not ask for administrator rights to install; on Windows the first time shows a single administrator prompt (UAC) only to enable Windows long paths, which ship disabled by default.
+It installs into your user folder and opens in the browser. **You do not need Python, Node or a compiler.** On Windows and Linux the install is a single file that already includes everything: `.exe` on Windows and `.run` on Linux. There are no tools to prepare and no internet is needed during the install. The Demiurgos installer does not ask for administrator rights to install; on Windows the first time shows a single administrator prompt (UAC) only to enable Windows long paths, which ship disabled by default.
 
-The Windows and Linux installers and the macOS script are public and readable: they verify signatures and checksums before running anything.
+macOS is **not supported for now**: there is no test machine available and its install is paused. The code keeps the macOS branch, but no artifacts are published and no support is offered.
+
+The Windows and Linux installers and the channel script are public and readable: they verify signatures and checksums before running anything.
 
 | System | Works? |
 | --- | --- |
 | Windows 10 / 11, 64-bit | Yes |
-| macOS 13 or newer, Apple Silicon (M1/M2/M3…) | Yes |
 | Linux 64-bit (x86_64 or ARM64), glibc 2.28 or newer | Yes |
-| Intel Mac, macOS older than 13, Linux musl / Alpine | No |
+| macOS (unsupported for now), Linux musl / Alpine | No |
 
-### 1. Prepare `git` and `minisign` (macOS only)
+### 1. Prepare `git` and `minisign` (channel path only)
 
-**Windows and Linux** do not need this step: their installers include everything.
+**Windows and Linux** do not need this step with their installer: the `.exe` and `.run` include everything. The channel path (below) does need `git` and `minisign`.
 
-**macOS (Apple Silicon, macOS 13 or newer)**
+**Linux (channel path)**
 
 ```bash
-# If you do not have Homebrew:
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-brew install git minisign
+# Debian / Ubuntu
+sudo apt install git minisign
+# Fedora: sudo dnf install git minisign
+# Arch:   sudo pacman -S git minisign
 ```
 
 ### 2. Install Demiurgos
@@ -180,7 +182,7 @@ chmod +x Demiurgos-Instalador-<version>-linux-x86_64.run
 
 On ARM64 use `Demiurgos-Instalador-<version>-linux-aarch64.run`. It installs into `~/.demiurgos` (or the folder you set with `DEMIURGOS_HOME`) and creates the applications menu entry and the desktop shortcut. Like the `.exe`, it has no code signature yet: verify the published SHA-256 (`Demiurgos-Instalador-<version>-linux-x86_64.run.sha256`) if you want to check it by hand.
 
-**macOS and the channel path (advanced Linux/Windows)**
+**Channel path (advanced Linux/Windows)**
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/maar1223/demiurgos-releases/main/install.sh | bash
@@ -194,7 +196,6 @@ The channel installer verifies signatures and checksums before running anything.
 | --- | --- |
 | **Linux** | Applications menu → **Demiurgos**. The browser opens. |
 | **Windows** | Start menu → **Demiurgos**. The browser opens. |
-| **macOS** | Applications → **Demiurgos** (in `~/Applications`) or the Desktop shortcut. The browser opens. |
 
 The application is available at `http://127.0.0.1:8000`; if the browser does not open by itself, visit that address manually.
 
@@ -210,7 +211,7 @@ On first launch, the **onboarding** guides you through choosing the language, th
 **Uninstall.** Open **Profile → Uninstall** and confirm. The uninstaller stops the app, disables auto-start and removes the program, local state, shortcuts and Start Menu/desktop entries. Your worlds remain untouched in `Documents/Demiurgos` by default; check the delete-data option (or pass `--delete-data`) only if you want them removed. It is also available from the command line and, on Windows, from Settings → Installed apps.
 
 ```bash
-# Linux / macOS
+# Linux
 ~/.demiurgos/current/scripts/start-demiurgos.sh uninstall
 # Non-interactive: --yes   ·   Also delete your worlds: --delete-data
 ```
@@ -225,7 +226,7 @@ If you reinstall later, Demiurgos detects the worlds left behind and asks whethe
 
 **Change the data folder.** Use `--data-root PATH` during installation, or the setting inside the application.
 
-**If something fails.** Logs live in `~/.demiurgos/logs/` (Linux/macOS) or `%LOCALAPPDATA%\Demiurgos\logs\` (Windows). Check the [full installation guide](docs/install/ONE_SCREEN_GUIDE.md) and the [supported systems matrix](docs/install/SUPPORT_MATRIX.md). For help, Linux/macOS users can generate a diagnostics bundle with `~/.demiurgos/current/scripts/collect-diagnostics.sh`; Windows users can attach the logs and use **Profile → Error report** inside the application.
+**If something fails.** Logs live in `~/.demiurgos/logs/` (Linux) or `%LOCALAPPDATA%\Demiurgos\logs\` (Windows). Check the [full installation guide](docs/install/ONE_SCREEN_GUIDE.md) and the [supported systems matrix](docs/install/SUPPORT_MATRIX.md). For help, Linux users can generate a diagnostics bundle with `~/.demiurgos/current/scripts/collect-diagnostics.sh`; Windows users can attach the logs and use **Profile → Error report** inside the application.
 
 </details>
 

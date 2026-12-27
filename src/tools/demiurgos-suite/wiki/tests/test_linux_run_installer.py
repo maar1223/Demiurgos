@@ -115,6 +115,32 @@ def test_docs_offer_the_linux_run_installer():
         assert "-linux-x86_64.run" in text, name
 
 
+def test_release_and_ci_pause_macos_packaging():
+    release = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    cells = [entry["cell"] for entry in release["jobs"]["package"]["strategy"]["matrix"]["include"]]
+    assert cells == ["linux-x86_64", "linux-aarch64", "windows-amd64"]
+    # No matrix anywhere in CI asks for a macOS runner while support is paused.
+    ci = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    ci_text = yaml.safe_dump(ci["jobs"])
+    assert "macos-15" not in ci_text
+    assert "macos-latest" not in ci_text
+
+
+def test_docs_mark_macos_as_unsupported_for_now():
+    readme_es = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    readme_en = (REPO_ROOT / "README.en.md").read_text(encoding="utf-8")
+    guide = (REPO_ROOT / "docs" / "install" / "ONE_SCREEN_GUIDE.md").read_text(encoding="utf-8")
+    matrix = (REPO_ROOT / "docs" / "install" / "SUPPORT_MATRIX.md").read_text(encoding="utf-8")
+    assert "macOS (por ahora sin soporte)" in readme_es
+    assert "macOS (unsupported for now)" in readme_en
+    assert "macOS no está soportado por ahora" in guide
+    assert "macOS" in matrix and "pausado" in matrix
+    for text in (readme_es, readme_en, guide):
+        assert "brew install git minisign" not in text
+        assert "macOS 13 o superior, Apple Silicon" not in text
+        assert "macOS 13 or newer, Apple Silicon" not in text
+
+
 # ---------------------------------------------------------------------------
 # Hermetic end-to-end: build a .run from a synthetic template and install it.
 # ---------------------------------------------------------------------------
