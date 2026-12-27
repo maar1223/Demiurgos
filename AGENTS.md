@@ -248,6 +248,16 @@ Never delegate because a diff is large or touches many files.
 
 ---
 
+## Cola de pedidos (protocolo)
+
+Protocolo completo: skill `skills/request-queue/SKILL.md`.
+
+- Mientras haya trabajo activo, un bug o cambio nuevo se **encola**, no se ejecuta al recibirlo.
+- Primero se termina el activo (con sus checks); después se toma el siguiente de la cola por orden de llegada.
+- Solo un "hacé esto ahora" explícito del Owner cambia la prioridad; una aclaración del activo se aplica dentro del activo.
+
+---
+
 ## Tools Reference
 
 | Tool | Use |
