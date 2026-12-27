@@ -288,6 +288,7 @@ sys.path.insert(0, sys.argv[1])
 from hermes_profile_config import (
     merge_disabled_toolsets,
     merge_graph_mcp_server,
+    merge_platform_tool_allowlist,
     remove_engram_mcp_server,
 )
 
@@ -295,6 +296,10 @@ config = Path(sys.argv[2])
 merge_graph_mcp_server(config)
 # Research-only assistant (Phase 3 T3.2): no browser automation or desktop control.
 merge_disabled_toolsets(config)
+# Default-deny tool surface per platform: the assistant keeps only web and
+# clarify as built-in toolsets (skills is runtime-gated; product MCP/plugin
+# tools come from Hermes).
+merge_platform_tool_allowlist(config)
 # La memoria del producto es propia; se retira el servidor Engram heredado.
 remove_engram_mcp_server(config)
 PY

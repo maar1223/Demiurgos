@@ -703,10 +703,12 @@ def test_start_scripts_accept_the_pruned_runtime_marker():
 
 def test_installers_disable_browser_and_computer_use_toolsets():
     """Every installer that wires the dedicated profile also disables the
-    toolsets whose binaries the product no longer provisions."""
+    toolsets whose binaries the product no longer provisions, and applies the
+    platform allowlist so the assistant keeps only its product tools."""
     for rel in ("scripts/install-demiurgos.sh", "scripts/install-demiurgos.ps1", "install.sh"):
         text = _text(REPO_ROOT / rel)
         assert "merge_disabled_toolsets" in text, rel
+        assert "merge_platform_tool_allowlist" in text, rel
 
 
 # ---------------------------------------------------------------------------

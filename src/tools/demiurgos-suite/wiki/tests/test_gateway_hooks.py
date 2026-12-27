@@ -443,3 +443,71 @@ def test_capture_adapter_sets_the_single_dm_as_home_channel():
     ).read_text(encoding="utf-8")
     assert "HomeChannel(" in adapter_source
     assert 'getattr(config, "home_channel", None) is None' in adapter_source
+
+
+# -- Product tool allowlist (security cut: no host access from the assistant) --
+
+
+@pytest.mark.parametrize(
+    "tool_name",
+    [
+        "web_search",
+        "web_extract",
+        "skills_list",
+        "skill_view",
+        "clarify",
+        "capture_idea",
+        "tool_search",
+        "tool_describe",
+        "tool_call",
+        "mcp__demiurgos_graph__graph_search",
+        "mcp__demiurgos_graph__graph_read",
+        "mcp__demiurgos_graph__propose_ficha_edit",
+        "graph_search",
+        "propose_ficha_edit",
+    ],
+)
+def test_product_allowlist_allows_the_designed_tools(tool_name):
+    from hermes_gateway_hooks import product_tool_allowlist_veto
+
+    assert product_tool_allowlist_veto(tool_name) is None
+
+
+@pytest.mark.parametrize(
+    "tool_name",
+    [
+        "terminal",
+        "process_manage",
+        "execute_code",
+        "read_file",
+        "write_file",
+        "patch",
+        "search_files",
+        "browser_exec",
+        "computer_use",
+        "delegate_task",
+        "cronjob_manage",
+        "manage_connections",
+        "memory",
+        "todo_list",
+        "session_search",
+        "skill_manage",
+        "mcp__other_server__tool",
+        "unknown_tool",
+        "",
+        None,
+    ],
+)
+def test_product_allowlist_blocks_host_and_unknown_tools(tool_name):
+    from hermes_gateway_hooks import product_tool_allowlist_veto
+
+    result = product_tool_allowlist_veto(tool_name)  # must not raise
+    assert isinstance(result, dict)
+    assert result["action"] == "block"
+    assert isinstance(result.get("message"), str) and result["message"]
+
+
+def test_plugin_registers_the_product_tool_allowlist_hook():
+    text = _PLUGIN.read_text(encoding="utf-8")
+    assert "product_tool_allowlist_veto" in text
+    assert text.count('register_hook("pre_tool_call"') >= 2

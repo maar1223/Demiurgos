@@ -1219,6 +1219,7 @@ sys.path.insert(0, sys.argv[1])
 from hermes_profile_config import (
     merge_disabled_toolsets,
     merge_graph_mcp_server,
+    merge_platform_tool_allowlist,
     merge_plugins_enabled,
     remove_engram_mcp_server,
 )
@@ -1230,6 +1231,10 @@ merge_plugins_enabled(config, "demiurgos-idea-capture")
 # Research-only assistant (Phase 3 T3.2): the installer declines the Chromium
 # and cua-driver packages, so their toolsets must never be offered.
 merge_disabled_toolsets(config)
+# Default-deny tool surface per platform: the assistant keeps only web and
+# clarify as built-in toolsets (skills is runtime-gated; product MCP/plugin
+# tools come from Hermes).
+merge_platform_tool_allowlist(config)
 # The product keeps its own assistant memory; drop the legacy Engram server
 # from profiles written by older installers (idempotent, preserves siblings).
 remove_engram_mcp_server(config)

@@ -448,6 +448,18 @@ def _veto_skill_manage_hook(**kwargs) -> dict | None:
     return skill_manage_veto(str(kwargs.get("tool_name") or ""))
 
 
+def _product_tool_allowlist_hook(**kwargs) -> dict | None:
+    """``pre_tool_call``: block every tool outside the product surface.
+
+    Fail-closed second wall behind the profile config: even if a Hermes update,
+    ``hermes tools`` or a manual config edit re-adds shell/code/filesystem
+    toolsets, the assistant cannot call them.
+    """
+    from hermes_gateway_hooks import product_tool_allowlist_veto
+
+    return product_tool_allowlist_veto(str(kwargs.get("tool_name") or ""))
+
+
 def _invalidate_skills_cache_hook(**kwargs) -> None:
     """``pre_llm_call``: invalidate the skills cache on a marker change only.
 
@@ -528,6 +540,9 @@ def register(ctx) -> None:
     # (plugin not loaded) is fail-open with the documented shell-hook fallback
     # (see hermes_gateway_hooks.py docstring).
     ctx.register_hook("pre_tool_call", _veto_skill_manage_hook)
+    # Fail-closed product surface allowlist (defense in depth over the profile
+    # toolset cut): only product/web/skills/meta tools may be called.
+    ctx.register_hook("pre_tool_call", _product_tool_allowlist_hook)
     ctx.register_hook("pre_llm_call", _invalidate_skills_cache_hook)
 
     if _CAPTURE_MODE == "ai":
