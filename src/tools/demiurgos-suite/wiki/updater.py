@@ -422,7 +422,13 @@ def create_update_router(
             proc = subprocess.Popen(
                 install_argv,
                 start_new_session=True,
-                stdout=subprocess.DEVNULL,
+                # BOTH streams go to the log FILE: PowerShell's installer
+                # reports failures via Write-Host (stdout), so discarding
+                # stdout silently lost the reason an update failed.
+                stdout=(
+                    stderr_target if stderr_target is not None
+                    else subprocess.DEVNULL
+                ),
                 stderr=(
                     stderr_target if stderr_target is not None
                     else subprocess.DEVNULL
