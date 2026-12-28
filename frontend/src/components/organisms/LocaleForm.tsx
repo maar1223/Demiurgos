@@ -6,6 +6,7 @@ import { Button } from "@/components/atoms/Button";
 import { ErrorBanner } from "@/components/organisms/ErrorBanner";
 import { useLocale } from "@/i18n/LocaleProvider";
 import { buildRegionOptions } from "@/lib/regionOptions";
+import { suggestedTimezoneForRegion } from "@/lib/regionTimezones";
 import type { TFunction } from "@/i18n/messages";
 
 const LANGUAGE_OPTIONS = [
@@ -278,13 +279,21 @@ export function LocaleForm({
     </label>
   );
 
+  // Picking a region suggests its primary time zone right away (visible in the
+  // select and overridable — never applied silently, OC3).
+  const handleRegionChange = (value: string) => {
+    setRegion(value);
+    const suggested = suggestedTimezoneForRegion(value);
+    if (suggested) setTimezone(suggested);
+  };
+
   const regionField = (
     <label htmlFor="locale-region" className={fieldClass}>
       {isGrid ? t("locale.regionShort") : t("locale.region")}
       <select
         id="locale-region"
         value={region}
-        onChange={(e) => setRegion(e.target.value)}
+        onChange={(e) => handleRegionChange(e.target.value)}
         className={selectClass}
       >
         <option value="">{t("locale.regionNone")}</option>
