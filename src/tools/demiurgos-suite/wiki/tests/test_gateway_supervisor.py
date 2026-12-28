@@ -58,7 +58,7 @@ class _Child:
 
 def _build(tmp_path, *, codes, max_attempts=3, backoff=(5.0, 15.0, 45.0),
            reset_after=60.0, lifetimes=None, validate=None, clock=None,
-           stop_on_spawn_index=None, sleep_callback=None):
+           stop_on_spawn_index=None, sleep_callback=None, hermes_home=None):
     clock = clock or _Clock()
     lifetimes = lifetimes or [0.0] * len(codes)
     spawns = []
@@ -85,6 +85,7 @@ def _build(tmp_path, *, codes, max_attempts=3, backoff=(5.0, 15.0, 45.0),
         sleep=sleep_callback or sleeps.append,
         clock=clock,
         validate_config=validate,
+        hermes_home=hermes_home,
     )
     return supervisor, spawns, sleeps
 
@@ -331,3 +332,95 @@ def test_process_sigterm_stops_the_child(tmp_path):
     status = read_supervisor_status(tmp_path / "gateway-supervisor.json")
     assert status is not None
     assert status["state"] == "stopped"
+
+
+def test_stop_request_writes_planned_stop_marker_before_terminating(tmp_path):
+    clock = _Clock()
+    hermes_home = tmp_path / "hermes"
+    hermes_home.mkdir()
+    marker_path = hermes_home / ".gateway-planned-stop.json"
+    events = []
+
+    class _MarkerChild(_Child):
+        def terminate(self):
+            events.append(marker_path.is_file())
+            super().terminate()
+
+    child = _MarkerChild(1000, 0, clock=clock)
+
+    def spawn():
+        supervisor.request_stop()
+        return child
+
+    supervisor = GatewaySupervisor(
+        command=["fake-gateway"],
+        child_cwd=tmp_path,
+        status_path=tmp_path / "gateway-supervisor.json",
+        spawn=spawn,
+        sleep=lambda _s: None,
+        clock=clock,
+        hermes_home=hermes_home,
+    )
+
+    assert supervisor.run() == 0
+    assert child.terminated is True
+    # Hermes only treats the SIGTERM as a planned stop when the marker is
+    # already on disk at signal time.
+    assert events == [True]
+    marker = json.loads(marker_path.read_text(encoding="utf-8"))
+    assert marker["target_pid"] == 1000
+    assert marker["stopper_pid"] == os.getpid()
+    assert "written_at" in marker
+
+
+def test_process_sigterm_marks_hermes_planned_stop(tmp_path):
+    if os.name == "nt":  # pragma: no cover - signal semantics differ
+        pytest.skip("POSIX signal test")
+    hermes_home = tmp_path / "hermes"
+    hermes_home.mkdir()
+    command = [
+        sys.executable,
+        "-m",
+        "gateway_supervisor",
+        "--state-dir",
+        str(tmp_path),
+        "--child-cwd",
+        str(tmp_path),
+        "--max-attempts",
+        "3",
+        "--backoff",
+        "0",
+        "--",
+        sys.executable,
+        "-c",
+        "import time; time.sleep(60)",
+    ]
+    env = {
+        **os.environ,
+        "PYTHONPATH": str(_WIKI),
+        "HERMES_HOME": str(hermes_home),
+    }
+    process = subprocess.Popen(
+        command, cwd=str(tmp_path), env=env, stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        deadline = time.time() + 10
+        status = None
+        while time.time() < deadline:
+            status = read_supervisor_status(tmp_path / "gateway-supervisor.json")
+            if status is not None and status["state"] == "running":
+                break
+            time.sleep(0.1)
+        else:
+            pytest.fail("supervisor never reached running")
+        process.terminate()
+        assert process.wait(timeout=15) == 0
+    finally:
+        if process.poll() is None:
+            process.kill()
+    marker_path = hermes_home / ".gateway-planned-stop.json"
+    assert marker_path.is_file()
+    marker = json.loads(marker_path.read_text(encoding="utf-8"))
+    assert marker["target_pid"] == status["gateway_pid"]
+    assert isinstance(marker["target_start_time"], int)

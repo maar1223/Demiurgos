@@ -659,6 +659,37 @@ _kill_supervised_gateway_child() {
     _kill_process "$child"
 }
 
+# Is *pid* a gateway supervisor wrapper (not the Hermes runtime directly)?
+is_gateway_supervisor_pid() {
+    case "$(command_of_pid "$1")" in
+        *"-m gateway_supervisor"*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+# Stop a gateway supervisor without pre-signalling its child. Sending TERM to
+# the whole tree (_kill_descendants) delivers a raw SIGTERM to Hermes BEFORE
+# the supervisor writes the planned-stop marker, so Hermes treats the stop as
+# an unexpected crash and its clean teardown is cut off. The supervisor owns
+# the handshake (marker → SIGTERM child → bounded grace); the launcher waits
+# its window (20 s, above the supervisor's 10 s grace) before escalating.
+_stop_gateway_supervisor() {
+    local supervisor_pid="$1" waited=0
+    kill -TERM "$supervisor_pid" 2>/dev/null || true
+    for _ in {1..100}; do
+        case "$(ps -o stat= -p "$supervisor_pid" 2>/dev/null | tr -d ' ')" in
+            ''|Z*) waited=1; break ;;
+        esac
+        sleep 0.2
+    done
+    if [ "$waited" -eq 0 ]; then
+        kill -KILL "$supervisor_pid" 2>/dev/null || true
+    fi
+    # Defense in depth: a supervisor that died without tearing its child down
+    # (or ignored TERM past the window) must not leave the gateway orphaned.
+    _kill_supervised_gateway_child "$supervisor_pid"
+}
+
 # Parent of *pid* when it is a gateway supervisor wrapper (port-fallback path).
 _gateway_supervisor_of() {
     local pid="$1" parent
@@ -678,6 +709,12 @@ stop_component() {
     file="$(pid_file "$name")"
     if owned_pid "$name"; then
         read -r pid < "$file"
+        if [ "$name" = "gateway" ] && is_gateway_supervisor_pid "$pid"; then
+            _stop_gateway_supervisor "$pid"
+            printf 'Stopped %s (supervisor pid %s)\n' "$name" "$pid"
+            remove_pid_file "$name"
+            return 0
+        fi
         _kill_process "$pid"
         if [ "$name" = "gateway" ]; then
             _kill_supervised_gateway_child "$pid"
@@ -714,7 +751,7 @@ stop_component() {
         supervisor_pid="$(_gateway_supervisor_of "$pid" || true)"
     fi
     if [ -n "$supervisor_pid" ]; then
-        _kill_process "$supervisor_pid"
+        _stop_gateway_supervisor "$supervisor_pid"
         printf 'Stopped %s (pid %s via supervisor %s)\n' "$name" "$pid" "$supervisor_pid"
     else
         _kill_process "$pid"

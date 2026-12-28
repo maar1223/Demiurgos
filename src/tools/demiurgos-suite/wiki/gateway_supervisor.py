@@ -21,6 +21,7 @@ Deliberate limits:
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import signal
 import subprocess
@@ -50,11 +51,55 @@ DEFAULT_BACKOFF = (5.0, 15.0, 45.0)
 DEFAULT_RESET_AFTER_SECONDS = 60.0
 _KILL_SWITCH_VALUES = frozenset({"0", "false", "no", "off"})
 _POLL_SECONDS = 0.2
-#: Must stay BELOW the launcher's own stop window (``_kill_process`` waits ~6 s
-#: before SIGKILL). A gateway that ignores SIGTERM would otherwise outlive the
-#: supervisor: the launcher would kill the supervisor first and reparent the
-#: child, leaving an orphan holding the port (live-verify B1).
-_TERMINATE_GRACE_SECONDS = 3.0
+#: Must stay BELOW the launcher's gateway stop window
+#: (``_stop_gateway_supervisor`` waits ~20 s before SIGKILL). Long enough for
+#: Hermes' clean teardown (~3.5 s idle, longer with in-flight work): killing at
+#: 3 s interrupted teardown and marked the previous gateway life UNCLEANLY.
+#: A gateway that ignores SIGTERM is still killed before the launcher's window.
+_TERMINATE_GRACE_SECONDS = 10.0
+
+#: Hermes treats a bare SIGTERM as an unexpected crash (non-zero exit,
+#: ``gateway_state=running``) unless this planned-stop marker names the child
+#: before the signal arrives (``gateway/status.py``
+#: ``write_planned_stop_marker`` / ``consume_planned_stop_marker_for_self``).
+#: Writing it is what ``hermes gateway stop`` does; the supervisor is the stop
+#: path here, so it owns the same handshake.
+_PLANNED_STOP_MARKER_FILENAME = ".gateway-planned-stop.json"
+
+
+def _process_start_time(pid: int) -> int | None:
+    """Linux start-time fingerprint (field 22 of ``/proc/<pid>/stat``), else None.
+
+    Mirrors Hermes's own PID-reuse guard: Hermes accepts a marker whose
+    ``target_start_time`` is unknown when it cannot read one either, so None is
+    safe on platforms without ``/proc`` (macOS, Windows).
+    """
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_bytes()
+        return int(stat.rsplit(b")", 1)[1].split()[19])
+    except (OSError, IndexError, ValueError):
+        return None
+
+
+def _write_planned_stop_marker(hermes_home: Path, pid: int) -> bool:
+    """Best-effort atomic planned-stop marker for *pid*; never raises."""
+    try:
+        payload = {
+            "target_pid": int(pid),
+            "target_start_time": _process_start_time(int(pid)),
+            "stopper_pid": os.getpid(),
+            "written_at": datetime.now(timezone.utc).isoformat(),
+        }
+        hermes_home.mkdir(parents=True, exist_ok=True)
+        target = hermes_home / _PLANNED_STOP_MARKER_FILENAME
+        staging = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+        staging.write_text(
+            json.dumps(payload, separators=(",", ":")), encoding="utf-8"
+        )
+        os.replace(staging, target)
+        return True
+    except (OSError, TypeError, ValueError):
+        return False
 
 
 def _iso_now() -> str:
@@ -142,10 +187,12 @@ class GatewaySupervisor:
         validate_config: Callable[[], str | None] | None = None,
         stop_event: threading.Event | None = None,
         environ: Mapping[str, str] | None = None,
+        hermes_home: Path | str | None = None,
     ) -> None:
         self.command = list(command)
         self.child_cwd = Path(child_cwd) if child_cwd else None
         self.status_path = Path(status_path)
+        self.hermes_home = Path(hermes_home) if hermes_home else None
         self.max_attempts = max(0, int(max_attempts))
         self.backoff = tuple(float(value) for value in backoff) or (0.0,)
         self.reset_after = max(0.0, float(reset_after))
@@ -262,6 +309,11 @@ class GatewaySupervisor:
         return self._stop.is_set()
 
     def _terminate(self, child: Any) -> None:
+        pid = getattr(child, "pid", None)
+        if self.hermes_home is not None and isinstance(pid, int):
+            # Mark the stop BEFORE the signal: the gateway consumes the marker
+            # synchronously in its SIGTERM handler.
+            _write_planned_stop_marker(self.hermes_home, pid)
         try:
             child.terminate()
         except Exception:  # noqa: BLE001 — best effort
@@ -381,6 +433,7 @@ def main(argv: Sequence[str] | None = None, environ: Mapping[str, str] | None = 
         ),
         validate_config=lambda: validate_runtime_config(hermes_home),
         environ=env,
+        hermes_home=hermes_home or None,
     )
     _install_signal_handlers(supervisor)
     return supervisor.run()

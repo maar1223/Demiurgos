@@ -483,6 +483,46 @@ def merge_platform_disabled(config_path: Path, platform_name: str) -> bool:
     return True
 
 
+def merge_platform_gateway_restart_notification(
+    config_path: Path, platform_name: str, *, enabled: bool = False
+) -> bool:
+    """Ensure ``platforms.<platform_name>.gateway_restart_notification`` is ``enabled``.
+
+    Hermes pings that platform with "⚠️ Hermes is shutting down …" on every
+    gateway stop and "♻️ Gateway online" on start unless this key is false
+    (``gateway/config.py`` ``PlatformConfig.gateway_restart_notification``,
+    documented there as noise on end-user platforms). Demiurgos restarts its
+    own gateway as part of normal launcher work, so the dedicated profile opts
+    out of those pings. Same idempotent-YAML shape as
+    :func:`merge_plugins_enabled`: preserves every sibling key, coerces a
+    non-mapping platform block, and returns True when written, False when the
+    platform already carried the value.
+    """
+    import yaml
+
+    data = {}
+    if config_path.is_file():
+        loaded = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+        if isinstance(loaded, dict):
+            data = loaded
+    platforms = data.get("platforms")
+    if not isinstance(platforms, dict):
+        platforms = {}
+        data["platforms"] = platforms
+    block = platforms.get(platform_name)
+    if not isinstance(block, dict):
+        block = {}
+        platforms[platform_name] = block
+    if block.get("gateway_restart_notification") is enabled:
+        return False
+    block["gateway_restart_notification"] = enabled
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    config_path.write_text(
+        yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8"
+    )
+    return True
+
+
 #: Platform hint written into the Demiurgos-owned Hermes profile for the
 #: ``api_server`` surface. The stock Hermes hint assumes a plain-text renderer
 #: and explicitly forbids markdown, but the Demiurgos chat bubble renders GFM

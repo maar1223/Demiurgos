@@ -453,6 +453,7 @@ sys.path.insert(0, sys.argv[1])
 from hermes_profile_config import (
     merge_disabled_toolsets,
     merge_graph_mcp_server,
+    merge_platform_gateway_restart_notification,
     merge_platform_tool_allowlist,
     merge_plugins_enabled,
     remove_engram_mcp_server,
@@ -460,6 +461,9 @@ from hermes_profile_config import (
 
 config = Path(sys.argv[2])
 merge_graph_mcp_server(config)
+# Launcher restarts are routine: keep Hermes' shutdown/online pings out of
+# the author's messaging bot (telegram) instead of pinging on every stop.
+merge_platform_gateway_restart_notification(config, "telegram", enabled=False)
 # Ideas capture: the gateway only loads project plugins opted in here.
 merge_plugins_enabled(config, "demiurgos-idea-capture")
 # Research-only assistant (Phase 3 T3.2): the installer declines the Chromium
