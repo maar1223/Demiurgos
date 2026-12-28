@@ -1786,16 +1786,6 @@ export default function WorldImporter() {
           ) : (
             <span />
           )}
-          {step === "review" && candidates.length > 0 && (
-            <Button
-              variant="ghost"
-              size="sm"
-              data-testid="review-change-sources"
-              onClick={() => setConfirmChangeSourcesOpen(true)}
-            >
-              {t("importer.changeSources")}
-            </Button>
-          )}
         </div>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
           <h1
@@ -2417,7 +2407,11 @@ export default function WorldImporter() {
                 message={t("importer.empty.noContent")}
               />
               <div className="mt-4 flex flex-wrap gap-2">
-                <Button variant="secondary" onClick={handleChangeSources}>
+                <Button
+                  variant="danger"
+                  data-testid="review-change-sources"
+                  onClick={() => setConfirmChangeSourcesOpen(true)}
+                >
                   <Icon name="chevron-left" size={16} />
                   {t("importer.changeSources")}
                 </Button>
@@ -2820,14 +2814,22 @@ export default function WorldImporter() {
                 </div>
               </details>
 
-              {/* Step navigation only; leaving the flow (Cambiar fuentes)
-                  lives in the header next to the hub link. */}
+              {/* Step navigation; changing the documents to import is a
+                  destructive action pinned at the bottom-left, level with the
+                  forward button, and always goes through the confirmation. */}
               <nav
                 data-testid="review-footer"
                 aria-label={t("importer.review.stage.navAria")}
                 className="mt-4 flex flex-wrap items-center justify-between gap-3"
               >
-                <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="danger"
+                    data-testid="review-change-sources"
+                    onClick={() => setConfirmChangeSourcesOpen(true)}
+                  >
+                    {t("importer.changeSources")}
+                  </Button>
                   {activeStageIndex > 0 && (
                     <Button
                       variant="secondary"

@@ -991,14 +991,13 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     expect(screen.queryByTestId("review-back")).not.toBeInTheDocument();
     expect(screen.getByTestId("authoring-guide")).not.toHaveAttribute("open");
 
-    // The footer is step navigation only; changing sources lives in the
-    // header next to the hub link.
+    // Changing the documents to import is a destructive action pinned at the
+    // bottom-left of the footer, level with the forward button.
     const footer = screen.getByTestId("review-footer");
     expect(within(footer).getByTestId("review-continue")).toBeInTheDocument();
-    expect(
-      within(footer).queryByRole("button", { name: /Cambiar fuentes/ }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByTestId("review-change-sources")).toBeInTheDocument();
+    const changeSources = within(footer).getByTestId("review-change-sources");
+    expect(changeSources).toHaveTextContent("Cambiar Documentos a Importar");
+    expect(changeSources.className).toContain("bg-status-error");
 
     // Continue stays blocked until every flagged ficha has an explicit choice.
     expect(screen.getByTestId("review-continue")).toBeDisabled();
@@ -1045,7 +1044,7 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     fireEvent.click(screen.getByTestId("review-change-sources"));
     let dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent(
-      "Se descarta este análisis y vuelves a elegir las fuentes.",
+      "Se descarta este análisis y todas las decisiones en revisión, y volverás a elegir los documentos a importar. Las fichas en revisión no se importarán.",
     );
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
     expect(cancelImportJob).not.toHaveBeenCalled();
@@ -1053,7 +1052,7 @@ describe("WorldImporter — accessible, preservation-first workflow (slice 3)", 
     fireEvent.click(screen.getByTestId("review-change-sources"));
     dialog = await screen.findByRole("dialog");
     fireEvent.click(
-      within(dialog).getByRole("button", { name: "Cambiar fuentes" }),
+      within(dialog).getByRole("button", { name: "Cambiar Documentos a Importar" }),
     );
     await waitFor(() => {
       expect(cancelImportJob).toHaveBeenCalledWith("mundo", "job1");

@@ -35,6 +35,7 @@ import {
   type Validation,
 } from "@/components/organisms/assistantSettingsShared";
 import { useAppLanguage } from "@/hooks/useAppLanguage";
+import { notifyConfigStatusChanged } from "@/lib/configStatusEvents";
 import type { MessageKey } from "@/i18n/messages";
 
 type Step = "connection" | "models" | "probes";
@@ -339,6 +340,7 @@ export function AssistantSettingsPanel({
       apiKeyValueRef.current = "";
       if (apiKeyInputRef.current) apiKeyInputRef.current.value = "";
       setSaved(true);
+      notifyConfigStatusChanged();
     } catch (cause) {
       setError(errorText(cause, t("assistantSettings.saveError")));
     } finally {

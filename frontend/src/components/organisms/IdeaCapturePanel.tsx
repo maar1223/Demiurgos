@@ -24,6 +24,7 @@ import type {
 } from "@/api/types";
 import { ApiError } from "@/api/types";
 import { useAppLanguage } from "@/hooks/useAppLanguage";
+import { notifyConfigStatusChanged } from "@/lib/configStatusEvents";
 import type { MessageKey } from "@/i18n/messages";
 
 /** Unified session controller surfaced by useAuthSession — passed in so the
@@ -252,6 +253,7 @@ export function IdeaCapturePanel({
       setTokenDraft("");
       setStatus((prev) => (prev ? { ...prev, has_token: true } : prev));
       setTokenMessage(t("ideaCapture.tokenSaved"));
+      notifyConfigStatusChanged();
       // The explicit probe below owns this token-presence transition; mark it
       // so the mount effect does not fire a second probe for the same save.
       tokenWasPresent.current = true;
@@ -282,6 +284,7 @@ export function IdeaCapturePanel({
       // A later re-save is a fresh presence and must probe again.
       tokenWasPresent.current = false;
       setTokenMessage(t("ideaCapture.tokenRemoved"));
+      notifyConfigStatusChanged();
     } catch (cause) {
       setTokenError(errorText(cause, t("ideaCapture.tokenRemoveError")));
     } finally {
@@ -351,6 +354,7 @@ export function IdeaCapturePanel({
       setDiscoverNotice(
         next.message || t("ideaCapture.privateAuthorized"),
       );
+      notifyConfigStatusChanged();
       setDiscoverResult(null);
       // Authorization refreshes the badge: the bot is now genuinely usable.
       void runProbe();
@@ -387,6 +391,7 @@ export function IdeaCapturePanel({
       setDiscoverNotice(
         next.message || t("ideaCapture.groupAuthorized"),
       );
+      notifyConfigStatusChanged();
       setDiscoverResult(null);
       // Group authorization refreshes the badge too.
       void runProbe();
@@ -440,6 +445,7 @@ export function IdeaCapturePanel({
       setStatus(next);
       setSaved(true);
       setFormNotice(t("ideaCapture.configSaved"));
+      notifyConfigStatusChanged();
     } catch (cause) {
       setFormError(errorText(cause, t("ideaCapture.configSaveError")));
     } finally {

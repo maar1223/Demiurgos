@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { Navbar } from "@/components/organisms/Navbar";
@@ -7,6 +7,7 @@ import {
   NAV_LINKS,
 } from "@/lib/constants";
 import { ACTIVE_WORLD_STORAGE_KEY } from "@/lib/currentWorld";
+import { notifyConfigStatusChanged } from "@/lib/configStatusEvents";
 import { tEs } from "@/__tests__/i18nTestUtils";
 import type { WorldInfo } from "@/api/types";
 import { useLocalDevAuth } from "@/hooks/useLocalDevAuth";
@@ -445,6 +446,57 @@ describe("Navbar", () => {
 
     const pill = await screen.findByTestId("config-status-pill");
     expect(pill).toHaveTextContent(tEs("nav.configPill.complete"));
+  });
+
+  it("refreshes the configuration-status pill when a configuration section reports a save", async () => {
+    (getOnboardingStatus as Mock).mockResolvedValue({ completed: true });
+    (getReadiness as Mock)
+      .mockResolvedValueOnce({
+        cards: { assistant: "pending", telegram: "pending", backup: "pending" },
+      })
+      .mockResolvedValue({
+        cards: { assistant: "configured", telegram: "pending", backup: "pending" },
+      });
+    renderNavbar({ worlds }, "/wiki");
+
+    const pill = await screen.findByTestId("config-status-pill");
+    expect(pill).toHaveTextContent(
+      tEs("nav.configPill.pendingMany", { count: 3 }),
+    );
+
+    act(() => {
+      notifyConfigStatusChanged();
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("config-status-pill")).toHaveTextContent(
+        tEs("nav.configPill.pendingMany", { count: 2 }),
+      ),
+    );
+  });
+
+  it("refreshes the configuration-status pill on the next route after configuring a capability", async () => {
+    (getOnboardingStatus as Mock).mockResolvedValue({ completed: true });
+    (getReadiness as Mock)
+      .mockResolvedValueOnce({
+        cards: { assistant: "pending", telegram: "pending", backup: "configured" },
+      })
+      .mockResolvedValue({
+        cards: { assistant: "configured", telegram: "pending", backup: "configured" },
+      });
+    const user = userEvent.setup();
+    renderNavbar({ worlds }, "/perfil");
+
+    const pill = await screen.findByTestId("config-status-pill");
+    expect(pill).toHaveTextContent(
+      tEs("nav.configPill.pendingMany", { count: 2 }),
+    );
+
+    await user.click(screen.getByRole("button", { name: "Taller de Mundo" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("config-status-pill")).toHaveTextContent(
+        tEs("nav.configPill.pendingOne"),
+      ),
+    );
   });
 
   it("hides the configuration pill when onboarding is not completed", async () => {
