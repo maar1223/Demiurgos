@@ -114,6 +114,19 @@ def test_windows_verifier_provisions_pinned_minisign_for_in_app_updates():
     assert "Get-Command minisign" in text
 
 
+def test_posix_verifier_provisions_pinned_minisign_for_in_app_updates():
+    """Linux .run parity: the POSIX verifier finds a tools/minisign copy or
+    downloads the pinned official Linux build (x86_64 or aarch64)."""
+    text = (REPO_ROOT / "scripts" / "lib" / "verify_checksum.sh").read_text(
+        encoding="utf-8"
+    )
+    assert "minisign-0.12-linux.tar.gz" in text
+    assert "9a599b48ba6eb7b1e80f12f36b94ceca7c00b7a5173c95c3efc88d9822957e73" in text
+    assert "tools/minisign/minisign" in text
+    assert "_find_minisign" in text and "_install_minisign" in text
+    assert "aarch64" in text
+
+
 def test_update_apply_captures_installer_stdout_into_the_log():
     text = (REPO_ROOT / "src" / "tools" / "demiurgos-suite" / "wiki" / "updater.py").read_text(
         encoding="utf-8"
