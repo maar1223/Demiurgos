@@ -1,5 +1,6 @@
 import { Icon } from "@/components/atoms/Icon";
 import { useAppLanguage } from "@/hooks/useAppLanguage";
+import { useTheme } from "@/hooks/useTheme";
 import { cn } from "@/lib/utils";
 
 export type RailItemState = "done" | "current" | "todo" | "configured";
@@ -31,6 +32,7 @@ export interface OnboardingRailProps {
  */
 export function OnboardingRail({ label, sub, percent, groups }: OnboardingRailProps) {
   const { t } = useAppLanguage();
+  const { resolvedTheme } = useTheme();
   return (
     <aside
       aria-label={t("onboarding.rail.aria")}
@@ -39,10 +41,13 @@ export function OnboardingRail({ label, sub, percent, groups }: OnboardingRailPr
         "md:sticky md:top-0 md:h-screen md:gap-6 md:overflow-y-auto md:border-b-0 md:border-r md:px-5 md:py-6",
       )}
     >
-      <div className="flex items-center gap-3">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-action/40 bg-action/10 text-action">
-          <Icon name="demiurgos" size={20} />
-        </span>
+      <div className="flex items-center gap-2.5">
+        <img
+          src={resolvedTheme === "dark" ? "/favicon-dark.svg" : "/favicon-light.svg"}
+          alt=""
+          aria-hidden="true"
+          className="h-10 w-10 shrink-0"
+        />
         <div>
           <div className="font-heading text-h4 font-bold leading-tight text-primary">
             Demiurgos
