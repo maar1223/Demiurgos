@@ -317,3 +317,35 @@ def test_portable_launcher_sourcing_exposes_app_root_and_interpreter():
         "sourcing the launcher changed <app_root>/logs existence "
         f"(before={existed_before}, after={exists_after})"
     )
+
+
+@pytest.mark.skipif(
+    os.name == "nt" or shutil.which("bash") is None,
+    reason="POSIX-bash sourcing probe: on Windows a bare `bash` is the WSL stub",
+)
+def test_portable_launcher_normalizes_resolved_version_path_to_current(tmp_path):
+    """Started as app/<version>/scripts/... it still behaves as current.
+
+    Some launchers resolve the `current` symlink before running the script;
+    without normalization INSTALL_ROOT became app/<version>, the log dir moved
+    inside the version tree and DEMIURGOS_APP_VERSION was never exported, so
+    the API reported 0.0.0-dev and the updater offered the same release again.
+    """
+    version_dir = tmp_path / "app" / "0.3.0"
+    (version_dir / "scripts").mkdir(parents=True)
+    launcher = version_dir / "scripts" / "start-demiurgos.sh"
+    shutil.copy2(PORTABLE_LAUNCHER, launcher)
+    (tmp_path / "current").symlink_to(Path("app") / "0.3.0", target_is_directory=True)
+    probe = (
+        'source "$1" __probe__ || true; '
+        'printf %s "${APP_ROOT:-UNSET}|${INSTALL_ROOT:-UNSET}"'
+    )
+    result = subprocess.run(
+        ["bash", "-c", probe, "bash", str(launcher)],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env={"HOME": str(tmp_path), "PATH": os.environ.get("PATH", "/usr/bin:/bin")},
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == f"{tmp_path / 'current'}|{tmp_path}"

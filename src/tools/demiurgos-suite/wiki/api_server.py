@@ -898,6 +898,14 @@ def _app_version() -> str:
             _layout_target = _CODE_ROOT.resolve()    # <install_root>/app/<version>
             if _layout_target.parent.name == "app":
                 return _layout_target.name
+        elif _CODE_ROOT.parent.name == "app":
+            # Installed layout after ``__file__`` resolved the ``current``
+            # junction/symlink: ``_CODE_ROOT`` already IS ``app/<version>``
+            # (the same resolved shape ``_install_root`` accepts). Without this
+            # branch the version degraded to ``0.0.0-dev`` whenever the launcher
+            # env was absent, and the updater offered the release forever.
+            if _CODE_ROOT.name:
+                return _CODE_ROOT.name
     except OSError:
         pass
     # Dev fallback (source checkout, never the deployed identity).

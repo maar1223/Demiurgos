@@ -63,6 +63,18 @@ if ((Split-Path -Leaf $scriptDir) -eq "scripts") {
     $appRoot = $scriptDir
 }
 
+# A launcher invoked through the resolved version tree
+# (<install_root>\app\<version>\scripts) still belongs to the installed
+# layout: normalize appRoot back to <install_root>\current so the install root
+# and the runtime version identity stay correct regardless of how it started.
+$installedParent = Split-Path -Parent $appRoot
+if ((Split-Path -Leaf $installedParent) -eq "app") {
+    $normalizedRoot = Split-Path -Parent $installedParent
+    if (Test-Path -LiteralPath (Join-Path $normalizedRoot "current\scripts\start-demiurgos.ps1") -PathType Leaf) {
+        $appRoot = Join-Path $normalizedRoot "current"
+    }
+}
+
 # Install root: $env:DEMIURGOS_HOME override -> the parent of `current` in the
 # installed layout -> the checkout root in dev.
 if ($env:DEMIURGOS_HOME) {
