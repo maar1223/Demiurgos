@@ -852,7 +852,12 @@ def parse_frontmatter_response(raw: str) -> dict[str, dict[str, Any]]:
 
 
 def _fallback_frontmatter(candidate: Candidate) -> FrontmatterCandidate:
-    """Reviewable fallback frontmatter for a candidate that failed enrichment."""
+    """Reviewable fallback frontmatter for a candidate that failed enrichment.
+
+    ``type`` starts None so the doc-wide recovery still sees this ficha as
+    undetermined; the final recovery pass fills the section-default type
+    (``_apply_section_default_types``).
+    """
     return FrontmatterCandidate(
         title=candidate.display_title or candidate.normalized_identity,
         type=None,
@@ -860,6 +865,34 @@ def _fallback_frontmatter(candidate: Candidate) -> FrontmatterCandidate:
         relaciones=[],
         state=FrontmatterState.FALLBACK,
     )
+
+
+def _apply_section_default_types(candidates: list[Candidate]) -> list[Candidate]:
+    """Ensure every frontmatter has a non-empty type (section heuristic).
+
+    Keeps the original state (FALLBACK/MANUAL); only fills a missing type so
+    the OKF file is always indexed by the graph even when the assistant did
+    not provide metadata.
+    """
+    out: list[Candidate] = []
+    for c in candidates:
+        fm = c.frontmatter
+        if fm is None:
+            fm = FrontmatterCandidate(
+                title=c.display_title or c.normalized_identity,
+                type=_default_type_by_section(c),
+                description="",
+                relaciones=[],
+                state=FrontmatterState.FALLBACK,
+            )
+            out.append(_copy_candidate(c, frontmatter=fm))
+        elif not fm.type:
+            patched = fm.model_copy(
+                update={"type": _default_type_by_section(c)})
+            out.append(c.model_copy(update={"frontmatter": patched}))
+        else:
+            out.append(c)
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -1260,7 +1293,10 @@ def _recover_types_document_wide(
                     if c.summary and (
                         c.frontmatter is None or not (c.frontmatter.type))]
     if not undetermined:
-        return candidates
+        # No ficha is recoverable through the model (e.g. assistant outage
+        # left every summary empty), but every ficha still gets the section
+        # default type so the graph indexes it instead of dropping the import.
+        return _apply_section_default_types(candidates)
     context_all = [c for c in candidates if c.summary]
 
     # Parallelism: the doc-wide recovery is read-only over SHARED context (all
@@ -1875,15 +1911,20 @@ def analyze_ficha_funnel(
     if hermes_runner is None or not candidates:
         # Enrichment not requested: leave candidates reviewable with a manual
         # frontmatter (guaranteeing frontmatter is never None after analysis).
+        # Still fill the section-default type and deterministic grounded
+        # relations so the imported fichas are indexed by the graph even when
+        # the assistant is not used.
         out: list[Candidate] = []
         for c in candidates:
             if c.frontmatter is None:
                 c = _copy_candidate(c, frontmatter=FrontmatterCandidate(
                     title=c.display_title or c.normalized_identity,
-                    type=None, description="", relaciones=[],
+                    type=_default_type_by_section(c), description="",
+                    relaciones=[],
                     state=FrontmatterState.MANUAL))
             out.append(c)
-        return out
+        return _apply_grounded_relations(
+            out, list(candidates), list(world_entities or ()))
     base_session_id = f"import-funnel:{candidates[0].job_id}"
     prov = dict(provenance or _default_provenance())
     # Enrichment WAS attempted: any candidate that ends up without generated
