@@ -452,15 +452,15 @@ describe("Navbar", () => {
     expect(screen.getByTestId("path")).toHaveTextContent("/onboarding?resumen=1");
   });
 
-  it("shows the complete configuration pill when every optional capability is configured", async () => {
+  it("hides the configuration pill once every optional capability is configured", async () => {
     (getOnboardingStatus as Mock).mockResolvedValue({ completed: true });
     (getReadiness as Mock).mockResolvedValue({
       cards: { assistant: "configured", telegram: "configured", backup: "configured" },
     });
     renderNavbar({ worlds }, "/wiki");
 
-    const pill = await screen.findByTestId("config-status-pill");
-    expect(pill).toHaveTextContent(tEs("nav.configPill.complete"));
+    await waitFor(() => expect(getReadiness).toHaveBeenCalled());
+    expect(screen.queryByTestId("config-status-pill")).not.toBeInTheDocument();
   });
 
   it("refreshes the configuration-status pill when a configuration section reports a save", async () => {

@@ -65,19 +65,18 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
   const themeIcon: IconName = resolvedTheme === "dark" ? "moon" : "sun";
   const themeLabel = resolvedTheme === "dark" ? t("nav.theme.dark") : t("nav.theme.light");
   const configStatus = useConfigurationStatus();
-  const configPillLabel = configStatus
-    ? configStatus.pending === 0
-      ? t("nav.configPill.complete")
-      : configStatus.pending === 1
-        ? t("nav.configPill.pendingOne")
-        : t("nav.configPill.pendingMany", { count: configStatus.pending })
+  // The pill is a reminder of what is still pending; once everything is
+  // configured it stays hidden (no redundant "setup complete" chrome).
+  const hasPendingConfig = Boolean(configStatus && configStatus.pending > 0);
+  const configPillLabel = hasPendingConfig && configStatus
+    ? configStatus.pending === 1
+      ? t("nav.configPill.pendingOne")
+      : t("nav.configPill.pendingMany", { count: configStatus.pending })
     : null;
-  const configPillDetail = configStatus
-    ? configStatus.pending === 0
-      ? t("nav.configPill.complete")
-      : configStatus.pending === 1
-        ? t("nav.configPill.detailPendingOne")
-        : t("nav.configPill.detailPendingMany", { count: configStatus.pending })
+  const configPillDetail = hasPendingConfig && configStatus
+    ? configStatus.pending === 1
+      ? t("nav.configPill.detailPendingOne")
+      : t("nav.configPill.detailPendingMany", { count: configStatus.pending })
     : null;
   const [worlds, setWorlds] = useState<WorldInfo[]>(worldsProp);
   const [creatingWorld, setCreatingWorld] = useState(false);
@@ -629,26 +628,21 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
           />
           <UpdateChip />
 
-          {/* Configuration-status pill: only when onboarding is complete and
-              readiness is available; clicking opens the onboarding summary. */}
-          {configStatus && configPillLabel && (
+          {/* Configuration-status pill: only while optional capabilities are
+              still pending; clicking opens the onboarding summary. Hidden
+              once everything is configured. */}
+          {hasPendingConfig && configStatus && configPillLabel && (
             <button
               type="button"
               onClick={() => navigate("/onboarding?resumen=1")}
               aria-label={`${t("nav.configPill.aria")}: ${configPillDetail}`}
               title={`${configPillDetail} · ${t("nav.configPill.title")}`}
               data-testid="config-status-pill"
-              className={`hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors lg:inline-flex ${
-                configStatus.pending > 0
-                  ? "border-action/40 bg-action/10 text-action hover:border-action"
-                  : "border-status-success bg-status-success/10 text-status-success"
-              }`}
+              className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-action/40 bg-action/10 px-3 py-1.5 text-xs font-semibold text-action transition-colors hover:border-action lg:inline-flex"
             >
               <span
                 aria-hidden="true"
-                className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                  configStatus.pending > 0 ? "bg-action" : "bg-status-success"
-                }`}
+                className="h-1.5 w-1.5 shrink-0 rounded-full bg-action"
               />
               {configPillLabel}
             </button>
