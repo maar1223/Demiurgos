@@ -282,7 +282,7 @@ export default function ConflictsPanel({ mundo }: ConflictsPanelProps) {
             {conflict.decision === "structural" ? (
               <span
                 data-testid="structural-badge"
-                className="mt-1 inline-block rounded bg-danger/10 px-2 py-0.5 text-small font-medium text-danger"
+                className="mt-1 inline-block rounded bg-status-error/10 px-2 py-0.5 text-small font-medium text-status-error"
               >
                 {t("relaciones.conflictos.decision.structuralBadge")}
               </span>
@@ -450,7 +450,7 @@ export default function ConflictsPanel({ mundo }: ConflictsPanelProps) {
   if (loadError) {
     return (
       <div className="flex flex-col items-start gap-3">
-        <p role="alert" className="text-small text-danger">
+        <p role="alert" className="text-small text-status-error">
           {loadError}
         </p>
         <button
@@ -493,7 +493,7 @@ export default function ConflictsPanel({ mundo }: ConflictsPanelProps) {
       </div>
 
       {actionError ? (
-        <p role="alert" className="text-small text-danger">
+        <p role="alert" className="text-small text-status-error">
           {actionError}
         </p>
       ) : null}

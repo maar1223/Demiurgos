@@ -333,7 +333,7 @@ function LinkList({
                   aria-label={t("nodeInspector.removeRelation")}
                   title={t("nodeInspector.removeRelation")}
                   onClick={() => onRemove(entry.key!)}
-                  className="ml-1 rounded px-1 text-muted transition-colors hover:text-danger"
+                  className="ml-1 rounded px-1 text-muted transition-colors hover:text-status-error"
                 >
                   ×
                 </button>

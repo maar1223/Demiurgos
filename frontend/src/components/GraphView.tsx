@@ -385,7 +385,7 @@ function GraphNode({ id, data }: NodeProps<GraphNodeType>) {
           <span
             data-testid="graph-node-conflict"
             aria-label="conflict"
-            className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-danger"
+            className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-status-error"
           />
         ) : null}
         <Handle
@@ -450,7 +450,7 @@ function GraphNode({ id, data }: NodeProps<GraphNodeType>) {
           <span
             data-testid="graph-node-conflict"
             aria-label={data.conflictLabel}
-            className="ml-1 h-1.5 w-1.5 shrink-0 rounded-full bg-danger"
+            className="ml-1 h-1.5 w-1.5 shrink-0 rounded-full bg-status-error"
           />
         ) : null}
       </div>

@@ -193,7 +193,7 @@ export function MoveContentDialog({
           </p>
           <div className="h-2 w-full rounded bg-surface-raised">
             <div
-              className="h-2 rounded bg-accent"
+              className="h-2 rounded bg-action"
               style={{ width: `${progress}%` }}
               data-testid="content-move-bar"
             />
@@ -222,7 +222,7 @@ export function MoveContentDialog({
       )}
 
       {job && (job.state === "failed" || job.state === "cancelled") && (
-        <p className="mt-3 text-small text-danger" role="alert" data-testid="content-move-failed">
+        <p className="mt-3 text-small text-status-error" role="alert" data-testid="content-move-failed">
           {job.error ?? t("content.move.cancelled")}
         </p>
       )}

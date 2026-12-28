@@ -22,10 +22,10 @@ export function BackendOfflineOverlay() {
       aria-labelledby="backend-offline-title"
       className="fixed inset-0 z-[1000] flex items-center justify-center bg-surface/95 backdrop-blur-sm"
     >
-      <div className="mx-4 w-full max-w-md rounded-lg border border-border bg-surface-raised p-6 text-center shadow-xl">
+      <div className="mx-4 w-full max-w-md rounded-lg border border-edge bg-surface-raised p-6 text-center shadow-xl">
         <h2
           id="backend-offline-title"
-          className="text-lg font-semibold text-foreground"
+          className="text-lg font-semibold text-primary"
         >
           {t("app.backendDown.title")}
         </h2>
@@ -33,7 +33,7 @@ export function BackendOfflineOverlay() {
         <button
           type="button"
           onClick={retry}
-          className="mt-5 w-full rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-foreground hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-accent"
+          className="mt-5 w-full rounded-md bg-action px-4 py-2 text-sm font-medium text-action-text hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-action"
         >
           {t("app.backendDown.retry")}
         </button>

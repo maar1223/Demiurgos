@@ -80,7 +80,7 @@ export function FolderSuggestions({
         </button>
       )}
       {error && (
-        <p className="text-small text-danger" role="alert" data-testid="content-folder-dialog-error">
+        <p className="text-small text-status-error" role="alert" data-testid="content-folder-dialog-error">
           {error}
         </p>
       )}
