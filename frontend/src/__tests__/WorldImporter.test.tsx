@@ -1775,6 +1775,43 @@ describe("WorldImporter — history + recovery (slice 2)", () => {
     expect(screen.getAllByText(/hermes-gateway/).length).toBeGreaterThan(0);
   });
 
+  it("does not offer approve/reject decisions for funnel-generated metadata suggestions", async () => {
+    const enriched: ImportCandidate = candidate({
+      frontmatter: {
+        title: "Planos",
+        type: "concepto",
+        description: "Ciudad alta",
+        relaciones: [],
+        state: "generated",
+      },
+      enrichment_json: [
+        classificationSuggestion({ id: "cls-auto" }),
+        relationshipSuggestion({ id: "rel-auto" }),
+      ],
+      enrichment_status: "ok",
+    });
+    mockAnalyzeWithEnrichment([enriched]);
+
+    renderImporter();
+    await screen.findByRole("heading", { name: "Importar contenido" });
+    const input = screen.getByLabelText("Selección de fuentes");
+    fireEvent.change(input, { target: { files: [new File(["abc"], "planos.md")] } });
+    fireEvent.click(screen.getByRole("button", { name: /Analizar/ }));
+    await screen.findByRole("heading", { name: tEs("importer.heading.review") });
+
+    // Suggestions remain visible as assistant context, but the automatic
+    // frontmatter already carries the decision, so no dead buttons appear.
+    expect(screen.getByTestId("suggestion-cls-auto")).toBeInTheDocument();
+    expect(screen.getByTestId("suggestion-rel-auto")).toBeInTheDocument();
+    expect(screen.queryByTestId("suggestion-approve-cls-auto")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("suggestion-reject-cls-auto")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("suggestion-approve-rel-auto")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("suggestion-reject-rel-auto")).not.toBeInTheDocument();
+    expect(
+      screen.getByText(tEs("importer.candidate.textSuggestionsIntroAuto")),
+    ).toBeInTheDocument();
+  });
+
   it("renders relationship suggestions with the readable name, not the hex id (target_name primary)", async () => {
     const enriched: ImportCandidate = candidate({
       enrichment_json: [

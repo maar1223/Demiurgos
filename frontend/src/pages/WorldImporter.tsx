@@ -3013,6 +3013,12 @@ function CandidateCard({
     (s): s is Exclude<ImportSuggestion, VisionSuggestion & { __type__: "vision" }> =>
       s.__type__ !== "vision",
   );
+  // Funnel candidates (generated/fallback) materialize the proposed metadata
+  // from ``candidate.frontmatter``; text/relationship suggestions are advisory
+  // and their approve/reject IDs are ignored by execute. Offering buttons for
+  // them would be a dead decision. Legacy/manual candidates keep the controls.
+  const readonlyTextSuggestions =
+    candidate.frontmatter !== null && candidate.frontmatter.state !== "manual";
   // Importador-auto-frontmatter (Phase 4) — analyzed metadata for the ficha.
   const fmBadge = candidate.frontmatter
     ? frontmatterStateBadge(candidate.frontmatter.state)
@@ -3458,7 +3464,11 @@ function CandidateCard({
         {textSuggestions.length > 0 && (
           <div className="mt-3" data-testid={`suggestions-${candidate.candidate_id}`}>
             <p className="text-xs text-muted">
-              {t("importer.candidate.textSuggestionsIntro")}
+              {t(
+                readonlyTextSuggestions
+                  ? "importer.candidate.textSuggestionsIntroAuto"
+                  : "importer.candidate.textSuggestionsIntro",
+              )}
             </p>
             <ul className="mt-2 flex flex-col gap-2">
               {textSuggestions.map((suggestion) => (
@@ -3470,6 +3480,7 @@ function CandidateCard({
                     suggestionDecisions.get(suggestion.id) ?? null
                   }
                   busy={decidingSuggestionId === suggestion.id}
+                  readOnly={readonlyTextSuggestions}
                   onDecision={onSuggestionDecision}
                 />
               ))}
@@ -3678,12 +3689,14 @@ function SuggestionCard({
   suggestion,
   decision,
   busy,
+  readOnly = false,
   onDecision,
 }: {
   candidateId: string;
   suggestion: ImportSuggestion;
   decision: "approved" | "rejected" | null;
   busy: boolean;
+  readOnly?: boolean;
   onDecision: (
     candidateId: string,
     suggestionId: string,
@@ -3752,32 +3765,34 @@ function SuggestionCard({
           {t("importer.suggestion.origin", { provider: providerLabel })}
           {modelLabel && ` · ${modelLabel}`}
         </span>
-        <div className="flex gap-2">
-          <Button
-            variant={decision === "approved" ? "primary" : "secondary"}
-            size="sm"
-            disabled={busy || decision === "approved"}
-            onClick={() => onDecision(candidateId, suggestion.id, "approve")}
-            aria-label={t("importer.suggestion.approveAria", { id: suggestion.id })}
-            data-testid={`suggestion-approve-${suggestion.id}`}
-          >
-            <Icon name="check" size={14} />
-            {t("importer.suggestion.approve")}
-          </Button>
-          <Button
-            variant={decision === "rejected" ? "primary" : "ghost"}
-            size="sm"
-            disabled={busy || decision === "rejected"}
-            onClick={() => onDecision(candidateId, suggestion.id, "reject")}
-            aria-label={t("importer.suggestion.rejectAria", { id: suggestion.id })}
-            data-testid={`suggestion-reject-${suggestion.id}`}
-          >
-            <Icon name="close" size={14} />
-            {t("importer.suggestion.reject")}
-          </Button>
-        </div>
+        {!readOnly && (
+          <div className="flex gap-2">
+            <Button
+              variant={decision === "approved" ? "primary" : "secondary"}
+              size="sm"
+              disabled={busy || decision === "approved"}
+              onClick={() => onDecision(candidateId, suggestion.id, "approve")}
+              aria-label={t("importer.suggestion.approveAria", { id: suggestion.id })}
+              data-testid={`suggestion-approve-${suggestion.id}`}
+            >
+              <Icon name="check" size={14} />
+              {t("importer.suggestion.approve")}
+            </Button>
+            <Button
+              variant={decision === "rejected" ? "primary" : "ghost"}
+              size="sm"
+              disabled={busy || decision === "rejected"}
+              onClick={() => onDecision(candidateId, suggestion.id, "reject")}
+              aria-label={t("importer.suggestion.rejectAria", { id: suggestion.id })}
+              data-testid={`suggestion-reject-${suggestion.id}`}
+            >
+              <Icon name="close" size={14} />
+              {t("importer.suggestion.reject")}
+            </Button>
+          </div>
+        )}
       </div>
-      {decision === "rejected" && (
+      {!readOnly && decision === "rejected" && (
         <p className="text-xs text-muted">
           {t("importer.suggestion.rejected")}
         </p>
