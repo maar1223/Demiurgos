@@ -540,6 +540,45 @@ def test_merge_platform_disabled_preserves_siblings(tmp_path):
     assert data["model"] == "test-model"
 
 
+def test_merge_platform_gateway_restart_notification_disables_and_is_idempotent(tmp_path):
+    """The dedicated profile opts out of Hermes' shutdown/online pings once."""
+    from hermes_profile_config import merge_platform_gateway_restart_notification
+
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        textwrap.dedent(
+            """\
+            model: test-model
+            platforms:
+              telegram:
+                extra:
+                  command_menu:
+                    max_commands: 4
+            """
+        ),
+        encoding="utf-8",
+    )
+
+    assert (
+        merge_platform_gateway_restart_notification(
+            config, "telegram", enabled=False
+        )
+        is True
+    )
+    before = config.read_bytes()
+    assert (
+        merge_platform_gateway_restart_notification(
+            config, "telegram", enabled=False
+        )
+        is False
+    )
+    assert config.read_bytes() == before
+    data = _read_yaml(config)
+    assert data["platforms"]["telegram"]["gateway_restart_notification"] is False
+    assert data["platforms"]["telegram"]["extra"]["command_menu"]["max_commands"] == 4
+    assert data["model"] == "test-model"
+
+
 def test_provision_sets_logging_level_debug(tmp_path):
     """Spec REQ-LPH-8: provisioning writes ``logging.level: DEBUG`` so the
     gateway's ``registered hook:`` lines land in the dedicated profile's log."""
