@@ -21,7 +21,7 @@ the one allowed deletion verb — removes only the snapshot ids it is given.
 **Name safety (REQ-BE-9, WU-6b).** Every caller-supplied relative path is
 NFC-normalized and validated BEFORE anything is published: a traversal
 component, an absolute path, a Windows reserved name (with or without an
-extension), a trailing dot/space, an over-long component (>200) or path (>240),
+extension), a trailing dot/space, an over-long component (>200) or path (>1000),
 and a collision between two distinct sources that normalize to one path are all
 rejected with :class:`TransportError` naming the offender — so a rejected batch
 publishes nothing and never leaves a partial tree. The same gate guards every
@@ -71,8 +71,13 @@ _WINDOWS_RESERVED_NAMES = frozenset(
 #: A Windows drive-qualified path ("C:", "C:\\x") — an absolute staged path.
 _WINDOWS_ABSOLUTE_PATTERN = re.compile(r"^[A-Za-z]:")
 #: Name-safety bounds (REQ-BE-9).
+#: The relative-path bound was 240, which is BELOW legitimate authored content:
+#: a world ficha nested under a folio folder already runs 278 characters, and
+#: the relations preimage tree (`.relations/preimages/<stamp>/files/<relpath>`)
+#: reaches ~330. Refusing those paths made every backup fail for such worlds.
+#: 1000 still bounds traversal/malformed input while accepting real trees.
 _MAX_COMPONENT_LENGTH = 200
-_MAX_RELATIVE_PATH_LENGTH = 240
+_MAX_RELATIVE_PATH_LENGTH = 1000
 
 
 def _normalize_staged_path(source: Any) -> str:

@@ -68,6 +68,38 @@ def test_builder_stamps_the_executable_version_resource():
     assert "Join-Path $stageRoot 'Demiurgos-Instalador.exe'" in text
 
 
+def test_offline_installer_persists_the_public_channel_never_the_test_one():
+    """The offline .exe must not inherit the build template's hermetic channel.
+
+    The release build provisions C:\\DemiurgosTemplate from a file:// test
+    channel; if that channel.json reached a user's install, every update check
+    would fail with "No se pudo consultar el canal" (Linux already replaced it
+    with the official public channel).
+    """
+    text = (WINDOWS_INSTALLER_DIR / "install-offline.ps1").read_text(encoding="utf-8")
+    assert "https://raw.githubusercontent.com/maar1223/demiurgos-releases/main" in text
+    assert "$officialChannel" in text
+    assert "Join-Path $resolvedRoot 'channel.json'" in text
+    assert "url_base" in text
+    # Never copy a payload channel.json: it is a build artifact of the test channel.
+    assert "Join-Path $payload 'channel.json'" not in text
+    assert "Copy-Item -LiteralPath $channelSrc" not in text
+
+
+def test_builder_does_not_ship_the_template_channel_json():
+    text = BUILDER.read_text(encoding="utf-8")
+    assert "Join-Path $resolvedRoot 'channel.json'" not in text
+    assert "$payload 'channel.json'" not in text
+
+
+def test_installer_rerun_repairs_channel_config_on_both_cores():
+    """Same-version re-runs refresh channel.json from the invoked URL_BASE."""
+    posix = (REPO_ROOT / "scripts" / "install-demiurgos.sh").read_text(encoding="utf-8")
+    windows = (REPO_ROOT / "scripts" / "install-demiurgos.ps1").read_text(encoding="utf-8")
+    assert 'write_channel_config\n    mkdir -p "$STAGING_ROOT"' in posix
+    assert "Write-ChannelConfig\n        Invoke-HermesProvision" in windows
+
+
 def test_builder_normalizes_tar_dot_slash_entries():
     setup = (WINDOWS_INSTALLER_DIR / "DemiurgosSetup.cs").read_text(encoding="utf-8")
     assert 'relative.StartsWith(".\\\\")' in setup

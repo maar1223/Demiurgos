@@ -35,6 +35,7 @@ import {
   getContentMove,
   getContentRoot,
   getLastContentMove,
+  pickFolder,
   setContentRoot,
   startContentMove,
 } from "@/api/contentRoot";
@@ -70,6 +71,7 @@ vi.mock("@/api/contentRoot", () => ({
   getLastContentMove: vi.fn(),
   cleanupOldContent: vi.fn(),
   getContentDestinations: vi.fn(),
+  pickFolder: vi.fn(),
 }));
 
 const contentRootMock = getContentRoot as Mock;
@@ -83,6 +85,7 @@ const contentCardMocks = {
 };
 
 const mocked = {
+  pickFolder: pickFolder as Mock,
   getBackupStatus: getBackupStatus as Mock,
   getBackupCandidates: getBackupCandidates as Mock,
   setBackupDestination: setBackupDestination as Mock,
@@ -277,6 +280,43 @@ describe("BackupSection", () => {
     expect(mocked.setBackupDestination).toHaveBeenCalledWith("/srv/datos");
     // The returned state now shows the chosen folder (state 2).
     expect(await screen.findByText(DESTINATION.path)).toBeInTheDocument();
+  });
+
+  it("state 1: the system folder picker persists the chosen path", async () => {
+    const user = userEvent.setup();
+    mocked.pickFolder.mockResolvedValue({ cancelled: false, path: "/srv/elegida" });
+    await renderSection(PENDING_STATUS);
+
+    await user.click(screen.getByRole("button", { name: "Elegir carpeta…" }));
+
+    expect(mocked.pickFolder).toHaveBeenCalledTimes(1);
+    expect(mocked.setBackupDestination).toHaveBeenCalledWith("/srv/elegida");
+    expect(await screen.findByText(DESTINATION.path)).toBeInTheDocument();
+  });
+
+  it("state 1: a cancelled system dialog changes nothing", async () => {
+    const user = userEvent.setup();
+    mocked.pickFolder.mockResolvedValue({ cancelled: true, path: null });
+    await renderSection(PENDING_STATUS);
+
+    await user.click(screen.getByRole("button", { name: "Elegir carpeta…" }));
+
+    expect(mocked.setBackupDestination).not.toHaveBeenCalled();
+    // Manual path stays available as the fallback.
+    expect(screen.getByLabelText("Elegir carpeta")).toBeInTheDocument();
+  });
+
+  it("state 1: an unavailable system dialog shows the error and keeps manual entry", async () => {
+    const user = userEvent.setup();
+    mocked.pickFolder.mockRejectedValue(
+      new ApiError(501, "no native folder dialog is available on this host"),
+    );
+    await renderSection(PENDING_STATUS);
+
+    await user.click(screen.getByRole("button", { name: "Elegir carpeta…" }));
+
+    expect(await screen.findByText(tEs("backup.error.pickFolder"))).toBeInTheDocument();
+    expect(screen.getByLabelText("Elegir carpeta")).toBeInTheDocument();
   });
 
   it("state 1: a candidate is chosen explicitly through its own action", async () => {

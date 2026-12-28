@@ -85,10 +85,6 @@ Copy-Tree (Join-Path $resolvedRoot 'hermes-agent') (Join-Path $payload 'hermes-a
 Copy-Tree (Join-Path $resolvedRoot 'hermes\tools') (Join-Path $payload 'hermes\tools')
 Copy-Tree $instSrc (Join-Path $payload ("hermes\installs\" + $templateKey))
 Copy-Item -LiteralPath (Join-Path $resolvedRoot 'hermes\config.yaml') -Destination (Join-Path $payload 'hermes\config.yaml') -Force
-$channelSrc = Join-Path $resolvedRoot 'channel.json'
-if (Test-Path -LiteralPath $channelSrc -PathType Leaf) {
-    Copy-Item -LiteralPath $channelSrc -Destination (Join-Path $payload 'channel.json') -Force
-}
 Copy-Item -LiteralPath (Join-Path $SourcesDir 'install-offline.ps1') -Destination (Join-Path $payload 'install-offline.ps1') -Force
 
 # The .hermes\bin launchers embed the placeholder agent root and store Python;
