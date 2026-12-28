@@ -1269,6 +1269,9 @@ if [ -L "$INSTALL_ROOT/current" ] && [ "$(readlink "$INSTALL_ROOT/current")" = "
     install_desktop_entry
     install_desktop_icon
     install_autostart_timer
+    # Repair a channel config left pointing at a dead/test channel by an
+    # earlier build (the updater trusts this file).
+    write_channel_config
     mkdir -p "$STAGING_ROOT"
     provision_hermes_runtime
     provision_graph_mcp

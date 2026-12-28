@@ -122,10 +122,21 @@ try {
         Set-Content -LiteralPath $envDest -Value $envLines -Encoding ASCII
     }
 
-    $channelSrc = Join-Path $payload 'channel.json'
-    if (Test-Path -LiteralPath $channelSrc -PathType Leaf) {
-        Copy-Item -LiteralPath $channelSrc -Destination (Join-Path $resolvedRoot 'channel.json') -Force
-    }
+    # The template was provisioned from the build machine's hermetic file://
+    # channel, which does not exist on the user's machine; the updater resolves
+    # the channel from this file, so persist the official public channel (same
+    # rule as linux-installer/install-offline.sh). Never copy a payload
+    # channel.json: it is a build artifact of the test channel.
+    $channelRecord = @"
+{
+  "schema_version": 1,
+  "url_base": "$officialChannel"
+}
+"@
+    [System.IO.File]::WriteAllText(
+        (Join-Path $resolvedRoot 'channel.json'), $channelRecord,
+        (New-Object System.Text.UTF8Encoding($false))
+    )
 
     # --- Create the current junction (same layout as the regular installer) ---
     $current = Join-Path $resolvedRoot 'current'

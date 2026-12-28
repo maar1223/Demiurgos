@@ -1064,6 +1064,9 @@ try {
         Install-DesktopEntries
         Register-UninstallEntry
         Install-AutoStartTask
+        # Repair a channel config left pointing at a dead/test channel by an
+        # earlier build (the updater trusts this file).
+        Write-ChannelConfig
         Invoke-HermesProvision
         Invoke-GraphMcpProvision
         # Repair the seed tree too: a user whose folder was deleted (or an
