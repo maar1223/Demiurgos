@@ -46,6 +46,14 @@ _A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 _R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 _V_NS = "urn:schemas-microsoft-com:vml"
 _O_NS = "urn:schemas-microsoft-com:office:office"
+# Microsoft Word "Strict Open XML Document" (.docx) uses purl.oclc.org URIs
+# for the same elements/attributes. Without these, a Strict Word file looks
+# empty (no paragraphs, no drawings) and silently extracts zero images.
+_W_NS_STRICT = "http://purl.oclc.org/ooxml/wordprocessingml/main"
+_WP_NS_STRICT = "http://purl.oclc.org/ooxml/drawingml/wordprocessingDrawing"
+_A_NS_STRICT = "http://purl.oclc.org/ooxml/drawingml/main"
+_R_NS_STRICT = "http://purl.oclc.org/ooxml/officeDocument/relationships"
+_SVG_NS = "http://schemas.microsoft.com/office/drawing/2016/SVG/main"
 
 _W = f"{{{_W_NS}}}"
 _WP = f"{{{_WP_NS}}}"
@@ -53,8 +61,13 @@ _A = f"{{{_A_NS}}}"
 _R = f"{{{_R_NS}}}"
 _V = f"{{{_V_NS}}}"
 _O = f"{{{_O_NS}}}"
+_W_STRICT = f"{{{_W_NS_STRICT}}}"
+_WP_STRICT = f"{{{_WP_NS_STRICT}}}"
+_A_STRICT = f"{{{_A_NS_STRICT}}}"
+_SVG = f"{{{_SVG_NS}}}"
 
 DOCUMENT_XML = "word/document.xml"
+STYLES_XML = "word/styles.xml"
 DOCUMENT_RELS = "word/_rels/document.xml.rels"
 MEDIA_PREFIX = "word/media/"
 
@@ -64,21 +77,78 @@ _IMAGE_SUFFIXES = (
     ".tif", ".tiff", ".webp", ".svg", ".emf", ".wmf",
 )
 
+_TAG_P = (_W + "p", _W_STRICT + "p")
+_TAG_R = (_W + "r", _W_STRICT + "r")
+_TAG_T = (_W + "t", _W_STRICT + "t")
+_TAG_PSTYLE = (_W + "pStyle", _W_STRICT + "pStyle")
+_TAG_INLINE = (_WP + "inline", _WP_STRICT + "inline")
+_TAG_ANCHOR = (_WP + "anchor", _WP_STRICT + "anchor")
+_TAG_BLIP = (_A + "blip", _A_STRICT + "blip")
+_TAG_STYLE = (_W + "style", _W_STRICT + "style")
+_TAG_STYLE_NAME = (_W + "name", _W_STRICT + "name")
+
 # Tags the streaming parse listens for. lxml discards every other element as
 # it is parsed, so memory stays bounded without clearing the whole tree.
 _ITERPARSE_TAGS = (
-    _W + "p",
-    _W + "r",
-    _W + "t",
-    _W + "pStyle",
-    _WP + "inline",
-    _WP + "anchor",
-    _A + "blip",
-    # Google Docs exports can carry the same picture as a VML ``w:pict``
-    # (``v:imagedata r:id``) instead of a DrawingML ``a:blip``; listen for both.
+    *_TAG_P,
+    *_TAG_R,
+    *_TAG_T,
+    *_TAG_PSTYLE,
+    *_TAG_INLINE,
+    *_TAG_ANCHOR,
+    *_TAG_BLIP,
+    # Word VML pictures (legacy/compatibility shapes): w:pict + v:imagedata
+    # (r:id / o:relid) or a VML fill carrying an image relationship.
     _W + "pict",
+    _W_STRICT + "pict",
     _V + "imagedata",
+    _V + "fill",
+    # Word SVG pictures: the <asvg:svgBlip r:embed> extension inside a:blip.
+    _SVG + "svgBlip",
 )
+
+
+def _rel_attr(elem, name: str) -> str | None:
+    """Read one relationship attribute from either OOXML namespace."""
+    return elem.get(f"{{{_R_NS}}}{name}") or elem.get(
+        f"{{{_R_NS_STRICT}}}{name}"
+    )
+
+
+def _w_attr(elem, name: str) -> str | None:
+    """Read one WordprocessingML attribute from either OOXML namespace."""
+    return elem.get(f"{{{_W_NS}}}{name}") or elem.get(
+        f"{{{_W_NS_STRICT}}}{name}"
+    )
+
+
+def _load_style_names(zf: zipfile.ZipFile, members: set[str]) -> dict[str, str]:
+    """Map localized Word styleId → built-in style name from styles.xml.
+
+    Word localizes built-in style IDs in some documents (e.g. ``Ttulo1`` for
+    Spanish) while ``styles.xml`` keeps the canonical name (``heading 1``).
+    Resolving through this map keeps heading context correct for Word files.
+    """
+    if STYLES_XML not in members:
+        return {}
+    try:
+        root = etree.fromstring(zf.read(STYLES_XML))
+    except (etree.XMLSyntaxError, KeyError, OSError):
+        return {}
+    names: dict[str, str] = {}
+    for style in root.iter():
+        if style.tag not in _TAG_STYLE:
+            continue
+        style_id = _w_attr(style, "styleId")
+        if not style_id:
+            continue
+        for child in style:
+            if child.tag in _TAG_STYLE_NAME:
+                style_name = _w_attr(child, "val")
+                if style_name:
+                    names[style_id] = style_name
+                break
+    return names
 
 # ---------------------------------------------------------------------------
 # Contracts
@@ -261,12 +331,14 @@ class DocxImageExtractionStrategy:
                     )
 
             images: list[ImageEntry] = []
+            style_names = _load_style_names(zf, members)
             if DOCUMENT_XML not in members:
                 warnings.append(f"missing {DOCUMENT_XML}: no body images extracted")
             else:
                 try:
                     images = self._parse_document(
-                        zf, members, rels, source.name, warnings
+                        zf, members, rels, source.name, warnings,
+                        style_names=style_names,
                     )
                 except etree.XMLSyntaxError as exc:
                     warnings.append(
@@ -309,6 +381,8 @@ class DocxImageExtractionStrategy:
         rels: dict[str, str],
         source_name: str,
         warnings: list[str],
+        *,
+        style_names: dict[str, str] | None = None,
     ) -> list[ImageEntry]:
         """Stream ``word/document.xml`` tracking paragraph/run/drawing state.
 
@@ -368,66 +442,91 @@ class DocxImageExtractionStrategy:
             context = etree.iterparse(
                 xml_stream, events=("start", "end"), tag=_ITERPARSE_TAGS
             )
+            resolved_style_names = style_names or {}
             for event, elem in context:
                 tag = elem.tag
                 if event == "start":
-                    if tag == _W + "p":
+                    if tag in _TAG_P:
                         paragraph_index += 1
                         run_index = -1
                         drawing_index = 0
                         run_char_count = 0
                         paragraph_parts = []
                         paragraph_style = None
-                    elif tag == _W + "r":
+                    elif tag in _TAG_R:
                         run_index += 1
                         run_char_count = 0
-                    elif tag == _W + "t":
+                    elif tag in _TAG_T:
                         text = elem.text or ""
                         paragraph_parts.append(text)
                         run_char_count += len(text)
-                    elif tag == _W + "pStyle":
-                        paragraph_style = elem.get(_W + "val")
-                    elif tag in (_WP + "inline", _WP + "anchor"):
+                    elif tag in _TAG_PSTYLE:
+                        raw_style = _w_attr(elem, "val")
+                        paragraph_style = (
+                            resolved_style_names.get(raw_style, raw_style)
+                            if raw_style else None
+                        )
+                    elif tag in _TAG_INLINE or tag in _TAG_ANCHOR:
                         drawing_index += 1
                         pending_drawing = {
-                            "anchor_type": "inline" if tag == _WP + "inline" else "anchor",
+                            "anchor_type": "inline" if tag in _TAG_INLINE else "anchor",
                             "r_ids": [],
                         }
-                    elif tag == _A + "blip":
+                    elif tag in _TAG_BLIP:
                         if pending_drawing is not None:
-                            rid = elem.get(_R + "embed")
-                            if rid is None:
-                                rid = elem.get(_R + "link")
+                            rid = _rel_attr(elem, "embed") or _rel_attr(
+                                elem, "link"
+                            )
+                            if rid is not None:
+                                r_ids = pending_drawing["r_ids"]
+                                assert isinstance(r_ids, list)
+                                r_ids.append(rid)
+                    elif tag == _SVG + "svgBlip":
+                        # Word SVG pictures: use the SVG only when the outer
+                        # a:blip carried no raster fallback.
+                        if pending_drawing is not None:
                             r_ids = pending_drawing["r_ids"]
                             assert isinstance(r_ids, list)
-                            r_ids.append(rid)
-                    elif tag == _W + "pict":
+                            if not r_ids:
+                                rid = _rel_attr(elem, "embed")
+                                if rid is not None:
+                                    r_ids.append(rid)
+                    elif tag in (_W + "pict", _W_STRICT + "pict"):
                         drawing_index += 1
                         pending_pict = {"r_ids": []}
                     elif tag == _V + "imagedata":
                         if pending_pict is not None:
                             rid = (
-                                elem.get(_R + "id")
-                                or elem.get(_R + "embed")
+                                _rel_attr(elem, "id")
+                                or _rel_attr(elem, "embed")
                                 or elem.get(_O + "relid")
                             )
-                            r_ids = pending_pict["r_ids"]
-                            assert isinstance(r_ids, list)
-                            r_ids.append(rid)
+                            if rid is not None:
+                                r_ids = pending_pict["r_ids"]
+                                assert isinstance(r_ids, list)
+                                r_ids.append(rid)
+                    elif tag == _V + "fill":
+                        if pending_pict is not None:
+                            rid = _rel_attr(elem, "id")
+                            if rid is not None:
+                                r_ids = pending_pict["r_ids"]
+                                assert isinstance(r_ids, list)
+                                if rid not in r_ids:
+                                    r_ids.append(rid)
                 else:  # end
-                    if tag == _W + "p":
+                    if tag in _TAG_P:
                         text = "".join(paragraph_parts).strip()
                         if paragraph_style and _is_heading_style(paragraph_style):
                             level = max(1, _heading_level(paragraph_style))
                             heading_stack = heading_stack[: level - 1] + [text]
-                    elif tag in (_WP + "inline", _WP + "anchor"):
+                    elif tag in _TAG_INLINE or tag in _TAG_ANCHOR:
                         if pending_drawing is not None:
                             _resolve_pending(
                                 pending_drawing,
                                 str(pending_drawing["anchor_type"]),
                             )
                         pending_drawing = None
-                    elif tag == _W + "pict":
+                    elif tag in (_W + "pict", _W_STRICT + "pict"):
                         if pending_pict is not None:
                             _resolve_pending(pending_pict, "anchor")
                         pending_pict = None

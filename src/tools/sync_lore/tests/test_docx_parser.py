@@ -41,6 +41,11 @@ T_IMAGE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/i
 V_NS = "urn:schemas-microsoft-com:vml"
 O_NS = "urn:schemas-microsoft-com:office:office"
 MC_NS = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+SVG_EXT_NS = "http://schemas.microsoft.com/office/drawing/2016/SVG/main"
+W_STRICT_NS = "http://purl.oclc.org/ooxml/wordprocessingml/main"
+WP_STRICT_NS = "http://purl.oclc.org/ooxml/drawingml/wordprocessingDrawing"
+A_STRICT_NS = "http://purl.oclc.org/ooxml/drawingml/main"
+R_STRICT_NS = "http://purl.oclc.org/ooxml/officeDocument/relationships"
 
 STRATEGY = DocxImageExtractionStrategy()
 
@@ -141,7 +146,8 @@ def _docx_bytes(
         f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
         f'<w:document xmlns:w="{W_NS}" xmlns:wp="{WP_NS}" xmlns:a="{A_NS}" '
         f'xmlns:r="{R_NS}" xmlns:v="{V_NS}" xmlns:o="{O_NS}" '
-        f'xmlns:mc="{MC_NS}"><w:body>{"".join(paragraphs)}<w:sectPr/></w:body>'
+        f'xmlns:mc="{MC_NS}" xmlns:asvg="{SVG_EXT_NS}">'
+        f'<w:body>{"".join(paragraphs)}<w:sectPr/></w:body>'
         f"</w:document>"
     )
     buf = io.BytesIO()
@@ -155,6 +161,35 @@ def _docx_bytes(
             zf.writestr(f"word/media/{name}", data)
         for name, data in (extra_members or {}).items():
             zf.writestr(name, data)
+    return buf.getvalue()
+
+
+def _strict_docx_bytes(*paragraphs: str, media: dict[str, bytes] | None = None) -> bytes:
+    """Microsoft Word Strict Open XML package: purl.oclc.org namespaces."""
+    drawing = (
+        "<w:drawing><wp:inline><wp:docPr id=\"1\" name=\"image.png\"/>"
+        "<a:graphic><a:graphicData><a:blip r:embed=\"rId5\"/>"
+        "</a:graphicData></a:graphic></wp:inline></w:drawing>"
+    )
+    body = "".join(paragraphs).replace("__DRAWING__", drawing)
+    document = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+        f'<w:document xmlns:w="{W_STRICT_NS}" xmlns:wp="{WP_STRICT_NS}" '
+        f'xmlns:a="{A_STRICT_NS}" xmlns:r="{R_STRICT_NS}">'
+        f"<w:body>{body}<w:sectPr/></w:body></w:document>"
+    )
+    rels = (
+        f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+        f'<Relationships xmlns="{PKG_REL_NS}">'
+        f'<Relationship Id="rId5" Type="{T_IMAGE}" Target="media/image1.png"/>'
+        "</Relationships>"
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("word/document.xml", document)
+        zf.writestr("word/_rels/document.xml.rels", rels)
+        for name, data in (media or {"image1.png": b"PNG-STRICT"}).items():
+            zf.writestr(f"word/media/{name}", data)
     return buf.getvalue()
 
 
@@ -1003,6 +1038,89 @@ class TestGoogleDocsImageShapes:
             "word/media/" in warning and "no image references" in warning
             for warning in result.warnings
         )
+
+
+class TestMicrosoftWordImageShapes:
+    """Image shapes Microsoft Word writes beyond the basic DrawingML path."""
+
+    def test_strict_open_xml_namespaces_are_extracted(self, tmp_path):
+        # Word's "Strict Open XML Document" uses purl.oclc.org namespaces.
+        para = (
+            "<w:p><w:pPr><w:pStyle w:val=\"Heading1\"/></w:pPr>"
+            "<w:r><w:t>Cap\u00edtulo Uno</w:t></w:r></w:p>"
+            "<w:p><w:r>__DRAWING__</w:r></w:p>"
+        )
+        doc = _write_docx(tmp_path, _strict_docx_bytes(para))
+        result = STRATEGY.extract(doc)
+        assert len(result.images) == 1
+        assert result.images[0].heading_path == "Cap\u00edtulo Uno"
+        assert result.images[0].image_bytes == b"PNG-STRICT"
+
+    def test_svg_only_svgblip_is_extracted(self, tmp_path):
+        para = (
+            "<w:p><w:pPr><w:pStyle w:val=\"Heading1\"/></w:pPr>"
+            "<w:r><w:t>Sketch</w:t></w:r></w:p>"
+            "<w:p><w:r><w:drawing><wp:inline><a:graphic><a:graphicData>"
+            "<a:blip><a:extLst><a:ext>"
+            "<asvg:svgBlip r:embed=\"rId6\"/>"
+            "</a:ext></a:extLst></a:blip>"
+            "</a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"
+        )
+        rels = _rels(("rId6", "media/image1.svg"))
+        doc = _write_docx(
+            tmp_path,
+            _docx_bytes(para, rels=rels, media={"image1.svg": b"<svg/>"}),
+        )
+        result = STRATEGY.extract(doc)
+        assert len(result.images) == 1
+        assert result.images[0].filename.endswith(".svg")
+        assert result.images[0].heading_path == "Sketch"
+
+    def test_svg_with_raster_fallback_extracts_once(self, tmp_path):
+        para = (
+            "<w:p><w:r><w:drawing><wp:inline><a:graphic><a:graphicData>"
+            "<a:blip r:embed=\"rId5\"><a:extLst><a:ext>"
+            "<asvg:svgBlip r:embed=\"rId6\"/>"
+            "</a:ext></a:extLst></a:blip>"
+            "</a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"
+        )
+        rels = _rels(("rId5", "media/image1.png"), ("rId6", "media/image1.svg"))
+        doc = _write_docx(
+            tmp_path,
+            _docx_bytes(
+                para, rels=rels,
+                media={"image1.png": b"PNG-FALLBACK", "image1.svg": b"<svg/>"},
+            ),
+        )
+        result = STRATEGY.extract(doc)
+        assert len(result.images) == 1
+        assert result.images[0].image_bytes == b"PNG-FALLBACK"
+
+    def test_localized_word_heading_style_maps_through_styles_xml(self, tmp_path):
+        # Spanish Word can store styleId "Ttulo1" whose style name is "heading 1".
+        styles = (
+            f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+            f'<w:styles xmlns:w="{W_NS}">'
+            '<w:style w:type="paragraph" w:styleId="Ttulo1">'
+            '<w:name w:val="heading 1"/></w:style></w:styles>'
+        ).encode("utf-8")
+        para = (
+            "<w:p><w:pPr><w:pStyle w:val=\"Ttulo1\"/></w:pPr>"
+            "<w:r><w:t>Cap\u00edtulo Localizado</w:t></w:r></w:p>"
+            "<w:p><w:r>" + _drawing("rId5") + "</w:r></w:p>"
+        )
+        doc = _write_docx(
+            tmp_path,
+            _docx_bytes(
+                para,
+                media={"image1.png": b"PNG-LOCALIZED"},
+                extra_members={"word/styles.xml": styles},
+            ),
+        )
+        result = STRATEGY.extract(doc)
+        assert len(result.images) == 1
+        assert result.images[0].heading_path == "Cap\u00edtulo Localizado"
+        assert result.images[0].image_bytes == b"PNG-LOCALIZED"
 
 
 if __name__ == "__main__":
