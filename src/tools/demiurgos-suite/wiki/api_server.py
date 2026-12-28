@@ -307,7 +307,10 @@ from assistant_turns import (  # assistant turn record (S5)
 from backup.router import create_backup_router  # /api/backup/* (WU-14)
 from backup.state import backup_state  # backup card dedicated contract (WU-14)
 from content_move_service import read_last_move  # the move record (step 5)
-from content_root_router import create_content_root_router  # /api/data-root (step 4)
+from content_root_router import (  # /api/data-root (step 4)
+    create_content_root_router,
+    restart_launcher_env,
+)
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s  %(message)s")
 logger = logging.getLogger("demiurgos-api")
@@ -14705,6 +14708,11 @@ app.include_router(
         assistant_status=_assistant_recovery_status,
         on_assistant_restart=_schedule_assistant_convergence,
         uninstall_argv=_uninstall_argv,
+        # After the app records a new content folder, the launcher's boot-time
+        # DEMIURGOS_DATA_ROOT echo (inherited by this process) is stale and
+        # would make the relaunched launcher keep the OLD folder; the helper
+        # drops it only when the app's pointer change proves that is the case.
+        launcher_env=lambda: restart_launcher_env(os.environ),
     ),
 )
 

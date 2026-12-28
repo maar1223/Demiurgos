@@ -8,11 +8,16 @@ import {
   setContentRoot,
 } from "@/api/contentRoot";
 import type { ContentRootInfo } from "@/api/contentRoot";
-import { systemControlAction } from "@/api/wiki";
+import {
+  getAuthStatus,
+  startLocalDevSession,
+  systemControlAction,
+} from "@/api/wiki";
 import {
   ContentFolderStep,
   formatBytes,
 } from "@/components/organisms/ContentFolderStep";
+import { reloadPage } from "@/lib/reloadPage";
 
 vi.mock("@/api/contentRoot", () => ({
   getContentRoot: vi.fn(),
@@ -22,8 +27,15 @@ vi.mock("@/api/contentRoot", () => ({
 
 vi.mock("@/api/wiki", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/wiki")>();
-  return { ...actual, systemControlAction: vi.fn() };
+  return {
+    ...actual,
+    systemControlAction: vi.fn(),
+    getAuthStatus: vi.fn(),
+    startLocalDevSession: vi.fn(),
+  };
 });
+
+vi.mock("@/lib/reloadPage", () => ({ reloadPage: vi.fn() }));
 
 const INFO: ContentRootInfo = {
   path: "/home/autora/Documentos/Demiurgos",
@@ -45,12 +57,20 @@ const mocked = {
   set: vi.mocked(setContentRoot),
   commit: vi.mocked(commitContentFolderStep),
   restart: vi.mocked(systemControlAction),
+  auth: vi.mocked(getAuthStatus),
+  startSession: vi.mocked(startLocalDevSession),
+  reload: vi.mocked(reloadPage),
 };
 
 beforeEach(() => {
   vi.clearAllMocks();
   mocked.get.mockResolvedValue(INFO);
   mocked.commit.mockResolvedValue({} as never);
+  mocked.restart.mockReset();
+  mocked.restart.mockResolvedValue({ action: "restart", accepted: true } as never);
+  mocked.auth.mockRejectedValue(new Error("server down"));
+  mocked.startSession.mockResolvedValue({} as never);
+  mocked.reload.mockReset();
 });
 
 describe("ContentFolderStep", () => {
@@ -173,6 +193,92 @@ describe("ContentFolderStep", () => {
 
     expect(await screen.findByText(/existing directory/)).toBeInTheDocument();
     expect(screen.queryByTestId("content-folder-restart")).not.toBeInTheDocument();
+  });
+
+  it("shows the new folder on the restart screen, not the old one", async () => {
+    mocked.get.mockResolvedValue({
+      ...INFO,
+      path: "/old/root",
+      recorded_path: "/new/root",
+      pending_restart: true,
+    });
+    render(<ContentFolderStep onDone={vi.fn()} />);
+
+    expect(await screen.findByTestId("content-folder-path")).toHaveTextContent(
+      "/new/root",
+    );
+  });
+
+  it("shows Reiniciando… and reloads once the API answers after the restart", async () => {
+    mocked.get.mockResolvedValue({ ...INFO, pending_restart: true });
+    mocked.auth.mockResolvedValue({} as never);
+    const user = userEvent.setup();
+    render(<ContentFolderStep onDone={vi.fn()} />);
+    await screen.findByTestId("content-folder-restart");
+
+    await user.click(
+      screen.getByRole("button", { name: /reiniciar demiurgos|restart demiurgos/i }),
+    );
+
+    expect(
+      screen.getByRole("button", { name: /reiniciando|restarting/i }),
+    ).toBeDisabled();
+    await waitFor(() => expect(mocked.reload).toHaveBeenCalled(), {
+      timeout: 6000,
+    });
+  });
+
+  it("surfaces a failed restart dispatch and re-enables the button", async () => {
+    mocked.get.mockResolvedValue({ ...INFO, pending_restart: true });
+    mocked.restart.mockRejectedValueOnce(new Error("Autenticación requerida"));
+    const user = userEvent.setup();
+    render(<ContentFolderStep onDone={vi.fn()} />);
+    await screen.findByTestId("content-folder-restart");
+
+    await user.click(
+      screen.getByRole("button", { name: /reiniciar demiurgos|restart demiurgos/i }),
+    );
+
+    expect(
+      await screen.findByText("Autenticación requerida"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /reiniciar demiurgos|restart demiurgos/i }),
+    ).toBeEnabled();
+  });
+
+  it("re-fetches the folder from the error banner retry instead of only hiding the error", async () => {
+    mocked.get
+      .mockRejectedValueOnce(new Error("Autenticación requerida"))
+      .mockResolvedValueOnce(INFO);
+    const user = userEvent.setup();
+    render(<ContentFolderStep onDone={vi.fn()} />);
+
+    expect(
+      await screen.findByText("Autenticación requerida"),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /reintentar|retry/i }));
+
+    expect(await screen.findByTestId("content-folder-path")).toHaveTextContent(
+      "/home/autora/Documentos/Demiurgos",
+    );
+    expect(mocked.get).toHaveBeenCalledTimes(2);
+  });
+
+  it("bootstraps the local-dev session and retries when the folder read answers 401", async () => {
+    const unauthorized = Object.assign(new Error("Autenticación requerida"), {
+      status: 401,
+    });
+    mocked.get
+      .mockRejectedValueOnce(unauthorized)
+      .mockResolvedValueOnce(INFO);
+    render(<ContentFolderStep onDone={vi.fn()} />);
+
+    expect(await screen.findByTestId("content-folder-path")).toHaveTextContent(
+      "/home/autora/Documentos/Demiurgos",
+    );
+    expect(mocked.startSession).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Autenticación requerida")).toBeNull();
   });
 });
 

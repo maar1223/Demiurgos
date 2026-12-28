@@ -1,16 +1,21 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import {
   commitContentFolderStep,
   getContentRoot,
   setContentRoot,
 } from "@/api/contentRoot";
 import type { ContentRootInfo } from "@/api/contentRoot";
-import { systemControlAction } from "@/api/wiki";
+import {
+  getAuthStatus,
+  startLocalDevSession,
+  systemControlAction,
+} from "@/api/wiki";
 import { Button } from "@/components/atoms/Button";
 import { Icon } from "@/components/atoms/Icon";
 import { Spinner } from "@/components/atoms/Spinner";
 import { ErrorBanner } from "@/components/organisms/ErrorBanner";
 import { useAppLanguage } from "@/hooks/useAppLanguage";
+import { reloadPage } from "@/lib/reloadPage";
 
 /**
  * Onboarding step 3 — where the author's worlds live.
@@ -51,6 +56,24 @@ function messageOf(error: unknown): string {
   return String(error);
 }
 
+/**
+ * GET /api/data-root is principal-gated. A direct load or the in-app restart
+ * can land on onboarding without the loopback local-dev session (the route no
+ * longer depends on visiting a gated page first), so on a 401 bootstrap the
+ * local-dev session once and retry before surfacing the error.
+ */
+async function fetchContentRootWithSession(): Promise<ContentRootInfo> {
+  try {
+    return await getContentRoot();
+  } catch (failure) {
+    if ((failure as { status?: number }).status !== 401) throw failure;
+    await startLocalDevSession();
+    return await getContentRoot();
+  }
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 export function ContentFolderStep({ onDone }: { onDone: () => void }) {
   const { t } = useAppLanguage();
   const [info, setInfo] = useState<ContentRootInfo | null>(null);
@@ -60,21 +83,71 @@ export function ContentFolderStep({ onDone }: { onDone: () => void }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [restart, setRestart] = useState(false);
+  const [restarting, setRestarting] = useState(false);
+  const [restartError, setRestartError] = useState<string | null>(null);
+  const aliveRef = useRef(true);
+
+  const applyPayload = (payload: ContentRootInfo) => {
+    setInfo(payload);
+    setRestart(payload.pending_restart);
+  };
 
   useEffect(() => {
     let alive = true;
-    getContentRoot()
+    void fetchContentRootWithSession()
       .then((payload) => {
-        if (!alive) return;
-        setInfo(payload);
-        setRestart(payload.pending_restart);
+        if (alive) applyPayload(payload);
       })
       .catch((failure) => alive && setError(messageOf(failure)))
       .finally(() => alive && setLoading(false));
     return () => {
       alive = false;
+      aliveRef.current = false;
     };
   }, []);
+
+  /** Retry from the error banner: really re-fetches instead of hiding the error. */
+  const reloadInfo = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      applyPayload(await fetchContentRootWithSession());
+    } catch (failure) {
+      setError(messageOf(failure));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  /** Dispatch the restart, wait for the API to come back, then reload onto the new folder. */
+  const restartApp = async () => {
+    setRestarting(true);
+    setRestartError(null);
+    try {
+      await systemControlAction("restart");
+    } catch (failure) {
+      setRestarting(false);
+      setRestartError(messageOf(failure) || t("onboarding.folder.restartFailed"));
+      return;
+    }
+    // The launcher stops the API and starts it again; wait for the window in
+    // which it goes down and poll until it answers, then reload the page so the
+    // app boots on the newly recorded folder.
+    await sleep(2500);
+    for (let attempt = 0; attempt < 30 && aliveRef.current; attempt += 1) {
+      try {
+        await getAuthStatus();
+        if (!aliveRef.current) return;
+        reloadPage();
+        return;
+      } catch {
+        await sleep(2000);
+      }
+    }
+    if (!aliveRef.current) return;
+    setRestarting(false);
+    setRestartError(t("onboarding.folder.restartTimeout"));
+  };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -136,13 +209,13 @@ export function ContentFolderStep({ onDone }: { onDone: () => void }) {
         <div className="mt-6 rounded-xl border border-edge bg-surface-raised p-5 shadow-sm">
           <div className="mb-3 flex flex-col gap-1 rounded-lg border border-edge bg-surface px-3.5 py-3">
             <span className="text-xs uppercase tracking-wider text-muted">
-              {t("onboarding.folder.path")}
+              {t("onboarding.folder.restartPathLabel")}
             </span>
             <code
               className="break-all bg-transparent p-0 font-mono text-small text-primary"
               data-testid="content-folder-path"
             >
-              {info?.path ?? t("onboarding.folder.unconfigured")}
+              {info?.recorded_path ?? info?.path ?? t("onboarding.folder.unconfigured")}
             </code>
           </div>
           <p className="text-small text-muted">{t("onboarding.folder.restartHint")}</p>
@@ -153,13 +226,29 @@ export function ContentFolderStep({ onDone }: { onDone: () => void }) {
           >
             {t("onboarding.folder.restartRequired")}
           </p>
+          {restartError && (
+            <div className="mt-4">
+              <ErrorBanner
+                message={restartError}
+                onRetry={() => setRestartError(null)}
+              />
+            </div>
+          )}
+          {restarting && (
+            <p className="mt-3 text-small text-muted">
+              {t("onboarding.folder.restartingHint")}
+            </p>
+          )}
           <div className="mt-5 flex justify-end">
             <Button
               type="button"
               variant="primary"
-              onClick={() => void systemControlAction("restart")}
+              disabled={restarting}
+              onClick={() => void restartApp()}
             >
-              {t("onboarding.folder.restartAction")}
+              {restarting
+                ? t("onboarding.folder.restarting")
+                : t("onboarding.folder.restartAction")}
             </Button>
           </div>
         </div>
@@ -249,7 +338,7 @@ export function ContentFolderStep({ onDone }: { onDone: () => void }) {
 
         {error && (
           <div className="mt-4">
-            <ErrorBanner message={error} onRetry={() => setError(null)} />
+            <ErrorBanner message={error} onRetry={() => void reloadInfo()} />
           </div>
         )}
 
