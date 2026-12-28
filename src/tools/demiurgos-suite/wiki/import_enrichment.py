@@ -1789,6 +1789,7 @@ def _apply_grounded_relations(
             source_id=candidate.canonical_id or candidate.normalized_identity,
             source_path=candidate.materialized_path,
             targets=targets,
+            structural_uncapped=True,
         )
         frontmatter = frontmatter.model_copy(
             update={

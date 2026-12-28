@@ -127,6 +127,13 @@ def build_relation_targets(candidates: Iterable[object]) -> list[RelationTarget]
             or getattr(candidate, "path", "")
             or _dict_get(candidate, "path")
         )
+        # Legacy world fichas predate the importer identity and carry no
+        # frontmatter ``id``. Their title is still a resolvable wikilink target
+        # for the graph (``_resolve_link`` matches entity names), so keep them
+        # as relation targets under that name instead of dropping the whole
+        # existing world from grounding.
+        if not canonical_id and name:
+            canonical_id = name
         if not canonical_id or not name:
             continue
         targets.append(
