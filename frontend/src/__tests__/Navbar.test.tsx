@@ -267,6 +267,21 @@ describe("Navbar", () => {
     expect(screen.getByTestId("path")).toHaveTextContent("/perfil");
   });
 
+  it("profile dropdown exposes the bug-report entry and opens Perfil → Reporte de errores", async () => {
+    const user = userEvent.setup();
+    renderNavbar({ worlds });
+
+    await user.click(screen.getByRole("button", { name: "Perfil" }));
+    const report = screen.getByTestId("nav-report-bug");
+    expect(report).toHaveTextContent("Reportar un error");
+    await user.click(report);
+
+    expect(screen.getByTestId("path")).toHaveTextContent(
+      "/perfil?tab=reporte",
+    );
+    expect(screen.queryByRole("dialog", { name: "Perfil" })).not.toBeInTheDocument();
+  });
+
   it("world selector opens and reports the selection via onWorldChange after confirming", async () => {
     const user = userEvent.setup();
     const onWorldChange = vi.fn();

@@ -787,6 +787,19 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
             {t("nav.profile.openFull")}
           </button>
 
+          <button
+            type="button"
+            data-testid="nav-report-bug"
+            onClick={() => {
+              setProfileOpen(false);
+              navigate("/perfil?tab=reporte");
+            }}
+            className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg bg-surface-hover px-3 py-2 text-small text-primary"
+          >
+            <Icon name="error" size={16} />
+            {t("nav.profile.reportBug")}
+          </button>
+
           {/* System-control zone — restart/shutdown of the whole stack. Available
               with ANY active session (credentials vault OR local-dev), so the
               vault login alone is enough to restart/shut down. */}
