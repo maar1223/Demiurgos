@@ -38,6 +38,9 @@ A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 PKG_REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
 T_IMAGE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"
+V_NS = "urn:schemas-microsoft-com:vml"
+O_NS = "urn:schemas-microsoft-com:office:office"
+MC_NS = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 
 STRATEGY = DocxImageExtractionStrategy()
 
@@ -101,6 +104,32 @@ def _image_para(
     return f"<w:p>{before}<w:r>{_drawing(rid, anchor=anchor, name=name)}</w:r></w:p>"
 
 
+def _vml_image_para(rid: str) -> str:
+    """Google-Docs-style VML picture: ``w:pict`` + ``v:imagedata r:id``."""
+    return (
+        "<w:p><w:r><w:pict>"
+        '<v:shape style="width:120pt;height:80pt">'
+        f'<v:imagedata r:id="{rid}" o:title="google-docs-picture"/>'
+        "</v:shape></w:pict></w:r></w:p>"
+    )
+
+
+def _alternate_content_image_para(rid: str) -> str:
+    """Same picture exported in both Choice (DrawingML) and Fallback (VML)."""
+    return (
+        "<w:p><w:r><mc:AlternateContent>"
+        '<mc:Choice Requires="wps">'
+        f"{_drawing(rid)}"
+        "</mc:Choice>"
+        "<mc:Fallback>"
+        "<w:pict><v:shape>"
+        f'<v:imagedata r:id="{rid}"/>'
+        "</v:shape></w:pict>"
+        "</mc:Fallback>"
+        "</mc:AlternateContent></w:r></w:p>"
+    )
+
+
 def _docx_bytes(
     *paragraphs: str,
     rels: bytes | None = None,
@@ -111,7 +140,8 @@ def _docx_bytes(
     document = (
         f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
         f'<w:document xmlns:w="{W_NS}" xmlns:wp="{WP_NS}" xmlns:a="{A_NS}" '
-        f'xmlns:r="{R_NS}"><w:body>{"".join(paragraphs)}<w:sectPr/></w:body>'
+        f'xmlns:r="{R_NS}" xmlns:v="{V_NS}" xmlns:o="{O_NS}" '
+        f'xmlns:mc="{MC_NS}"><w:body>{"".join(paragraphs)}<w:sectPr/></w:body>'
         f"</w:document>"
     )
     buf = io.BytesIO()
@@ -922,6 +952,57 @@ class TestMarkdownInjection:
         assert lines[ref_idx - 1] == ""     # blank BEFORE
         assert lines[ref_idx + 1] == ""     # blank AFTER (trailing edge)
         assert md.rstrip().endswith("![img](media/img.png)")
+
+
+class TestGoogleDocsImageShapes:
+    """Google Docs .docx exports can use VML or AlternateContent shapes."""
+
+    def test_vml_pict_imagedata_is_extracted(self, tmp_path):
+        doc = _write_docx(
+            tmp_path,
+            _docx_bytes(
+                _heading_para("Chapter One"),
+                _vml_image_para("rId5"),
+                media=DEFAULT_MEDIA,
+            ),
+        )
+        result = STRATEGY.extract(doc)
+        assert len(result.images) == 1
+        image = result.images[0]
+        assert image.filename == "Chapter-One.png"
+        assert image.heading_path == "Chapter One"
+        assert image.anchor_type == "anchor"
+        assert image.image_bytes == b"PNG-DATA-1"
+
+    def test_alternate_content_choice_and_fallback_do_not_duplicate(
+        self, tmp_path
+    ):
+        doc = _write_docx(
+            tmp_path,
+            _docx_bytes(
+                _heading_para("Chapter One"),
+                _alternate_content_image_para("rId5"),
+                media=DEFAULT_MEDIA,
+            ),
+        )
+        result = STRATEGY.extract(doc)
+        assert len(result.images) == 1
+        assert result.images[0].image_bytes == b"PNG-DATA-1"
+
+    def test_media_parts_without_recognized_references_warn(self, tmp_path):
+        doc = _write_docx(
+            tmp_path,
+            _docx_bytes(
+                _text_para("No image shapes here."),
+                media=DEFAULT_MEDIA,
+            ),
+        )
+        result = STRATEGY.extract(doc)
+        assert result.images == []
+        assert any(
+            "word/media/" in warning and "no image references" in warning
+            for warning in result.warnings
+        )
 
 
 if __name__ == "__main__":

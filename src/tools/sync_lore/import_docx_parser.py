@@ -44,11 +44,15 @@ _W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 _WP_NS = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
 _A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 _R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+_V_NS = "urn:schemas-microsoft-com:vml"
+_O_NS = "urn:schemas-microsoft-com:office:office"
 
 _W = f"{{{_W_NS}}}"
 _WP = f"{{{_WP_NS}}}"
 _A = f"{{{_A_NS}}}"
 _R = f"{{{_R_NS}}}"
+_V = f"{{{_V_NS}}}"
+_O = f"{{{_O_NS}}}"
 
 DOCUMENT_XML = "word/document.xml"
 DOCUMENT_RELS = "word/_rels/document.xml.rels"
@@ -70,6 +74,10 @@ _ITERPARSE_TAGS = (
     _WP + "inline",
     _WP + "anchor",
     _A + "blip",
+    # Google Docs exports can carry the same picture as a VML ``w:pict``
+    # (``v:imagedata r:id``) instead of a DrawingML ``a:blip``; listen for both.
+    _W + "pict",
+    _V + "imagedata",
 )
 
 # ---------------------------------------------------------------------------
@@ -270,6 +278,21 @@ class DocxImageExtractionStrategy:
             markdown, inject_diags = inject_image_refs(converted_markdown, images)
             diagnostics.extend(inject_diags)
 
+            # A silent zero-image result on a package full of media hides a
+            # format gap (e.g. an unrecognized shape). Surface it as actionable
+            # context instead of pretending the document had no images.
+            media_parts = [
+                member for member in members
+                if member.startswith(MEDIA_PREFIX)
+                and PurePosixPath(member).suffix.lower() in _IMAGE_SUFFIXES
+            ]
+            if media_parts and not images:
+                warnings.append(
+                    f"{MEDIA_PREFIX} contains {len(media_parts)} image(s) but no "
+                    "image references were recognized in document shapes; no "
+                    "images extracted"
+                )
+
             return ExtractionResult(
                 images=images,
                 markdown=markdown,
@@ -306,6 +329,40 @@ class DocxImageExtractionStrategy:
         paragraph_style: str | None = None
         heading_stack: list[str] = []
         pending_drawing: dict[str, object] | None = None
+        pending_pict: dict[str, object] | None = None
+        seen_run_images: set[tuple[int, int, str]] = set()
+
+        def _resolve_pending(
+            pending: dict[str, object], anchor_type: str
+        ) -> None:
+            # A drawing INSIDE a heading paragraph belongs to THAT heading:
+            # the heading text is only pushed onto ``heading_stack`` when the
+            # paragraph ENDS, which fires after its drawings resolve — so
+            # compute the effective stack now (previous headings + this
+            # paragraph's own text at its heading level).
+            drawing_stack = heading_stack
+            if paragraph_style and _is_heading_style(paragraph_style):
+                level = max(1, _heading_level(paragraph_style))
+                heading_text = "".join(paragraph_parts).strip()
+                if heading_text:
+                    drawing_stack = heading_stack[: level - 1] + [heading_text]
+            self._resolve_drawing(
+                zf=zf,
+                anchor_type=anchor_type,
+                r_ids=list(pending["r_ids"]),
+                paragraph_index=paragraph_index,
+                run_index=run_index,
+                run_offset=run_char_count,
+                drawing_index=max(0, drawing_index - 1),
+                heading_stack=drawing_stack,
+                paragraph_parts=paragraph_parts,
+                source_name=source_name,
+                members=members,
+                rels=rels,
+                images=images,
+                warnings=warnings,
+                seen_run_images=seen_run_images,
+            )
 
         with zf.open(DOCUMENT_XML) as xml_stream:
             context = etree.iterparse(
@@ -344,6 +401,19 @@ class DocxImageExtractionStrategy:
                             r_ids = pending_drawing["r_ids"]
                             assert isinstance(r_ids, list)
                             r_ids.append(rid)
+                    elif tag == _W + "pict":
+                        drawing_index += 1
+                        pending_pict = {"r_ids": []}
+                    elif tag == _V + "imagedata":
+                        if pending_pict is not None:
+                            rid = (
+                                elem.get(_R + "id")
+                                or elem.get(_R + "embed")
+                                or elem.get(_O + "relid")
+                            )
+                            r_ids = pending_pict["r_ids"]
+                            assert isinstance(r_ids, list)
+                            r_ids.append(rid)
                 else:  # end
                     if tag == _W + "p":
                         text = "".join(paragraph_parts).strip()
@@ -352,39 +422,15 @@ class DocxImageExtractionStrategy:
                             heading_stack = heading_stack[: level - 1] + [text]
                     elif tag in (_WP + "inline", _WP + "anchor"):
                         if pending_drawing is not None:
-                            # A drawing INSIDE a heading paragraph belongs to
-                            # THAT heading: the heading text is only pushed
-                            # onto ``heading_stack`` when the paragraph ENDS,
-                            # which fires after its drawings resolve — so
-                            # compute the effective stack now (previous
-                            # headings + this paragraph's own text at its
-                            # heading level) instead of attributing the image
-                            # to the PREVIOUS heading.
-                            drawing_stack = heading_stack
-                            if paragraph_style and _is_heading_style(paragraph_style):
-                                level = max(1, _heading_level(paragraph_style))
-                                heading_text = "".join(paragraph_parts).strip()
-                                if heading_text:
-                                    drawing_stack = (
-                                        heading_stack[: level - 1] + [heading_text]
-                                    )
-                            self._resolve_drawing(
-                                zf=zf,
-                                anchor_type=str(pending_drawing["anchor_type"]),
-                                r_ids=list(pending_drawing["r_ids"]),
-                                paragraph_index=paragraph_index,
-                                run_index=run_index,
-                                run_offset=run_char_count,
-                                drawing_index=drawing_index - 1,
-                                heading_stack=drawing_stack,
-                                paragraph_parts=paragraph_parts,
-                                source_name=source_name,
-                                members=members,
-                                rels=rels,
-                                images=images,
-                                warnings=warnings,
+                            _resolve_pending(
+                                pending_drawing,
+                                str(pending_drawing["anchor_type"]),
                             )
                         pending_drawing = None
+                    elif tag == _W + "pict":
+                        if pending_pict is not None:
+                            _resolve_pending(pending_pict, "anchor")
+                        pending_pict = None
 
                     # Bound memory: matching elements stay in the tree until
                     # their parent ends, so drop them and their already closed
@@ -417,6 +463,7 @@ class DocxImageExtractionStrategy:
         rels: dict[str, str],
         images: list[ImageEntry],
         warnings: list[str],
+        seen_run_images: set[tuple[int, int, str]] | None = None,
     ) -> None:
         """Resolve every captured ``r:embed`` reference into an ImageEntry."""
         if not r_ids:
@@ -457,6 +504,14 @@ class DocxImageExtractionStrategy:
             if member not in members:
                 failures.append(f"media part '{member}' missing from package; skipped")
                 continue
+
+            # AlternateContent can carry the same picture twice (DrawingML
+            # Choice + VML Fallback) in one run; keep the first resolution.
+            dedupe_key = (paragraph_index, run_index, member)
+            if seen_run_images is not None:
+                if dedupe_key in seen_run_images:
+                    continue
+                seen_run_images.add(dedupe_key)
 
             try:
                 image_bytes = zf.read(member)
