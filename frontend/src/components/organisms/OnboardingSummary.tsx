@@ -9,6 +9,7 @@ import { Button } from "@/components/atoms/Button";
 import { Icon, type IconName } from "@/components/atoms/Icon";
 import { cardLabel, cardState } from "@/pages/ConfigurationCenter";
 import { regionLabel } from "@/lib/regionOptions";
+import { getCurrentWorld } from "@/lib/currentWorld";
 import { useAppLanguage } from "@/hooks/useAppLanguage";
 import { cn } from "@/lib/utils";
 
@@ -127,7 +128,11 @@ export function OnboardingSummary({
     (item) => cardState(cards, item.cardKey) === "configured",
   ).length;
   const pendingCount = OPTIONAL_ITEMS.length - configuredCount;
-  const worldName = createdWorld || worlds[0] || null;
+  const activeWorld = getCurrentWorld();
+  const worldName =
+    createdWorld ||
+    (activeWorld && worlds.includes(activeWorld) ? activeWorld : worlds[0]) ||
+    null;
   const unavailable = t("onboarding.summary.valueUnavailable");
 
   const localeLine = (() => {
