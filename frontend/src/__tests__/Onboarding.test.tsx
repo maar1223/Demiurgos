@@ -13,6 +13,7 @@ import Onboarding from "@/pages/Onboarding";
 import { useOnboardingGate } from "@/hooks/useOnboardingGate";
 import { ApiError } from "@/api/types";
 import { FIRST_VALUE_HANDOFF_PENDING_KEY } from "@/lib/constants";
+import { ACTIVE_WORLD_STORAGE_KEY } from "@/lib/currentWorld";
 import { tEs } from "@/__tests__/i18nTestUtils";
 
 vi.mock("@/api/onboarding", () => ({
@@ -702,6 +703,32 @@ describe("Onboarding page (ONB-1.1/ONB-1.4 + account step R-AC-01)", () => {
     expect(await screen.findByTestId("perfil")).toHaveTextContent(
       "/perfil?tab=conexiones",
     );
+  });
+
+  it("summary entry via ?resumen=1 preserves the active world and does not re-arm the handoff", async () => {
+    localStorage.setItem(ACTIVE_WORLD_STORAGE_KEY, "otro-mundo");
+    (getOnboardingStatus as Mock).mockResolvedValue(COMPLETED_STATUS);
+    (listWorlds as Mock).mockResolvedValue([
+      { name: "Marescalia", path: "/x", lore_count: 1, character_count: 0, reference_count: 0 },
+      { name: "otro-mundo", path: "/y", lore_count: 1, character_count: 0, reference_count: 0 },
+    ]);
+    const user = userEvent.setup();
+    renderOnboarding("/onboarding?resumen=1");
+
+    await screen.findByRole("heading", { name: tEs("onboarding.summary.title") });
+    // The required world row reflects the active world, not worlds[0].
+    expect(await screen.findByText(/otro-mundo/)).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: tEs("onboarding.summary.enterWorld") }),
+    );
+    expect(await screen.findByTestId("wiki-world")).toHaveTextContent(
+      "world:otro-mundo",
+    );
+    // Opening the configuration summary must not switch the active world nor
+    // re-arm the first-value handoff bubble.
+    expect(localStorage.getItem(ACTIVE_WORLD_STORAGE_KEY)).toBe("otro-mundo");
+    expect(localStorage.getItem(FIRST_VALUE_HANDOFF_PENDING_KEY)).toBeNull();
   });
 
   it("marks optional capabilities as configured from readiness and links backup to its section", async () => {

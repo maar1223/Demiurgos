@@ -15,7 +15,7 @@ import { OnboardingWordsCard } from "@/components/organisms/OnboardingWordsCard"
 import { OnboardingWorldStep } from "@/components/organisms/OnboardingWorldStep";
 import { useAppLanguage } from "@/hooks/useAppLanguage";
 import { markFirstValueHandoffPending } from "@/lib/firstValueHandoff";
-import { setCurrentWorld } from "@/lib/currentWorld";
+import { getCurrentWorld, setCurrentWorld } from "@/lib/currentWorld";
 
 /**
  * First-run onboarding (OC1/OC2, redesign).
@@ -180,13 +180,18 @@ export default function Onboarding() {
   };
 
   const handleEnterWorld = (target: string | null) => {
-    const world = target ?? createdWorld;
+    const world = target ?? createdWorld ?? getCurrentWorld();
     if (!world) {
       navigate("/wiki", { replace: true });
       return;
     }
-    setCurrentWorld(world);
-    markFirstValueHandoffPending(world);
+    // Only the world-creation flow arms the one-time handoff and switches the
+    // active world. Re-opening the summary from the Navbar pill must return to
+    // the world the author was already viewing without changing it.
+    if (createdWorld) {
+      setCurrentWorld(createdWorld);
+      markFirstValueHandoffPending(createdWorld);
+    }
     navigate(`/wiki/${encodeURIComponent(world)}`, { replace: true });
   };
 
