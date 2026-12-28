@@ -166,6 +166,8 @@ export const messages = {
 
     "onboarding.welcome.eyebrow": "Paso 1 de 4 · Requerido",
     "onboarding.welcome.localeCard": "Idioma y región",
+    "onboarding.welcome.localeHelp":
+      "Define cómo se muestran fechas, horas y textos. Puedes cambiarlo después en Perfil.",
     "onboarding.welcome.planLabel": "Lo que sigue",
     "onboarding.welcome.planAccount": "2 · Tu cuenta",
     "onboarding.welcome.planFolder": "3 · Dónde viven tus mundos",
@@ -293,22 +295,29 @@ export const messages = {
 
     "nav.configPill.aria": "Estado de la configuración",
     "nav.configPill.title": "Ver el resumen de configuración",
-    "nav.configPill.pendingOne": "Requerido completo · 1 opcional pendiente",
-    "nav.configPill.pendingMany":
-      "Requerido completo · {count} opcionales pendientes",
+    "nav.configPill.pendingOne": "Configuración · 1 pendiente",
+    "nav.configPill.pendingMany": "Configuración · {count} pendientes",
     "nav.configPill.complete": "Configuración completa",
+    "nav.configPill.detailPendingOne":
+      "Requerido completo · 1 opcional pendiente",
+    "nav.configPill.detailPendingMany":
+      "Requerido completo · {count} opcionales pendientes",
 
     "locale.form.intro":
       "Cada lenguaje se configura de forma independiente; la región solo sugiere valores y nunca se aplica en silencio.",
     "locale.ui": "Idioma de la interfaz",
-    "locale.conversation": "Idioma de conversación (asistente)",
-    "locale.content": "Idioma de contenido (prosa del mundo)",
+    "locale.conversation": "Idioma de conversación",
+    "locale.content": "Idioma del contenido",
     "locale.inherit": "Igual que la interfaz",
     "locale.region":
       "Región (opcional; sugiere valores, nunca impone dialecto)",
+    "locale.regionShort": "Región (opcional)",
     "locale.regionNone": "Sin especificar",
     "locale.regionExplicit": "Confirmo la región de forma explícita (override)",
     "locale.timezone": "Zona horaria (los timestamps se guardan en UTC)",
+    "locale.timezoneShort": "Zona horaria",
+    "locale.gridHelp":
+      "La región solo sugiere valores y nunca cambia el idioma por sí sola. La zona horaria define cómo se muestran las fechas y horas.",
 
     "profile.locale.checking": "Comprobando configuración…",
     "profile.locale.loadError":
@@ -3027,6 +3036,8 @@ export const messages = {
 
     "onboarding.welcome.eyebrow": "Step 1 of 4 · Required",
     "onboarding.welcome.localeCard": "Language and region",
+    "onboarding.welcome.localeHelp":
+      "Controls how dates, times and text are shown. You can change it later from Profile.",
     "onboarding.welcome.planLabel": "What comes next",
     "onboarding.welcome.planAccount": "2 · Your account",
     "onboarding.welcome.planFolder": "3 · Where your worlds live",
@@ -3154,21 +3165,28 @@ export const messages = {
 
     "nav.configPill.aria": "Setup status",
     "nav.configPill.title": "View the setup summary",
-    "nav.configPill.pendingOne": "Required complete · 1 optional pending",
-    "nav.configPill.pendingMany":
-      "Required complete · {count} optional pending",
+    "nav.configPill.pendingOne": "Setup · 1 pending",
+    "nav.configPill.pendingMany": "Setup · {count} pending",
     "nav.configPill.complete": "Setup complete",
+    "nav.configPill.detailPendingOne":
+      "Required complete · 1 optional pending",
+    "nav.configPill.detailPendingMany":
+      "Required complete · {count} optional pending",
 
     "locale.form.intro":
       "Each language is configured independently; the region only suggests values and is never applied silently.",
     "locale.ui": "Interface language",
-    "locale.conversation": "Conversation language (assistant)",
-    "locale.content": "Content language (world prose)",
+    "locale.conversation": "Conversation language",
+    "locale.content": "Content language",
     "locale.inherit": "Same as interface",
     "locale.region": "Region (optional; suggests values, never imposes a dialect)",
+    "locale.regionShort": "Region (optional)",
     "locale.regionNone": "Not specified",
     "locale.regionExplicit": "I explicitly confirm the region (override)",
     "locale.timezone": "Time zone (timestamps are stored in UTC)",
+    "locale.timezoneShort": "Time zone",
+    "locale.gridHelp":
+      "The region only suggests values and never changes the language on its own. The time zone controls how dates and times are shown.",
 
     "profile.locale.checking": "Checking configuration…",
     "profile.locale.loadError": "Could not load the configuration states.",

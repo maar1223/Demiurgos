@@ -426,6 +426,11 @@ describe("Navbar", () => {
     expect(pill).toHaveTextContent(
       tEs("nav.configPill.pendingMany", { count: 2 }),
     );
+    // The compact visible label keeps the full detail in its accessible name.
+    expect(pill).toHaveAttribute(
+      "aria-label",
+      `${tEs("nav.configPill.aria")}: ${tEs("nav.configPill.detailPendingMany", { count: 2 })}`,
+    );
 
     await user.click(pill);
     expect(screen.getByTestId("path")).toHaveTextContent("/onboarding?resumen=1");

@@ -233,8 +233,8 @@ describe("Onboarding page (ONB-1.1/ONB-1.4 + account step R-AC-01)", () => {
       await screen.findByRole("heading", { name: tEs("onboarding.title") }),
     ).toBeInTheDocument();
     expect(screen.getByLabelText("Idioma de la interfaz")).toBeInTheDocument();
-    expect(screen.getByLabelText("Idioma de conversación (asistente)")).toBeInTheDocument();
-    expect(screen.getByLabelText("Idioma de contenido (prosa del mundo)")).toBeInTheDocument();
+    expect(screen.getByLabelText(tEs("locale.conversation"))).toBeInTheDocument();
+    expect(screen.getByLabelText(tEs("locale.content"))).toBeInTheDocument();
 
     const rail = screen.getByRole("complementary", {
       name: tEs("onboarding.rail.aria"),
@@ -279,7 +279,9 @@ describe("Onboarding page (ONB-1.1/ONB-1.4 + account step R-AC-01)", () => {
     const regionSelect = screen.getByLabelText(/Región \(opcional/);
     expect(regionSelect).toHaveRole("combobox");
     await user.selectOptions(regionSelect, "AR");
-    await user.click(screen.getByLabelText(/Confirmo la región/));
+    // Grid layout: choosing a region is itself the explicit override; the
+    // stacked-only checkbox is not rendered in onboarding.
+    expect(screen.queryByLabelText(/Confirmo la región/)).toBeNull();
     await user.selectOptions(
       screen.getByLabelText(/Zona horaria/),
       "Europe/Madrid",
@@ -710,10 +712,10 @@ describe("Onboarding page (ONB-1.1/ONB-1.4 + account step R-AC-01)", () => {
     expect(screen.getByLabelText("Idioma de la interfaz")).toHaveValue("en");
     // AD-7: without explicit domain flags the conversation/content selects
     // prefill as "inherit" (""), resolving to the ui value on save.
-    expect(screen.getByLabelText("Idioma de conversación (asistente)")).toHaveValue("");
-    expect(screen.getByLabelText("Idioma de contenido (prosa del mundo)")).toHaveValue("");
+    expect(screen.getByLabelText(tEs("locale.conversation"))).toHaveValue("");
+    expect(screen.getByLabelText(tEs("locale.content"))).toHaveValue("");
     expect(screen.getByLabelText(/Región \(opcional/)).toHaveValue("MX");
-    expect(screen.getByLabelText(/Confirmo la región/)).toBeChecked();
+    expect(screen.queryByLabelText(/Confirmo la región/)).toBeNull();
     // The timezone control is a dropdown and the stored zone is the selected
     // option (labelled with its main city), not a raw free-text value.
     const tzSelect = screen.getByLabelText(/Zona horaria/);

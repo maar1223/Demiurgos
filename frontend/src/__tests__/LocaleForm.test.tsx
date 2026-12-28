@@ -151,4 +151,49 @@ describe("LocaleForm (AD-7 inherit semantics, UI-REQ-3)", () => {
     expect(screen.getByLabelText(tEs("locale.timezone"))).toBeInTheDocument();
     expect(screen.getByText(tEs("locale.form.intro"))).toBeInTheDocument();
   });
+
+  it("grid variant uses short labels, hides the override checkbox and treats a chosen region as explicit", async () => {
+    const user = userEvent.setup();
+    render(
+      <LocaleProvider>
+        <LocaleForm variant="grid" submitLabel={tEs("common.continue")} />
+      </LocaleProvider>,
+    );
+
+    expect(await screen.findByLabelText(tEs("locale.ui"))).toBeInTheDocument();
+    expect(screen.getByLabelText(tEs("locale.regionShort"))).toBeInTheDocument();
+    expect(screen.getByLabelText(tEs("locale.timezoneShort"))).toBeInTheDocument();
+    expect(screen.getByText(tEs("locale.gridHelp"))).toBeInTheDocument();
+    expect(screen.queryByLabelText(tEs("locale.regionExplicit"))).toBeNull();
+    expect(screen.queryByText(tEs("locale.form.intro"))).toBeNull();
+
+    await user.selectOptions(screen.getByLabelText(tEs("locale.regionShort")), "AR");
+    await user.click(
+      screen.getByRole("button", { name: tEs("common.continue") }),
+    );
+    await waitFor(() =>
+      expect(submitStep0).toHaveBeenCalledWith(
+        expect.objectContaining({ region: "AR", region_explicit: true }),
+      ),
+    );
+  });
+
+  it("grid variant sends region null and explicit false when no region is chosen", async () => {
+    const user = userEvent.setup();
+    render(
+      <LocaleProvider>
+        <LocaleForm variant="grid" submitLabel={tEs("common.continue")} />
+      </LocaleProvider>,
+    );
+
+    await screen.findByLabelText(tEs("locale.regionShort"));
+    await user.click(
+      screen.getByRole("button", { name: tEs("common.continue") }),
+    );
+    await waitFor(() =>
+      expect(submitStep0).toHaveBeenCalledWith(
+        expect.objectContaining({ region: null, region_explicit: false }),
+      ),
+    );
+  });
 });

@@ -331,7 +331,14 @@ export default function Onboarding() {
           <h2 className="font-heading text-body font-semibold text-primary">
             {t("onboarding.welcome.localeCard")}
           </h2>
-          <LocaleForm onSaved={handleStep0Saved} submitLabel={t("common.continue")} />
+          <p className="mt-1 text-small text-muted">
+            {t("onboarding.welcome.localeHelp")}
+          </p>
+          <LocaleForm
+            variant="grid"
+            onSaved={handleStep0Saved}
+            submitLabel={t("common.continue")}
+          />
         </div>
         <div className="mt-5 flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-edge px-4 py-3 text-small text-muted">
           <span className="text-xs font-bold uppercase tracking-widest text-action">

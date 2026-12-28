@@ -72,6 +72,13 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
         ? t("nav.configPill.pendingOne")
         : t("nav.configPill.pendingMany", { count: configStatus.pending })
     : null;
+  const configPillDetail = configStatus
+    ? configStatus.pending === 0
+      ? t("nav.configPill.complete")
+      : configStatus.pending === 1
+        ? t("nav.configPill.detailPendingOne")
+        : t("nav.configPill.detailPendingMany", { count: configStatus.pending })
+    : null;
   const [worlds, setWorlds] = useState<WorldInfo[]>(worldsProp);
   const [creatingWorld, setCreatingWorld] = useState(false);
   const [pendingSwitch, setPendingSwitch] = useState<string | null>(null);
@@ -588,7 +595,7 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
                 }}
                 onClick={() => handleNavClick(link)}
                 aria-current={isActive ? "page" : undefined}
-                className={`relative rounded-full px-3.5 py-1.5 text-body font-bold transition-colors ${
+                className={`relative whitespace-nowrap rounded-full px-3.5 py-1.5 text-body font-bold transition-colors ${
                   isActive
                     ? "text-action-text"
                     : isSweeping
@@ -628,10 +635,10 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
             <button
               type="button"
               onClick={() => navigate("/onboarding?resumen=1")}
-              aria-label={`${t("nav.configPill.aria")}: ${configPillLabel}`}
-              title={t("nav.configPill.title")}
+              aria-label={`${t("nav.configPill.aria")}: ${configPillDetail}`}
+              title={`${configPillDetail} · ${t("nav.configPill.title")}`}
               data-testid="config-status-pill"
-              className={`hidden items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors sm:inline-flex ${
+              className={`hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors lg:inline-flex ${
                 configStatus.pending > 0
                   ? "border-action/40 bg-action/10 text-action hover:border-action"
                   : "border-status-success bg-status-success/10 text-status-success"
@@ -639,7 +646,7 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
             >
               <span
                 aria-hidden="true"
-                className={`h-1.5 w-1.5 rounded-full ${
+                className={`h-1.5 w-1.5 shrink-0 rounded-full ${
                   configStatus.pending > 0 ? "bg-action" : "bg-status-success"
                 }`}
               />
