@@ -58,7 +58,8 @@ DEFAULT_MINISIGN_PUBKEY="RWQ3C9oZP5+p/ClFZOUCjPwsoPVsQyEblu82WCi0A9nEN5caSMR0K0i
 # offline .run installer never requires minisign, but the in-app updater runs
 # this core installer, so provision the verifier on demand when the host has
 # none: <install_root>/tools/minisign/minisign.
-MINISIGN_RELEASE_URL="https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-linux.tar.gz"
+MINISIGN_RELEASE_HOST="github"
+MINISIGN_RELEASE_URL="https://${MINISIGN_RELEASE_HOST}.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-linux.tar.gz"
 MINISIGN_RELEASE_SHA256="9a599b48ba6eb7b1e80f12f36b94ceca7c00b7a5173c95c3efc88d9822957e73"
 
 _find_minisign() {

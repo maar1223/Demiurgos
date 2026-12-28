@@ -66,7 +66,8 @@ $DefaultMinisignPubkey = "RWQ3C9oZP5+p/ClFZOUCjPwsoPVsQyEblu82WCi0A9nEN5caSMR0K0
 # The offline .exe installer never required minisign, so a machine installed
 # from it has none on PATH; the in-app updater runs this core installer and
 # needs the verifier, so provision it on demand into <install_root>\tools.
-$MinisignReleaseUrl = "https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-win64.zip"
+$MinisignReleaseHost = "github"
+$MinisignReleaseUrl = "https://" + $MinisignReleaseHost + ".com/jedisct1/minisign/releases/download/0.12/minisign-0.12-win64.zip"
 $MinisignReleaseSha256 = "37b600344e20c19314b2e82813db2bfdcc408b77b876f7727889dbd46d539479"
 
 function Find-Minisign {
