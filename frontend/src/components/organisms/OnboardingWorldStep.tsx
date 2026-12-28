@@ -58,7 +58,7 @@ export function OnboardingWorldStep({
       <div
         role="radiogroup"
         aria-label={t("onboarding.world.modeAria")}
-        className="mt-6 grid gap-3 tablet:grid-cols-2"
+        className="mt-6 grid gap-3 tablet:grid-cols-2 desktop:grid-cols-2"
       >
         <label
           className={cn(

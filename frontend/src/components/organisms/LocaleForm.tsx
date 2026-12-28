@@ -328,12 +328,12 @@ export function LocaleForm({
       <div className={isGrid ? "mt-4 grid gap-3" : "mt-5 grid gap-4"}>
         {isGrid ? (
           <>
-            <div className="grid gap-3 tablet:grid-cols-3">
+            <div className="grid gap-3 tablet:grid-cols-3 desktop:grid-cols-3">
               {uiField}
               {conversationField}
               {contentField}
             </div>
-            <div className="grid gap-3 tablet:grid-cols-2">
+            <div className="grid gap-3 tablet:grid-cols-2 desktop:grid-cols-2">
               {regionField}
               {timezoneField}
             </div>

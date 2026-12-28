@@ -71,7 +71,7 @@ export function OnboardingWordsCard({ words, onConfirm }: OnboardingWordsCardPro
       <div className="mt-6 rounded-xl border border-edge bg-surface-raised p-5 shadow-sm">
         <ol
           data-testid="onboarding-words"
-          className="grid grid-cols-2 gap-2 tablet:grid-cols-3"
+          className="grid grid-cols-2 gap-2 tablet:grid-cols-3 desktop:grid-cols-3"
         >
           {list.map((word, index) => (
             <li
