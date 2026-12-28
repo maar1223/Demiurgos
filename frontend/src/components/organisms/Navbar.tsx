@@ -5,6 +5,7 @@ import { Icon, type IconName } from "@/components/atoms/Icon";
 import { Spinner } from "@/components/atoms/Spinner";
 import { WorldSelector } from "@/components/molecules/WorldSelector";
 import { UpdateChip } from "@/components/organisms/UpdateChip";
+import { useConfigurationStatus } from "@/hooks/useConfigurationStatus";
 import { CreateWorldModal } from "@/components/organisms/CreateWorldModal";
 import { ConfirmDialog } from "@/components/organisms/ConfirmDialog";
 import { getAuthStatus, logoutSession, systemControlAction } from "@/api/wiki";
@@ -63,6 +64,21 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
   };
   const themeIcon: IconName = resolvedTheme === "dark" ? "moon" : "sun";
   const themeLabel = resolvedTheme === "dark" ? t("nav.theme.dark") : t("nav.theme.light");
+  const configStatus = useConfigurationStatus();
+  const configPillLabel = configStatus
+    ? configStatus.pending === 0
+      ? t("nav.configPill.complete")
+      : configStatus.pending === 1
+        ? t("nav.configPill.pendingOne")
+        : t("nav.configPill.pendingMany", { count: configStatus.pending })
+    : null;
+  const configPillDetail = configStatus
+    ? configStatus.pending === 0
+      ? t("nav.configPill.complete")
+      : configStatus.pending === 1
+        ? t("nav.configPill.detailPendingOne")
+        : t("nav.configPill.detailPendingMany", { count: configStatus.pending })
+    : null;
   const [worlds, setWorlds] = useState<WorldInfo[]>(worldsProp);
   const [creatingWorld, setCreatingWorld] = useState(false);
   const [pendingSwitch, setPendingSwitch] = useState<string | null>(null);
@@ -579,7 +595,7 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
                 }}
                 onClick={() => handleNavClick(link)}
                 aria-current={isActive ? "page" : undefined}
-                className={`relative rounded-full px-3.5 py-1.5 text-body font-bold transition-colors ${
+                className={`relative whitespace-nowrap rounded-full px-3.5 py-1.5 text-body font-bold transition-colors ${
                   isActive
                     ? "text-action-text"
                     : isSweeping
@@ -612,6 +628,31 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
             onRequestCreate={() => setCreatingWorld(true)}
           />
           <UpdateChip />
+
+          {/* Configuration-status pill: only when onboarding is complete and
+              readiness is available; clicking opens the onboarding summary. */}
+          {configStatus && configPillLabel && (
+            <button
+              type="button"
+              onClick={() => navigate("/onboarding?resumen=1")}
+              aria-label={`${t("nav.configPill.aria")}: ${configPillDetail}`}
+              title={`${configPillDetail} · ${t("nav.configPill.title")}`}
+              data-testid="config-status-pill"
+              className={`hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors lg:inline-flex ${
+                configStatus.pending > 0
+                  ? "border-action/40 bg-action/10 text-action hover:border-action"
+                  : "border-status-success bg-status-success/10 text-status-success"
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                  configStatus.pending > 0 ? "bg-action" : "bg-status-success"
+                }`}
+              />
+              {configPillLabel}
+            </button>
+          )}
 
           {/* Theme toggle — 2-state: Light ↔ Dark. The icon reflects the
               effective theme; clicking persists the opposite one. The system

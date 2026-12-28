@@ -7,12 +7,13 @@ import {
 import type { ContentRootInfo } from "@/api/contentRoot";
 import { systemControlAction } from "@/api/wiki";
 import { Button } from "@/components/atoms/Button";
+import { Icon } from "@/components/atoms/Icon";
 import { Spinner } from "@/components/atoms/Spinner";
 import { ErrorBanner } from "@/components/organisms/ErrorBanner";
 import { useAppLanguage } from "@/hooks/useAppLanguage";
 
 /**
- * Onboarding step 4 — where the author's worlds live.
+ * Onboarding step 3 — where the author's worlds live.
  *
  * Shows the folder the app is USING (not a promise), how many worlds it holds
  * and how much room is left, and lets the author change it. Changing it writes
@@ -119,133 +120,198 @@ export function ContentFolderStep({ onDone }: { onDone: () => void }) {
   const pinnedByEnv = info?.pinned === true;
   const unusable = info !== null && !info.usable;
 
+  if (restart) {
+    return (
+      <div>
+        <p className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-action">
+          <span className="h-1.5 w-1.5 rounded-full bg-action" aria-hidden="true" />
+          {t("onboarding.folder.eyebrow")}
+        </p>
+        <h1 className="font-heading text-h2 text-primary">
+          {t("onboarding.folder.restartTitle")}
+        </h1>
+        <p className="mt-2.5 max-w-[62ch] text-body text-muted">
+          {t("onboarding.folder.restartLead")}
+        </p>
+        <div className="mt-6 rounded-xl border border-edge bg-surface-raised p-5 shadow-sm">
+          <div className="mb-3 flex flex-col gap-1 rounded-lg border border-edge bg-surface px-3.5 py-3">
+            <span className="text-xs uppercase tracking-wider text-muted">
+              {t("onboarding.folder.path")}
+            </span>
+            <code
+              className="break-all bg-transparent p-0 font-mono text-small text-primary"
+              data-testid="content-folder-path"
+            >
+              {info?.path ?? t("onboarding.folder.unconfigured")}
+            </code>
+          </div>
+          <p className="text-small text-muted">{t("onboarding.folder.restartHint")}</p>
+          <p
+            className="mt-4 text-small text-primary"
+            role="alert"
+            data-testid="content-folder-restart"
+          >
+            {t("onboarding.folder.restartRequired")}
+          </p>
+          <div className="mt-5 flex justify-end">
+            <Button
+              type="button"
+              variant="primary"
+              onClick={() => void systemControlAction("restart")}
+            >
+              {t("onboarding.folder.restartAction")}
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="mt-8 rounded-lg border border-edge bg-surface-raised p-6">
-      <h2 className="font-heading text-h4 text-primary">
+    <div>
+      <p className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-action">
+        <span className="h-1.5 w-1.5 rounded-full bg-action" aria-hidden="true" />
+        {t("onboarding.folder.eyebrow")}
+      </p>
+      <h1 className="font-heading text-h2 text-primary">
         {t("onboarding.folder.title")}
-      </h2>
-      <p className="mt-2 text-small text-secondary">
+      </h1>
+      <p className="mt-2.5 max-w-[62ch] text-body text-muted">
         {t("onboarding.folder.intro")}
       </p>
 
-      <dl className="mt-4 space-y-2">
-        <div>
-          <dt className="text-small text-secondary">
-            {t("onboarding.folder.path")}
-          </dt>
-          <dd
-            className="break-all font-mono text-small text-primary"
+      <div className="mt-6 rounded-xl border border-edge bg-surface-raised p-5 shadow-sm">
+        <div className="mb-3 flex flex-wrap items-center gap-2.5 rounded-lg border border-edge bg-surface px-3.5 py-3">
+          <span className="text-action">
+            <Icon name="folder" size={18} />
+          </span>
+          <code
+            className="min-w-0 flex-1 break-all bg-transparent p-0 font-mono text-small text-primary"
             data-testid="content-folder-path"
           >
             {info?.path ?? t("onboarding.folder.unconfigured")}
-          </dd>
+          </code>
+          <span className="shrink-0 rounded-full border border-status-success bg-status-success/10 px-2.5 py-0.5 text-xs font-semibold text-status-success">
+            {t("onboarding.folder.recommended")}
+          </span>
         </div>
-        <div className="flex gap-6">
-          <div>
-            <dt className="text-small text-secondary">
-              {t("onboarding.folder.worlds")}
-            </dt>
-            <dd className="text-small text-primary" data-testid="content-folder-worlds">
+
+        <div className="mb-3 flex flex-wrap gap-6">
+          <div className="flex flex-col">
+            <strong
+              className="font-heading text-body font-semibold text-primary"
+              data-testid="content-folder-worlds"
+            >
               {info?.worlds ?? 0}
-            </dd>
+            </strong>
+            <span className="text-xs text-muted">{t("onboarding.folder.worlds")}</span>
           </div>
-          <div>
-            <dt className="text-small text-secondary">
-              {t("onboarding.folder.free")}
-            </dt>
-            <dd className="text-small text-primary" data-testid="content-folder-free">
+          <div className="flex flex-col">
+            <strong
+              className="font-heading text-body font-semibold text-primary"
+              data-testid="content-folder-free"
+            >
               {formatBytes(info?.disk.free_bytes)}
-            </dd>
+            </strong>
+            <span className="text-xs text-muted">{t("onboarding.folder.free")}</span>
+          </div>
+          <div className="flex flex-col">
+            <strong className="font-heading text-body font-semibold text-primary">
+              {t("onboarding.folder.readWrite")}
+            </strong>
+            <span className="text-xs text-muted">
+              {t("onboarding.folder.permissions")}
+            </span>
           </div>
         </div>
-      </dl>
 
-      {pinnedByEnv && (
-        <p className="mt-4 text-small text-secondary" data-testid="content-folder-env">
-          {t("onboarding.folder.pinnedByEnv", {
-            env: info?.path ?? "—",
-            recorded: info?.recorded_path ?? "—",
-          })}
-        </p>
-      )}
-      {unusable && (
-        <p className="mt-4 text-small text-danger" data-testid="content-folder-unusable">
-          {info?.warning ?? info?.reason ?? t("onboarding.folder.unusable")}
-        </p>
-      )}
+        <p className="text-small text-muted">{t("onboarding.folder.help")}</p>
 
-      {error && (
-        <div className="mt-4">
-          <ErrorBanner message={error} onRetry={() => setError(null)} />
-        </div>
-      )}
-
-      {restart ? (
-        <div className="mt-6 space-y-3">
-          <p className="text-small text-primary" role="alert" data-testid="content-folder-restart">
-            {t("onboarding.folder.restartRequired")}
-          </p>
-          <Button
-            type="button"
-            variant="primary"
-            onClick={() => void systemControlAction("restart")}
+        {pinnedByEnv && (
+          <p
+            className="mt-4 text-small text-muted"
+            data-testid="content-folder-env"
           >
-            {t("onboarding.folder.restartAction")}
-          </Button>
-        </div>
-      ) : (
-        <div className="mt-6 space-y-3">
-          {editing ? (
-            <form className="space-y-2" onSubmit={submit}>
-              <label className="block text-small text-secondary" htmlFor="content-folder-input">
-                {t("onboarding.folder.newPath")}
-              </label>
-              <input
-                id="content-folder-input"
-                className="w-full rounded border border-edge bg-surface px-3 py-2 font-mono text-small text-primary"
-                value={draft}
-                onChange={(event) => setDraft(event.target.value)}
-                placeholder={t("onboarding.folder.newPathPlaceholder")}
-                spellCheck={false}
-                autoComplete="off"
-              />
-              <div className="flex gap-3">
-                <Button type="submit" variant="primary" disabled={busy || !draft.trim()}>
-                  {t("onboarding.folder.save")}
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() => {
-                    setEditing(false);
-                    setError(null);
-                  }}
-                >
-                  {t("common.cancel")}
-                </Button>
-              </div>
-            </form>
-          ) : (
-            <div className="flex flex-wrap gap-3">
-              <Button type="button" variant="primary" disabled={busy} onClick={() => void accept()}>
-                {t("onboarding.folder.accept")}
+            {t("onboarding.folder.pinnedByEnv", {
+              env: info?.path ?? "—",
+              recorded: info?.recorded_path ?? "—",
+            })}
+          </p>
+        )}
+        {unusable && (
+          <p
+            className="mt-4 text-small text-status-error"
+            data-testid="content-folder-unusable"
+          >
+            {info?.warning ?? info?.reason ?? t("onboarding.folder.unusable")}
+          </p>
+        )}
+
+        {error && (
+          <div className="mt-4">
+            <ErrorBanner message={error} onRetry={() => setError(null)} />
+          </div>
+        )}
+
+        {editing ? (
+          <form
+            className="mt-4 space-y-2 border-t border-edge pt-4"
+            onSubmit={submit}
+          >
+            <label
+              className="block text-small font-semibold text-primary"
+              htmlFor="content-folder-input"
+            >
+              {t("onboarding.folder.newPath")}
+            </label>
+            <input
+              id="content-folder-input"
+              className="w-full rounded-lg border border-edge bg-surface px-3 py-2 font-mono text-small text-primary focus:border-icon-muted focus:outline-none"
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              placeholder={t("onboarding.folder.newPathPlaceholder")}
+              spellCheck={false}
+              autoComplete="off"
+            />
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => {
+                  setEditing(false);
+                  setError(null);
+                }}
+              >
+                {t("common.cancel")}
               </Button>
-              {!pinnedByEnv && (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() => {
-                    setDraft(info?.path ?? "");
-                    setEditing(true);
-                  }}
-                >
-                  {t("onboarding.folder.change")}
-                </Button>
-              )}
+              <Button type="submit" variant="primary" disabled={busy || !draft.trim()}>
+                {t("onboarding.folder.save")}
+              </Button>
             </div>
-          )}
-        </div>
-      )}
+          </form>
+        ) : (
+          <div className="mt-5 flex items-center justify-between gap-2">
+            {!pinnedByEnv ? (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  setDraft(info?.path ?? "");
+                  setEditing(true);
+                }}
+              >
+                {t("onboarding.folder.change")}
+              </Button>
+            ) : (
+              <span />
+            )}
+            <Button type="button" variant="primary" disabled={busy} onClick={() => void accept()}>
+              {t("onboarding.folder.accept")}
+              <Icon name="chevron-right" size={16} />
+            </Button>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

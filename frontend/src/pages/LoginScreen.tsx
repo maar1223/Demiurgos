@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/atoms/Button";
 import { Spinner } from "@/components/atoms/Spinner";
+import { SecretInput } from "@/components/molecules/SecretInput";
 import { completeRecovery, getAuthStatus, recoverAccount } from "@/api/wiki";
 import type { AuthSessionStatus } from "@/api/types";
 import { useCredentialsAuth } from "@/hooks/useCredentialsAuth";
@@ -298,10 +299,10 @@ function CredentialsLogin({
             <label htmlFor="credentials-password" className="sr-only">
               {t("login.password")}
             </label>
-            <input
+            <SecretInput
               ref={passwordRef}
+              iconOnly
               id="credentials-password"
-              type="password"
               autoComplete="current-password"
               placeholder={t("login.password")}
               value={password}
@@ -309,7 +310,7 @@ function CredentialsLogin({
                 setPassword(event.target.value);
                 onClearError();
               }}
-              className="w-full rounded-lg border border-edge bg-surface px-3 py-2 text-body text-primary placeholder:text-muted focus:border-icon-muted focus:outline-none"
+              className="rounded-lg border border-edge bg-surface px-3 py-2 text-body text-primary placeholder:text-muted focus:border-icon-muted focus:outline-none"
             />
           </>
         )}
@@ -526,17 +527,19 @@ function RecoveryFlow({
         />
       </label>
 
-      <label htmlFor="recovery-password" className="mt-3 block text-small text-primary">
-        {t("login.recovery.newPassword")}
-        <input
+      <div className="mt-3">
+        <label htmlFor="recovery-password" className="block text-small text-primary">
+          {t("login.recovery.newPassword")}
+        </label>
+        <SecretInput
+          iconOnly
           id="recovery-password"
-          type="password"
           autoComplete="new-password"
           value={newPassword}
           onChange={(event) => setNewPassword(event.target.value)}
-          className="mt-1 w-full rounded-lg border border-edge bg-surface px-3 py-2 text-body text-primary focus:border-icon-muted focus:outline-none"
+          className="mt-1 rounded-lg border border-edge bg-surface px-3 py-2 text-body text-primary focus:border-icon-muted focus:outline-none"
         />
-      </label>
+      </div>
 
       <Button
         type="submit"

@@ -42,7 +42,7 @@ describe("typed bilingual catalogue (UI-REQ-1)", () => {
   });
 
   it("returns the template verbatim when no params are given", () => {
-    expect(translate("es", "onboarding.title")).toBe("Bienvenida a Demiurgos");
+    expect(translate("es", "onboarding.title")).toBe("Configura Demiurgos en 3 minutos");
     expect(translate("en", "assistant.session.defaultTitle")).toBe("New session");
   });
 

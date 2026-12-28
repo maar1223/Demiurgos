@@ -140,6 +140,23 @@ describe("LoginScreen (credentials vault mode)", () => {
     await waitFor(() => expect(password).toHaveFocus());
   });
 
+  it("reveals the password with the eye toggle and masks it again", async () => {
+    mockCredentialsRoutes();
+    const user = userEvent.setup();
+
+    renderLogin();
+
+    const password = await screen.findByLabelText("Contraseña");
+    await user.type(password, "mi-contraseña");
+    expect(password).toHaveAttribute("type", "password");
+
+    await user.click(screen.getByRole("button", { name: "Mostrar" }));
+    expect(password).toHaveAttribute("type", "text");
+
+    await user.click(screen.getByRole("button", { name: "Ocultar" }));
+    expect(password).toHaveAttribute("type", "password");
+  });
+
   it("logs in passwordless: hides the password field and omits it from the body", async () => {
     const fetchMock = mockCredentialsRoutes({
       "/api/auth/session/status": {

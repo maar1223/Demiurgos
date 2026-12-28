@@ -87,6 +87,28 @@ describe("SecretInput", () => {
     expect(screen.getByRole("button", { name: "Copiar" })).toBeInTheDocument();
   });
 
+  it("iconOnly renders an eye toggle (aria-pressed) and hides the copy button", async () => {
+    const user = userEvent.setup();
+    render(<ControlledSecretInput iconOnly copyable aria-label="Secret" />);
+
+    const input = screen.getByLabelText("Secret");
+    expect(input).toHaveAttribute("type", "password");
+    const toggle = screen.getByRole("button", { name: "Mostrar" });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByRole("button", { name: "Copiar" })).toBeNull();
+
+    await user.type(input, "hunter2");
+    await user.click(toggle);
+    expect(input).toHaveAttribute("type", "text");
+    expect(screen.getByRole("button", { name: "Ocultar" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Ocultar" }));
+    expect(input).toHaveAttribute("type", "password");
+  });
+
   it("works uncontrolled and re-syncs button state after an external clear", async () => {
     const user = userEvent.setup();
     const ref = { current: null as HTMLInputElement | null };

@@ -8,11 +8,15 @@ import {
 } from "react";
 import { cn } from "@/lib/utils";
 import { useAppLanguage } from "@/hooks/useAppLanguage";
+import { Icon } from "@/components/atoms/Icon";
 
 export interface SecretInputProps
   extends Omit<InputHTMLAttributes<HTMLInputElement>, "type"> {
   /** Show the copy button next to the reveal toggle. Default false. */
   copyable?: boolean;
+  /** Render the reveal toggle as an eye icon inside the field (no text
+   *  button, no copy button). Default false keeps the text-button layout. */
+  iconOnly?: boolean;
   /** Accessible label for the reveal toggle button. Defaults to the
    *  state-derived "Mostrar"/"Ocultar". */
   toggleLabel?: string;
@@ -36,6 +40,7 @@ export const SecretInput = forwardRef<HTMLInputElement, SecretInputProps>(
   function SecretInput(
     {
       copyable = false,
+      iconOnly = false,
       toggleLabel,
       onCopyError,
       value,
@@ -106,6 +111,33 @@ export const SecretInput = forwardRef<HTMLInputElement, SecretInputProps>(
     const canAct = hasValue && !disabled;
     const revealLabel =
       toggleLabel ?? (revealed ? t("secret.hide") : t("secret.show"));
+
+    if (iconOnly) {
+      return (
+        <div className="relative flex w-full">
+          <input
+            {...rest}
+            ref={mergeRefs}
+            type={revealed ? "text" : "password"}
+            value={value}
+            onChange={handleChange}
+            disabled={disabled}
+            className={cn("w-full pr-10", className)}
+          />
+          <button
+            type="button"
+            onClick={() => setRevealed((prev) => !prev)}
+            disabled={!canAct}
+            aria-label={revealLabel}
+            aria-pressed={revealed}
+            title={revealLabel}
+            className="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-icon-muted transition-colors hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Icon name={revealed ? "eye-off" : "eye"} size={18} />
+          </button>
+        </div>
+      );
+    }
 
     return (
       <div className="flex items-center gap-2">

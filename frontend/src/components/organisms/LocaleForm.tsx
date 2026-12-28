@@ -6,6 +6,7 @@ import { Button } from "@/components/atoms/Button";
 import { ErrorBanner } from "@/components/organisms/ErrorBanner";
 import { useLocale } from "@/i18n/LocaleProvider";
 import { buildRegionOptions } from "@/lib/regionOptions";
+import { suggestedTimezoneForRegion } from "@/lib/regionTimezones";
 import type { TFunction } from "@/i18n/messages";
 
 const LANGUAGE_OPTIONS = [
@@ -123,6 +124,11 @@ interface LocaleFormProps {
   /** Idle submit label — the onboarding step says "Continuar", the inline
    *  Preferencias form says "Guardar". */
   submitLabel?: string;
+  /** `stacked` (default): the inline Preferencias layout (one column, intro
+   *  text, explicit-region checkbox). `grid`: the compact onboarding layout
+   *  (three language columns + region/timezone row, short labels, help line;
+   *  choosing a region counts as the explicit override). */
+  variant?: "stacked" | "grid";
 }
 
 /**
@@ -144,8 +150,10 @@ export function LocaleForm({
   onSaved,
   busy = false,
   submitLabel,
+  variant = "stacked",
 }: LocaleFormProps) {
   const { t, refreshLocale } = useLocale();
+  const isGrid = variant === "grid";
   const [uiLang, setUiLang] = useState("es");
   // "" means "inherit" (AD-7): the persisted explicit flag decides whether the
   // raw domain value is stored and honored.
@@ -197,7 +205,9 @@ export function LocaleForm({
       conversation_explicit: conversationLang !== "",
       content_explicit: contentLang !== "",
       region: region.trim() ? region.trim() : null,
-      region_explicit: regionExplicit,
+      // Grid layout: choosing a region is itself the explicit override (the
+      // checkbox lives only in the stacked Preferencias layout).
+      region_explicit: isGrid ? region.trim() !== "" : regionExplicit,
       iana_timezone: timezone.trim(),
     };
     void submitStep0(locale)
@@ -215,102 +225,147 @@ export function LocaleForm({
   };
 
   const hint = authHint(writeError, t);
+  const fieldClass = "flex flex-col gap-1 text-small text-primary";
+  const selectClass =
+    "rounded-lg border border-edge bg-surface px-3 py-2 text-body text-primary";
+
+  const uiField = (
+    <label htmlFor="locale-ui-lang" className={fieldClass}>
+      {t("locale.ui")}
+      <select
+        id="locale-ui-lang"
+        value={uiLang}
+        onChange={(e) => setUiLang(e.target.value)}
+        className={selectClass}
+      >
+        {LANGUAGE_OPTIONS.map((o) => (
+          <option key={o.value} value={o.value}>{o.label}</option>
+        ))}
+      </select>
+    </label>
+  );
+
+  const conversationField = (
+    <label htmlFor="locale-conversation-lang" className={fieldClass}>
+      {t("locale.conversation")}
+      <select
+        id="locale-conversation-lang"
+        value={conversationLang}
+        onChange={(e) => setConversationLang(e.target.value)}
+        className={selectClass}
+      >
+        <option value="">{t("locale.inherit")}</option>
+        {LANGUAGE_OPTIONS.map((o) => (
+          <option key={o.value} value={o.value}>{o.label}</option>
+        ))}
+      </select>
+    </label>
+  );
+
+  const contentField = (
+    <label htmlFor="locale-content-lang" className={fieldClass}>
+      {t("locale.content")}
+      <select
+        id="locale-content-lang"
+        value={contentLang}
+        onChange={(e) => setContentLang(e.target.value)}
+        className={selectClass}
+      >
+        <option value="">{t("locale.inherit")}</option>
+        {LANGUAGE_OPTIONS.map((o) => (
+          <option key={o.value} value={o.value}>{o.label}</option>
+        ))}
+      </select>
+    </label>
+  );
+
+  // Picking a region suggests its primary time zone right away (visible in the
+  // select and overridable — never applied silently, OC3).
+  const handleRegionChange = (value: string) => {
+    setRegion(value);
+    const suggested = suggestedTimezoneForRegion(value);
+    if (suggested) setTimezone(suggested);
+  };
+
+  const regionField = (
+    <label htmlFor="locale-region" className={fieldClass}>
+      {isGrid ? t("locale.regionShort") : t("locale.region")}
+      <select
+        id="locale-region"
+        value={region}
+        onChange={(e) => handleRegionChange(e.target.value)}
+        className={selectClass}
+      >
+        <option value="">{t("locale.regionNone")}</option>
+        {regionOptions.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+
+  const timezoneField = (
+    <label htmlFor="locale-timezone" className={fieldClass}>
+      {isGrid ? t("locale.timezoneShort") : t("locale.timezone")}
+      <select
+        id="locale-timezone"
+        value={timezone}
+        onChange={(e) => setTimezone(e.target.value)}
+        className={selectClass}
+      >
+        {timeZoneGroups.map((group) => (
+          <optgroup key={group.region} label={group.region}>
+            {group.zones.map((zone) => (
+              <option key={zone} value={zone}>
+                {timeZoneLabel(zone)}
+              </option>
+            ))}
+          </optgroup>
+        ))}
+      </select>
+    </label>
+  );
 
   return (
     <form onSubmit={handleSubmit}>
-      <p className="mt-1 text-small text-muted">{t("locale.form.intro")}</p>
+      {!isGrid && (
+        <p className="mt-1 text-small text-muted">{t("locale.form.intro")}</p>
+      )}
 
-      <div className="mt-5 grid gap-4">
-        <label htmlFor="locale-ui-lang" className="flex flex-col gap-1 text-small text-primary">
-          {t("locale.ui")}
-          <select
-            id="locale-ui-lang"
-            value={uiLang}
-            onChange={(e) => setUiLang(e.target.value)}
-            className="rounded-lg border border-edge bg-surface px-3 py-2 text-body text-primary"
-          >
-            {LANGUAGE_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>{o.label}</option>
-            ))}
-          </select>
-        </label>
-
-        <label htmlFor="locale-conversation-lang" className="flex flex-col gap-1 text-small text-primary">
-          {t("locale.conversation")}
-          <select
-            id="locale-conversation-lang"
-            value={conversationLang}
-            onChange={(e) => setConversationLang(e.target.value)}
-            className="rounded-lg border border-edge bg-surface px-3 py-2 text-body text-primary"
-          >
-            <option value="">{t("locale.inherit")}</option>
-            {LANGUAGE_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>{o.label}</option>
-            ))}
-          </select>
-        </label>
-
-        <label htmlFor="locale-content-lang" className="flex flex-col gap-1 text-small text-primary">
-          {t("locale.content")}
-          <select
-            id="locale-content-lang"
-            value={contentLang}
-            onChange={(e) => setContentLang(e.target.value)}
-            className="rounded-lg border border-edge bg-surface px-3 py-2 text-body text-primary"
-          >
-            <option value="">{t("locale.inherit")}</option>
-            {LANGUAGE_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>{o.label}</option>
-            ))}
-          </select>
-        </label>
-
-        <label htmlFor="locale-region" className="flex flex-col gap-1 text-small text-primary">
-          {t("locale.region")}
-          <select
-            id="locale-region"
-            value={region}
-            onChange={(e) => setRegion(e.target.value)}
-            className="rounded-lg border border-edge bg-surface px-3 py-2 text-body text-primary"
-          >
-            <option value="">{t("locale.regionNone")}</option>
-            {regionOptions.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="flex items-center gap-2 text-small text-primary">
-          <input
-            type="checkbox"
-            checked={regionExplicit}
-            onChange={(e) => setRegionExplicit(e.target.checked)}
-            className="h-4 w-4"
-          />
-          {t("locale.regionExplicit")}
-        </label>
-
-        <label htmlFor="locale-timezone" className="flex flex-col gap-1 text-small text-primary">
-          {t("locale.timezone")}
-          <select
-            id="locale-timezone"
-            value={timezone}
-            onChange={(e) => setTimezone(e.target.value)}
-            className="rounded-lg border border-edge bg-surface px-3 py-2 text-body text-primary"
-          >
-            {timeZoneGroups.map((group) => (
-              <optgroup key={group.region} label={group.region}>
-                {group.zones.map((zone) => (
-                  <option key={zone} value={zone}>
-                    {timeZoneLabel(zone)}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
-        </label>
+      <div className={isGrid ? "mt-4 grid gap-3" : "mt-5 grid gap-4"}>
+        {isGrid ? (
+          <>
+            <div className="grid gap-3 tablet:grid-cols-3 desktop:grid-cols-3">
+              {uiField}
+              {conversationField}
+              {contentField}
+            </div>
+            <div className="grid gap-3 tablet:grid-cols-2 desktop:grid-cols-2">
+              {regionField}
+              {timezoneField}
+            </div>
+            <p className="text-xs text-muted">{t("locale.gridHelp")}</p>
+          </>
+        ) : (
+          <>
+            {uiField}
+            {conversationField}
+            {contentField}
+            {regionField}
+            <label className="flex items-center gap-2 text-small text-primary">
+              <input
+                type="checkbox"
+                checked={regionExplicit}
+                onChange={(e) => setRegionExplicit(e.target.checked)}
+                className="h-4 w-4"
+              />
+              {t("locale.regionExplicit")}
+            </label>
+            {timezoneField}
+          </>
+        )}
       </div>
 
       {hint && <ErrorBanner message={hint} onRetry={() => setWriteError(null)} className="mt-4" />}

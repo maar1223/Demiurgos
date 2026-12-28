@@ -118,9 +118,9 @@ export const messages = {
     "nav.world.confirm.message": "¿Quieres cambiar el mundo activo a «{name}»?",
     "nav.world.confirm.confirm": "Cambiar",
 
-    "onboarding.title": "Bienvenida a Demiurgos",
+    "onboarding.title": "Configura Demiurgos en 3 minutos",
     "onboarding.intro":
-      "Configuración inicial para dejar la instalación operativa. Puedes retomar cada capacidad después desde el Perfil.",
+      "Demiurgos guarda tus mundos e ideas en esta computadora. Son tuyos: puedes respaldarlos y llevarlos a otra máquina cuando quieras.",
     "onboarding.loadError": "No se pudo consultar el estado de la instalación.",
     "onboarding.existing.title":
       "Encontramos datos de Demiurgos en esta máquina",
@@ -141,74 +141,183 @@ export const messages = {
       "Elige la nueva carpeta y reinicia Demiurgos para empezar de cero. Tu carpeta anterior no se modifica.",
     "onboarding.existing.error": "No se pudo guardar la respuesta.",
 
+    "onboarding.rail.aria": "Progreso de la configuración",
+    "onboarding.rail.brandSub": "Configuración inicial",
+    "onboarding.rail.progress": "Paso {current} de {total}",
+    "onboarding.rail.minutes": "~3 minutos",
+    "onboarding.rail.required": "Requerido",
+    "onboarding.rail.optional": "Opcional · no bloquea nada",
+    "onboarding.rail.requiredComplete": "Requerido completo",
+    "onboarding.rail.optionalCount": "{configured} de {total} opcionales",
+    "onboarding.rail.note":
+      "Tu avance se guarda en esta instalación. Puedes cerrar y continuar después.",
+    "onboarding.rail.dataGroup": "Tus datos anteriores",
+    "onboarding.rail.previousInstall": "Instalación anterior",
+    "onboarding.rail.step.language": "Bienvenida e idioma",
+    "onboarding.rail.step.account": "Tu cuenta",
+    "onboarding.rail.step.folder": "Dónde viven tus mundos",
+    "onboarding.rail.step.world": "Tu primer mundo",
+    "onboarding.rail.step.assistant": "Asistente",
+    "onboarding.rail.step.telegram": "Telegram",
+    "onboarding.rail.step.backup": "Respaldo",
+    "onboarding.rail.step.data": "Tus datos",
+    "onboarding.rail.step.myWorld": "Tu mundo",
+    "onboarding.rail.readyTag": "Listo",
+
+    "onboarding.welcome.eyebrow": "Paso 1 de 4 · Requerido",
+    "onboarding.welcome.localeCard": "Idioma y región",
+    "onboarding.welcome.localeHelp":
+      "Define cómo se muestran fechas, horas y textos. Puedes cambiarlo después en Perfil.",
+    "onboarding.welcome.planLabel": "Lo que sigue",
+    "onboarding.welcome.planAccount": "2 · Tu cuenta",
+    "onboarding.welcome.planFolder": "3 · Dónde viven tus mundos",
+    "onboarding.welcome.planWorld": "4 · Tu primer mundo",
+    "onboarding.welcome.planOptional":
+      "Después, opcional: Asistente, Telegram y respaldo.",
+
     "onboarding.step1.title": "Paso 1: idioma, región y zona horaria",
-    "onboarding.folder.title": "Dónde viven tus mundos",
+    "onboarding.folder.eyebrow": "Paso 3 de 4 · Tus mundos",
+    "onboarding.folder.title": "Elige dónde viven tus mundos",
     "onboarding.folder.intro":
-      "Esta es la carpeta donde Demiurgos guarda tus mundos, ideas y plantillas. Es tuya: puedes respaldarla con cualquier servicio y llevarla a otra máquina.",
+      "Es una carpeta normal de tu computadora: puedes abrirla, respaldarla o llevarla a otra máquina con cualquier herramienta.",
     "onboarding.folder.path": "Carpeta actual",
     "onboarding.folder.unconfigured": "Sin configurar",
     "onboarding.folder.worlds": "Mundos",
     "onboarding.folder.free": "Espacio libre",
+    "onboarding.folder.recommended": "Recomendada",
+    "onboarding.folder.permissions": "permisos",
+    "onboarding.folder.readWrite": "Lectura y escritura",
+    "onboarding.folder.help":
+      "Demiurgos guarda aquí tus mundos, ideas y plantillas. Nada sale de tu computadora sin que lo pidas.",
     "onboarding.folder.pinnedByEnv":
       "La variable DEMIURGOS_DATA_ROOT apunta a {env}, pero el registro dice {recorded}. Mientras esa variable exista, Demiurgos usa {env} y no puede cambiar la carpeta desde aquí. Quita la variable y reinicia para que use {recorded}.",
     "onboarding.folder.unusable":
       "Esta carpeta no es una ubicación segura para tus mundos.",
+    "onboarding.folder.restartTitle":
+      "Reinicia Demiurgos para usar la carpeta nueva",
+    "onboarding.folder.restartLead":
+      "La carpeta nueva ya quedó guardada. Demiurgos la leerá al reiniciarse y tu avance no se pierde.",
+    "onboarding.folder.restartHint":
+      "Los mundos se crean siempre en la carpeta que Demiurgos tiene abierta, por eso hace falta reiniciar antes de continuar.",
     "onboarding.folder.restartRequired":
-      "La carpeta quedó guardada. Reinicia Demiurgos para que la use: los mundos se crean en la carpeta que la aplicación tiene abierta.",
+      "La carpeta nueva ya quedó guardada. Demiurgos la leerá al reiniciarse y tu avance no se pierde.",
     "onboarding.folder.restartAction": "Reiniciar Demiurgos",
     "onboarding.folder.newPath": "Nueva carpeta (ruta completa)",
     "onboarding.folder.newPathPlaceholder": "/home/tu-usuario/Documentos/MisMundos",
     "onboarding.folder.save": "Guardar carpeta",
     "onboarding.folder.accept": "Usar esta carpeta",
     "onboarding.folder.change": "Cambiar carpeta",
-    "onboarding.world.title": "Crea tu mundo",
+    "onboarding.world.eyebrow": "Paso 4 de 4 · Tu primer mundo",
+    "onboarding.world.title": "Crea tu primer mundo",
     "onboarding.world.intro":
-      "Se crea un árbol canónico en minúsculas (lore, personajes). El mundo es el último paso operativo para entrar al Taller de Mundo.",
+      "Un mundo es donde viven tus fichas, lugares e ideas. Puedes crear uno nuevo o traer uno que ya tengas.",
+    "onboarding.world.modeAria": "Tipo de mundo",
+    "onboarding.world.createTitle": "Crear mundo nuevo",
+    "onboarding.world.createDesc":
+      "Empiezas con la estructura recomendada, lista para escribir.",
+    "onboarding.world.importCardTitle": "Importar paquete (.zip)",
+    "onboarding.world.importCardDesc":
+      "Trae un mundo exportado de Demiurgos con todo su contenido.",
     "onboarding.world.name": "Nombre del mundo",
     "onboarding.world.namePlaceholder": "mi-mundo",
-    "onboarding.world.loreSkeleton":
-      "Incluir la estructura Lore recomendada (carpetas vacías)",
+    "onboarding.world.slugHelp":
+      "Se creará la carpeta «{slug}» dentro de la carpeta de tus mundos.",
+    "onboarding.world.loreSkeleton": "Crear la estructura Lore recomendada",
+    "onboarding.world.loreDetailsSummary": "¿Qué incluye?",
+    "onboarding.world.loreDetailsBody":
+      "Crea carpetas vacías para reglas, lugares, culturas, criaturas, facciones, artefactos e historia. No inventa contenido: solo deja el espacio listo.",
     "onboarding.world.create": "Crear mundo",
-    "onboarding.pending.title": "Lo que queda pendiente",
-    "onboarding.pending.aria": "Capacidades pendientes",
-    "onboarding.pending.none": "No hay capacidades pendientes.",
-    "onboarding.remote.ai.title": "Asistente de Demiurgos (texto y visión)",
-    "onboarding.remote.ai.desc":
-      "Requiere un modelo local o remoto validado. Se retoma desde el Perfil.",
-    "onboarding.remote.telegram.title": "Telegram",
-    "onboarding.remote.telegram.desc":
-      "Requiere conexión y una cuenta configurada. Se retoma desde el Perfil.",
-    "onboarding.remote.backup.title": "Respaldo y restauración",
-    "onboarding.remote.backup.desc":
-      "Requiere conexión y consentimiento. Se retoma desde el Perfil.",
-    "onboarding.account.title": "Crea tu cuenta",
+    "onboarding.account.eyebrow": "Paso 2 de 4 · Tu cuenta",
+    "onboarding.account.title": "Protege tu instalación",
     "onboarding.account.intro":
-      "La cuenta protege tu instalación. La contraseña es opcional: sin ella alcanza con el botón Entrar para ingresar.",
+      "Tu cuenta vive solo en esta computadora. Sin contraseña, cualquiera que use este equipo puede entrar; con contraseña, solo tú.",
     "onboarding.account.username": "Usuario",
     "onboarding.account.usernamePlaceholder": "tu-usuario",
     "onboarding.account.password": "Contraseña (opcional)",
     "onboarding.account.passwordPlaceholder":
-      "Déjalo vacío para entrar sin contraseña",
+      "Déjala vacía para entrar con un solo clic",
+    "onboarding.account.passwordHelp":
+      "Sin contraseña entras con el botón «Entrar». Con contraseña, nadie más puede abrir tu instalación.",
     "onboarding.account.wordsIntro":
-      "Al crear la cuenta se generan tus palabras claves: son tu única forma de recuperarla si olvidas la contraseña. Se muestran una sola vez y no se pueden volver a ver.",
+      "Al crear la cuenta generaremos tus palabras de recuperación: son tu única forma de recuperar el acceso si olvidas la contraseña y se muestran una sola vez.",
     "onboarding.account.createError": "No se pudo crear la cuenta",
     "onboarding.account.create": "Crear cuenta",
-    "onboarding.words.title": "Tus palabras claves",
+    "onboarding.words.eyebrow": "Paso 2 de 4 · Tu cuenta",
+    "onboarding.words.title": "Guarda tus palabras de recuperación",
     "onboarding.words.intro":
-      "Guárdalas en un lugar seguro, fuera del navegador. Solo se muestran una vez: si las pierdes y olvidas la contraseña, la cuenta queda bloqueada para siempre.",
-    "onboarding.words.confirm": "Guardé mis palabras",
+      "Son tu única forma de recuperar la cuenta si olvidas la contraseña.",
+    "onboarding.words.neverAgain": "No se vuelven a mostrar.",
+    "onboarding.words.warning":
+      "Si las pierdes y olvidas la contraseña, la cuenta queda bloqueada para siempre.",
+    "onboarding.words.copy": "Copiar",
+    "onboarding.words.copied": "Copiadas",
+    "onboarding.words.download": "Descargar .txt",
+    "onboarding.words.savedLabel":
+      "Guardé estas palabras en un lugar seguro, fuera del navegador.",
+    "onboarding.words.fileTitle": "Palabras de recuperación de Demiurgos",
+    "onboarding.summary.eyebrow": "Listo para trabajar",
+    "onboarding.summary.title": "Lo esencial está listo",
+    "onboarding.summary.intro":
+      "Ya puedes escribir en tu mundo. Lo opcional queda pendiente y puedes activarlo ahora o cuando quieras desde Perfil → Configuración.",
+    "onboarding.summary.requiredPill": "Requerido · 4 de 4",
+    "onboarding.summary.optionalPill": "Opcional · {configured} de {total}",
+    "onboarding.summary.pendingNote":
+      "Lo pendiente no bloquea nada: tu mundo y el editor local ya funcionan.",
+    "onboarding.summary.completeNote":
+      "Toda la configuración inicial está completa.",
+    "onboarding.summary.requiredHeading": "Requerido",
+    "onboarding.summary.optionalHeading": "Opcional",
+    "onboarding.summary.optionalSub": "Para sacarle más provecho a Demiurgos",
+    "onboarding.summary.optionalAria": "Capacidades opcionales",
+    "onboarding.summary.localeRow": "Idioma y región",
+    "onboarding.summary.accountRow": "Tu cuenta",
+    "onboarding.summary.accountCreated": "Cuenta local creada",
+    "onboarding.summary.accountUsername": "Usuario: {username}",
+    "onboarding.summary.folderRow": "Carpeta de mundos",
+    "onboarding.summary.worldRow": "Tu primer mundo",
+    "onboarding.summary.worldReady": "listo para escribir",
+    "onboarding.summary.ready": "Listo",
+    "onboarding.summary.chipConfigured": "Configurado",
+    "onboarding.summary.chipPending": "Pendiente",
+    "onboarding.summary.configureNow": "Configurar ahora",
+    "onboarding.summary.review": "Revisar",
+    "onboarding.summary.enterWorld": "Entrar a mi mundo",
+    "onboarding.summary.valueUnavailable": "—",
+    "onboarding.summary.optional.assistant.title": "Asistente de Demiurgos",
+    "onboarding.summary.optional.assistant.desc":
+      "Conversa con tu mundo y pídele que escriba contigo. Requiere un modelo que entienda texto e imágenes.",
+    "onboarding.summary.optional.telegram.title": "Telegram",
+    "onboarding.summary.optional.telegram.desc":
+      "Envíate ideas desde el teléfono y que aparezcan en Demiurgos.",
+    "onboarding.summary.optional.backup.title": "Respaldo",
+    "onboarding.summary.optional.backup.desc":
+      "Una copia de seguridad de tus mundos y ajustes en una carpeta sincronizada.",
+
+    "nav.configPill.aria": "Estado de la configuración",
+    "nav.configPill.title": "Ver el resumen de configuración",
+    "nav.configPill.pendingOne": "Configuración · 1 pendiente",
+    "nav.configPill.pendingMany": "Configuración · {count} pendientes",
+    "nav.configPill.complete": "Configuración completa",
+    "nav.configPill.detailPendingOne":
+      "Requerido completo · 1 opcional pendiente",
+    "nav.configPill.detailPendingMany":
+      "Requerido completo · {count} opcionales pendientes",
 
     "locale.form.intro":
       "Cada lenguaje se configura de forma independiente; la región solo sugiere valores y nunca se aplica en silencio.",
     "locale.ui": "Idioma de la interfaz",
-    "locale.conversation": "Idioma de conversación (asistente)",
-    "locale.content": "Idioma de contenido (prosa del mundo)",
+    "locale.conversation": "Idioma de conversación",
+    "locale.content": "Idioma del contenido",
     "locale.inherit": "Igual que la interfaz",
     "locale.region":
       "Región (opcional; sugiere valores, nunca impone dialecto)",
+    "locale.regionShort": "Región (opcional)",
     "locale.regionNone": "Sin especificar",
     "locale.regionExplicit": "Confirmo la región de forma explícita (override)",
     "locale.timezone": "Zona horaria (los timestamps se guardan en UTC)",
+    "locale.timezoneShort": "Zona horaria",
+    "locale.gridHelp":
+      "La región solo sugiere valores y nunca cambia el idioma por sí sola. La zona horaria define cómo se muestran las fechas y horas.",
 
     "profile.locale.checking": "Comprobando configuración…",
     "profile.locale.loadError":
@@ -2769,8 +2878,8 @@ export const messages = {
     "worldPackage.import.backToCurrent": "Ir al mundo actual ({mundo})",
     "onboarding.world.importTitle": "Importar paquete de mundo",
     "onboarding.world.importIntro":
-      "¿Ya tienes un paquete de mundo (.zip)? Impórtalo como un mundo nuevo sin modificar los existentes.",
-    "onboarding.world.importPackage": "Importar paquete de mundo (.zip)",
+      "Trae un mundo exportado de Demiurgos con todo su contenido.",
+    "onboarding.world.importPackage": "Elegir archivo…",
     "wikiWorld.importExportTitle": "Importar / Exportar mundo",
     "wikiWorld.importExportBody":
       "Trae documentos a este mundo o lleva el mundo completo en un .zip.",
@@ -2879,9 +2988,9 @@ export const messages = {
     "nav.world.confirm.message": "Do you want to change the active world to \"{name}\"?",
     "nav.world.confirm.confirm": "Change",
 
-    "onboarding.title": "Welcome to Demiurgos",
+    "onboarding.title": "Set up Demiurgos in 3 minutes",
     "onboarding.intro":
-      "Initial setup to make the installation operational. You can resume each capability later from the Profile.",
+      "Demiurgos keeps your worlds and ideas on this computer. They are yours: you can back them up and move them to another machine whenever you want.",
     "onboarding.loadError": "Could not check the installation status.",
     "onboarding.existing.title":
       "We found Demiurgos data on this machine",
@@ -2902,73 +3011,182 @@ export const messages = {
       "Pick the new folder and restart Demiurgos to start fresh. Your previous folder is not modified.",
     "onboarding.existing.error": "Could not save the answer.",
 
+    "onboarding.rail.aria": "Setup progress",
+    "onboarding.rail.brandSub": "Initial setup",
+    "onboarding.rail.progress": "Step {current} of {total}",
+    "onboarding.rail.minutes": "~3 minutes",
+    "onboarding.rail.required": "Required",
+    "onboarding.rail.optional": "Optional · nothing is blocked",
+    "onboarding.rail.requiredComplete": "Required complete",
+    "onboarding.rail.optionalCount": "{configured} of {total} optional",
+    "onboarding.rail.note":
+      "Your progress is saved on this installation. You can close and continue later.",
+    "onboarding.rail.dataGroup": "Your previous data",
+    "onboarding.rail.previousInstall": "Previous installation",
+    "onboarding.rail.step.language": "Welcome and language",
+    "onboarding.rail.step.account": "Your account",
+    "onboarding.rail.step.folder": "Where your worlds live",
+    "onboarding.rail.step.world": "Your first world",
+    "onboarding.rail.step.assistant": "Assistant",
+    "onboarding.rail.step.telegram": "Telegram",
+    "onboarding.rail.step.backup": "Backup",
+    "onboarding.rail.step.data": "Your data",
+    "onboarding.rail.step.myWorld": "Your world",
+    "onboarding.rail.readyTag": "Done",
+
+    "onboarding.welcome.eyebrow": "Step 1 of 4 · Required",
+    "onboarding.welcome.localeCard": "Language and region",
+    "onboarding.welcome.localeHelp":
+      "Controls how dates, times and text are shown. You can change it later from Profile.",
+    "onboarding.welcome.planLabel": "What comes next",
+    "onboarding.welcome.planAccount": "2 · Your account",
+    "onboarding.welcome.planFolder": "3 · Where your worlds live",
+    "onboarding.welcome.planWorld": "4 · Your first world",
+    "onboarding.welcome.planOptional":
+      "Then, optional: Assistant, Telegram and backup.",
+
     "onboarding.step1.title": "Step 1: language, region, and time zone",
-    "onboarding.folder.title": "Where your worlds live",
+    "onboarding.folder.eyebrow": "Step 3 of 4 · Your worlds",
+    "onboarding.folder.title": "Choose where your worlds live",
     "onboarding.folder.intro":
-      "This is the folder where Demiurgos keeps your worlds, ideas and templates. It is yours: back it up with any service and carry it to another machine.",
+      "It is an ordinary folder on your computer: you can open it, back it up or carry it to another machine with any tool.",
     "onboarding.folder.path": "Current folder",
     "onboarding.folder.unconfigured": "Not configured",
     "onboarding.folder.worlds": "Worlds",
     "onboarding.folder.free": "Free space",
+    "onboarding.folder.recommended": "Recommended",
+    "onboarding.folder.permissions": "permissions",
+    "onboarding.folder.readWrite": "Read and write",
+    "onboarding.folder.help":
+      "Demiurgos keeps your worlds, ideas and templates here. Nothing leaves your computer unless you ask.",
     "onboarding.folder.pinnedByEnv":
       "DEMIURGOS_DATA_ROOT points at {env}, but the record says {recorded}. While that variable exists, Demiurgos uses {env} and cannot change the folder from here. Unset the variable and restart so it uses {recorded}.",
     "onboarding.folder.unusable":
       "This folder is not a safe location for your worlds.",
+    "onboarding.folder.restartTitle":
+      "Restart Demiurgos to use the new folder",
+    "onboarding.folder.restartLead":
+      "The new folder is saved. Demiurgos will read it on restart and your progress is not lost.",
+    "onboarding.folder.restartHint":
+      "Worlds are always created in the folder Demiurgos has open, so a restart is needed before continuing.",
     "onboarding.folder.restartRequired":
-      "The folder was saved. Restart Demiurgos so it uses it: worlds are created in the folder the app has open.",
+      "The new folder is saved. Demiurgos will read it on restart and your progress is not lost.",
     "onboarding.folder.restartAction": "Restart Demiurgos",
     "onboarding.folder.newPath": "New folder (full path)",
     "onboarding.folder.newPathPlaceholder": "/home/you/Documents/MyWorlds",
     "onboarding.folder.save": "Save folder",
     "onboarding.folder.accept": "Use this folder",
     "onboarding.folder.change": "Change folder",
-    "onboarding.world.title": "Create your world",
+    "onboarding.world.eyebrow": "Step 4 of 4 · Your first world",
+    "onboarding.world.title": "Create your first world",
     "onboarding.world.intro":
-      "A canonical lowercase tree is created (lore, characters). The world is the last operational step to enter the World Workshop.",
+      "A world is where your sheets, places and ideas live. You can create a new one or bring one you already have.",
+    "onboarding.world.modeAria": "World type",
+    "onboarding.world.createTitle": "Create new world",
+    "onboarding.world.createDesc":
+      "You start with the recommended structure, ready to write.",
+    "onboarding.world.importCardTitle": "Import package (.zip)",
+    "onboarding.world.importCardDesc":
+      "Bring a world exported from Demiurgos with all its content.",
     "onboarding.world.name": "World name",
     "onboarding.world.namePlaceholder": "my-world",
-    "onboarding.world.loreSkeleton":
-      "Include the recommended Lore structure (empty folders)",
+    "onboarding.world.slugHelp":
+      "The folder \"{slug}\" will be created inside your worlds folder.",
+    "onboarding.world.loreSkeleton": "Create the recommended Lore structure",
+    "onboarding.world.loreDetailsSummary": "What does it include?",
+    "onboarding.world.loreDetailsBody":
+      "Creates empty folders for rules, places, cultures, creatures, factions, artifacts and history. It invents no content: it only leaves the space ready.",
     "onboarding.world.create": "Create world",
-    "onboarding.pending.title": "What remains pending",
-    "onboarding.pending.aria": "Pending capabilities",
-    "onboarding.pending.none": "No pending capabilities.",
-    "onboarding.remote.ai.title": "Demiurgos Assistant (text and vision)",
-    "onboarding.remote.ai.desc":
-      "Requires a validated local or remote model. Resumed from the Profile.",
-    "onboarding.remote.telegram.title": "Telegram",
-    "onboarding.remote.telegram.desc":
-      "Requires a connection and a configured account. Resumed from the Profile.",
-    "onboarding.remote.backup.title": "Backup and restore",
-    "onboarding.remote.backup.desc":
-      "Requires a connection and consent. Resumed from the Profile.",
-    "onboarding.account.title": "Create your account",
+    "onboarding.account.eyebrow": "Step 2 of 4 · Your account",
+    "onboarding.account.title": "Protect your installation",
     "onboarding.account.intro":
-      "The account protects your installation. The password is optional: without it, the Enter button is enough to sign in.",
+      "Your account lives only on this computer. Without a password, anyone using this computer can get in; with a password, only you.",
     "onboarding.account.username": "Username",
     "onboarding.account.usernamePlaceholder": "your-username",
     "onboarding.account.password": "Password (optional)",
     "onboarding.account.passwordPlaceholder":
-      "Leave it empty to sign in without a password",
+      "Leave it empty to sign in with a single click",
+    "onboarding.account.passwordHelp":
+      "Without a password you sign in with the \"Enter\" button. With a password, nobody else can open your installation.",
     "onboarding.account.wordsIntro":
-      "Creating the account generates your recovery words: they are your only way to recover it if you forget the password. They are shown only once and can never be seen again.",
+      "Creating the account generates your recovery words: they are your only way to recover it if you forget the password and they are shown only once.",
     "onboarding.account.createError": "Could not create the account",
     "onboarding.account.create": "Create account",
-    "onboarding.words.title": "Your recovery words",
+    "onboarding.words.eyebrow": "Step 2 of 4 · Your account",
+    "onboarding.words.title": "Save your recovery words",
     "onboarding.words.intro":
-      "Store them in a safe place, outside the browser. They are shown only once: if you lose them and forget the password, the account stays locked forever.",
-    "onboarding.words.confirm": "I saved my words",
+      "They are your only way to recover the account if you forget the password.",
+    "onboarding.words.neverAgain": "They are never shown again.",
+    "onboarding.words.warning":
+      "If you lose them and forget the password, the account stays locked forever.",
+    "onboarding.words.copy": "Copy",
+    "onboarding.words.copied": "Copied",
+    "onboarding.words.download": "Download .txt",
+    "onboarding.words.savedLabel":
+      "I saved these words in a safe place, outside the browser.",
+    "onboarding.words.fileTitle": "Demiurgos recovery words",
+    "onboarding.summary.eyebrow": "Ready to work",
+    "onboarding.summary.title": "The essentials are ready",
+    "onboarding.summary.intro":
+      "You can already write in your world. The optional items remain pending and you can enable them now or whenever you want from Profile → Configuration.",
+    "onboarding.summary.requiredPill": "Required · 4 of 4",
+    "onboarding.summary.optionalPill": "Optional · {configured} of {total}",
+    "onboarding.summary.pendingNote":
+      "Pending items block nothing: your world and the local editor already work.",
+    "onboarding.summary.completeNote":
+      "The entire initial setup is complete.",
+    "onboarding.summary.requiredHeading": "Required",
+    "onboarding.summary.optionalHeading": "Optional",
+    "onboarding.summary.optionalSub": "To get more out of Demiurgos",
+    "onboarding.summary.optionalAria": "Optional capabilities",
+    "onboarding.summary.localeRow": "Language and region",
+    "onboarding.summary.accountRow": "Your account",
+    "onboarding.summary.accountCreated": "Local account created",
+    "onboarding.summary.accountUsername": "Username: {username}",
+    "onboarding.summary.folderRow": "Worlds folder",
+    "onboarding.summary.worldRow": "Your first world",
+    "onboarding.summary.worldReady": "ready to write",
+    "onboarding.summary.ready": "Done",
+    "onboarding.summary.chipConfigured": "Configured",
+    "onboarding.summary.chipPending": "Pending",
+    "onboarding.summary.configureNow": "Configure now",
+    "onboarding.summary.review": "Review",
+    "onboarding.summary.enterWorld": "Enter my world",
+    "onboarding.summary.valueUnavailable": "—",
+    "onboarding.summary.optional.assistant.title": "Demiurgos Assistant",
+    "onboarding.summary.optional.assistant.desc":
+      "Talk with your world and ask it to write with you. It needs a model that understands text and images.",
+    "onboarding.summary.optional.telegram.title": "Telegram",
+    "onboarding.summary.optional.telegram.desc":
+      "Send yourself ideas from your phone and have them show up in Demiurgos.",
+    "onboarding.summary.optional.backup.title": "Backup",
+    "onboarding.summary.optional.backup.desc":
+      "A backup copy of your worlds and settings in a synced folder.",
+
+    "nav.configPill.aria": "Setup status",
+    "nav.configPill.title": "View the setup summary",
+    "nav.configPill.pendingOne": "Setup · 1 pending",
+    "nav.configPill.pendingMany": "Setup · {count} pending",
+    "nav.configPill.complete": "Setup complete",
+    "nav.configPill.detailPendingOne":
+      "Required complete · 1 optional pending",
+    "nav.configPill.detailPendingMany":
+      "Required complete · {count} optional pending",
 
     "locale.form.intro":
       "Each language is configured independently; the region only suggests values and is never applied silently.",
     "locale.ui": "Interface language",
-    "locale.conversation": "Conversation language (assistant)",
-    "locale.content": "Content language (world prose)",
+    "locale.conversation": "Conversation language",
+    "locale.content": "Content language",
     "locale.inherit": "Same as interface",
     "locale.region": "Region (optional; suggests values, never imposes a dialect)",
+    "locale.regionShort": "Region (optional)",
     "locale.regionNone": "Not specified",
     "locale.regionExplicit": "I explicitly confirm the region (override)",
     "locale.timezone": "Time zone (timestamps are stored in UTC)",
+    "locale.timezoneShort": "Time zone",
+    "locale.gridHelp":
+      "The region only suggests values and never changes the language on its own. The time zone controls how dates and times are shown.",
 
     "profile.locale.checking": "Checking configuration…",
     "profile.locale.loadError": "Could not load the configuration states.",
@@ -5512,8 +5730,8 @@ export const messages = {
     "worldPackage.import.backToCurrent": "Go to current world ({mundo})",
     "onboarding.world.importTitle": "Import world package",
     "onboarding.world.importIntro":
-      "Already have a world package (.zip)? Import it as a new world without modifying existing ones.",
-    "onboarding.world.importPackage": "Import world package (.zip)",
+      "Bring a world exported from Demiurgos with all its content.",
+    "onboarding.world.importPackage": "Choose file…",
     "wikiWorld.importExportTitle": "Import / Export world",
     "wikiWorld.importExportBody":
       "Bring documents to this world or take the complete world in a .zip.",

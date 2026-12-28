@@ -590,7 +590,7 @@ describe("Onboarding world package import", () => {
     });
   });
 
-  it("imports a package as a new world, marks handoff pending and lands on the new world", async () => {
+  it("imports a package as a new world, shows the summary and enters the world on demand", async () => {
     (inspectWorldPackage as Mock).mockResolvedValue(
       inspectPayload({ suggested_name: "Marescalia-nueva" }),
     );
@@ -602,10 +602,12 @@ describe("Onboarding world package import", () => {
     const user = userEvent.setup();
     renderOnboarding();
 
+    // Import lives in the second decision card of the world step.
+    await user.click(
+      await screen.findByRole("radio", { name: /Importar paquete/i }),
+    );
     expect(
-      await screen.findByRole("button", {
-        name: "Importar paquete de mundo (.zip)",
-      }),
+      await screen.findByRole("button", { name: "Elegir archivo…" }),
     ).toBeInTheDocument();
 
     selectPackage(new File(["zip"], "marescalia.zip"));
@@ -622,6 +624,16 @@ describe("Onboarding world package import", () => {
         "pkg-1",
         "Marescalia-nueva",
       ),
+    );
+
+    // Summary first; entering the world arms the first-value handoff.
+    expect(
+      await screen.findByRole("heading", { name: tEs("onboarding.summary.title") }),
+    ).toBeInTheDocument();
+    expect(localStorage.getItem(FIRST_VALUE_HANDOFF_PENDING_KEY)).toBeNull();
+
+    await user.click(
+      screen.getByRole("button", { name: tEs("onboarding.summary.enterWorld") }),
     );
     expect(await screen.findByTestId("world-home")).toHaveTextContent(
       "world:Marescalia-nueva",
