@@ -877,6 +877,21 @@ class _UnwiredRegistry:
         raise RuntimeError("idea-capture router used without a wired registry")
 
 
+def _has_authorized_chats(config: Mapping[str, Any] | None) -> bool:
+    """True when the saved capture policy authorizes at least one chat.
+
+    The gateway must not claim Telegram's ``getUpdates`` poll before a chat is
+    authorized: on a fresh bot there is no allowlist yet, the user still needs
+    "Detectar mi chat" to read ``/start`` from Telegram, and an auto-restarted
+    gateway would consume and suppress that update.
+    """
+    if not isinstance(config, Mapping):
+        return False
+    private = config.get("private_chat_ids") or []
+    groups = config.get("approved_groups") or {}
+    return bool(private) or bool(groups)
+
+
 def create_idea_capture_router(
     require_principal: Callable[[Request], Any],
     registry: Callable[[], Any] | None = None,
@@ -896,8 +911,10 @@ def create_idea_capture_router(
     ``on_config_changed`` runs after a successful token/config write so the
     host can restart the assistant gateway (Hermes reads the token from the
     process environment and the capture policy at plugin registration, so a
-    running gateway only applies saved changes after a restart). A callback
-    failure never fails the save.
+    running gateway only applies saved changes after a restart). One deliberate
+    exception: saving a token when no chat is authorized yet skips the restart
+    so the gateway does not claim Telegram's getUpdates poll before "Detectar
+    mi chat" can read /start. A callback failure never fails the save.
     """
     router = APIRouter(prefix="/api/idea-capture", tags=["idea-capture"])
 
@@ -982,7 +999,14 @@ def create_idea_capture_router(
             "error_code": "",
         }
         _commit_evidence(next_state)
-        _notify_config_changed()
+        config, _errors = read_config()
+        if _has_authorized_chats(config):
+            _notify_config_changed()
+        else:
+            log.info(
+                "idea-capture: token saved with no authorized chats; gateway "
+                "restart deferred so chat discovery owns getUpdates"
+            )
         return {"state": "requires_connection", "has_token": True}
 
     @router.delete("/token")
