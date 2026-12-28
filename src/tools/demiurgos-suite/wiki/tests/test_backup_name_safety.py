@@ -125,14 +125,29 @@ def test_component_longer_than_200_chars_is_rejected(tmp_path: Path) -> None:
     assert transport.publish_current({"y" * 200: b"ok"}, manifest={}).published == 1
 
 
-def test_relative_path_longer_than_240_chars_is_rejected(tmp_path: Path) -> None:
-    """A full path over the 240-character budget is rejected even when each part fits."""
+def test_deep_authored_paths_over_240_chars_are_accepted(tmp_path: Path) -> None:
+    """Real nested ficha + relations-preimage paths (~330 chars) back up fine."""
     transport = _folder(tmp_path)
     transport.ensure_layout()
-    long_path = "a" * 150 + "/" + "b" * 150  # 301 chars; both components under 200
+    deep_path = (
+        "mundos/hijos-de-garbaris/.relations/preimages/20261228T140018721910Z/files/"
+        "lore/cuaderno-de-campo-volumen-i-el-planeta-y-el-marco-global/"
+        "registro-1-3-la-era-dg-la-nueva-normalidad-y-la-variedad-humana/"
+        "registro-1-3-la-era-dg-la-nueva-normalidad-y-la-variedad-humana.md"
+    )
+    assert len(deep_path) > 240
+    assert transport.publish_current({deep_path: b"x"}, manifest={}).published == 1
+    assert (tmp_path / "Demiurgos" / "current" / deep_path).read_bytes() == b"x"
+
+
+def test_relative_path_longer_than_1000_chars_is_rejected(tmp_path: Path) -> None:
+    """A full path over the 1000-character budget is rejected even when each part fits."""
+    transport = _folder(tmp_path)
+    transport.ensure_layout()
+    long_path = "/".join(["a" * 180] * 6)  # 1085 chars; every component under 200
     with pytest.raises(TransportError) as excinfo:
         transport.publish_current({long_path: b"x"}, manifest={})
-    assert "longer than 240" in str(excinfo.value)
+    assert "longer than 1000" in str(excinfo.value)
 
 
 def test_publish_current_rejects_parent_traversal(tmp_path: Path) -> None:
