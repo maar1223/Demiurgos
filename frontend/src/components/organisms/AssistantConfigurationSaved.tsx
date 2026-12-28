@@ -69,14 +69,14 @@ export function AssistantConfigurationSaved({
         </div>
       </dl>
       <div className="mt-4 flex flex-wrap gap-2">
-        <Button variant="primary" onClick={onChangeModel}>
+        <Button variant="primary" onClick={onNavigateWorkshop}>
+          {t("assistantSettings.goWorkshop")}
+        </Button>
+        <Button variant="secondary" onClick={onChangeModel}>
           {t("assistantSettings.changeModel")}
         </Button>
         <Button variant="secondary" onClick={onChangeConfiguration}>
           {t("assistantSettings.changeConfig")}
-        </Button>
-        <Button variant="secondary" onClick={onNavigateWorkshop}>
-          {t("assistantSettings.goWorkshop")}
         </Button>
       </div>
     </div>

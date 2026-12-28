@@ -454,7 +454,12 @@ describe("AssistantSettingsPanel", () => {
     expect(within(success).getByText("Texto: superada · Visión: superada")).toBeInTheDocument();
     // Real runtime state, not hardcoded success.
     expect(within(success).getByText("Activo")).toBeInTheDocument();
-    expect(within(success).getByRole("button", { name: "Volver al Taller de Mundos" })).toBeInTheDocument();
+    const goWorkshop = within(success).getByRole("button", { name: "Volver al Taller de Mundos" });
+    expect(goWorkshop).toBeInTheDocument();
+    // Leaving the wizard is the preferred action after saving: the model was
+    // just configured, so changing it again must not own the primary emphasis.
+    expect(goWorkshop).toHaveClass("bg-action");
+    expect(within(success).getByRole("button", { name: "Cambiar modelo" })).not.toHaveClass("bg-action");
     // The wizard and its progress indicator survive the success.
     expect(screen.getByRole("navigation", { name: "Pasos de configuración" })).toBeInTheDocument();
   });
