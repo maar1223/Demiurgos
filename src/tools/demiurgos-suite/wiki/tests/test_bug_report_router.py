@@ -46,8 +46,11 @@ if str(_WIKI) not in sys.path:
 from bug_report import (  # noqa: E402
     ALLOWED_FIELDS,
     ALLOWED_PLATFORM_KEYS,
+    DEFAULT_BOT_USERNAME,
     DEFAULT_ISSUE_URL,
+    DEFAULT_RELAY_URL,
     create_bug_report_router,
+    resolve_relay_settings,
 )
 from error_codes import register_error_handlers  # noqa: E402
 
@@ -2108,3 +2111,36 @@ def test_a_raising_diagnostics_builder_degrades_too(monkeypatch) -> None:
     assert document["unavailable"] is True
     assert document["reason"] == "diagnostics unavailable"
 
+
+
+# ---------------------------------------------------------------------------
+# Released relay defaults (S18 for existing installs)
+# ---------------------------------------------------------------------------
+
+
+def test_relay_settings_fall_back_to_released_defaults_on_old_installs() -> None:
+    """An existing data-root .env predating S18 has no relay lines; the
+    released build still resolves the public relay and bot handle."""
+    relay_url, bot_username = resolve_relay_settings({})
+    assert relay_url == DEFAULT_RELAY_URL
+    assert bot_username == DEFAULT_BOT_USERNAME
+    assert relay_url.startswith("https://")
+    assert bot_username
+
+
+def test_relay_settings_explicit_environment_override_wins() -> None:
+    relay_url, bot_username = resolve_relay_settings({
+        "DEMIURGOS_BUGREPORT_RELAY_URL": "  https://relay.example.test  ",
+        "DEMIURGOS_BUGREPORT_BOT_USERNAME": "  OtroBot  ",
+    })
+    assert relay_url == "https://relay.example.test"
+    assert bot_username == "OtroBot"
+
+
+def test_relay_settings_blank_env_falls_back_to_defaults() -> None:
+    relay_url, bot_username = resolve_relay_settings({
+        "DEMIURGOS_BUGREPORT_RELAY_URL": "   ",
+        "DEMIURGOS_BUGREPORT_BOT_USERNAME": "",
+    })
+    assert relay_url == DEFAULT_RELAY_URL
+    assert bot_username == DEFAULT_BOT_USERNAME

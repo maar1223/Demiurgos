@@ -78,7 +78,7 @@ import time
 import unicodedata
 from collections import deque
 from pathlib import Path
-from typing import Any, Callable, Deque, Dict, List, Tuple
+from typing import Any, Callable, Deque, Dict, List, Mapping, Tuple
 
 from fastapi import APIRouter, HTTPException, Request
 
@@ -105,6 +105,37 @@ ALLOWED_PLATFORM_KEYS = frozenset(
 DEFAULT_ISSUE_URL = (
     "https://github.com/maar1223/Demiurgos/issues/new?template=bug_report.yml"
 )
+
+#: S18: a released install must know where reports and Telegram linking go even
+#: when its data-root ``.env`` predates the seed (bootstrap-once installs keep
+#: their old .env forever). The environment remains the override; the public
+#: relay is the built-in default so a released build never fails closed just
+#: because the machine has no relay lines yet.
+DEFAULT_RELAY_URL = "https://demiurgos-bugreport-relay.demiurgos.workers.dev"
+DEFAULT_BOT_USERNAME = "ReportesDemiurgosBot"
+
+
+def resolve_relay_settings(
+    environ: "Mapping[str, str] | None" = None,
+) -> tuple[str, str]:
+    """Return ``(relay_url, bot_username)`` with the released defaults.
+
+    An explicit non-empty environment value wins (private/self-hosted relay or
+    fork). Absent/blank falls back to the public relay constants, so existing
+    installs whose ``.env`` never received the S18 seed still resolve.
+    """
+    import os
+
+    env = os.environ if environ is None else environ
+    relay_url = (
+        (env.get("DEMIURGOS_BUGREPORT_RELAY_URL") or "").strip()
+        or DEFAULT_RELAY_URL
+    )
+    bot_username = (
+        (env.get("DEMIURGOS_BUGREPORT_BOT_USERNAME") or "").strip()
+        or DEFAULT_BOT_USERNAME
+    )
+    return relay_url, bot_username
 
 _AUTH_REQUIRED_DETAIL = "Autenticación requerida"
 
@@ -1132,6 +1163,9 @@ def create_bug_report_router(
 __all__ = [
     "ALLOWED_FIELDS",
     "ALLOWED_PLATFORM_KEYS",
+    "DEFAULT_BOT_USERNAME",
     "DEFAULT_ISSUE_URL",
+    "DEFAULT_RELAY_URL",
     "create_bug_report_router",
+    "resolve_relay_settings",
 ]

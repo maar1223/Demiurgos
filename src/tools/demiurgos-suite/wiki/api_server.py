@@ -13918,7 +13918,11 @@ from import_router import create_import_router  # noqa: E402
 from system_control import create_system_control_router, launcher_command  # noqa: E402
 from assistant_recovery import read_supervisor_status, recovery_view  # noqa: E402
 from updater import create_update_router  # noqa: E402
-from bug_report import DEFAULT_ISSUE_URL, create_bug_report_router  # noqa: E402
+from bug_report import (  # noqa: E402
+    DEFAULT_ISSUE_URL,
+    create_bug_report_router,
+    resolve_relay_settings,
+)
 from import_store import ImportJobStore  # noqa: E402
 from import_service import ImportService  # noqa: E402
 from import_spool_gc import gc_enabled, gc_guard_hours, gc_ttl_days, reap_dead_spools  # noqa: E402
@@ -14776,19 +14780,21 @@ app.include_router(
 # later submit slice (unset -> fail closed). issue_url is the strict-fallback
 # destination (.github/ISSUE_TEMPLATE/bug_report.yml), overridable via
 # DEMIURGOS_BUGREPORT_ISSUE_URL for forks or redirects.
+_BUGREPORT_RELAY_URL, _BUGREPORT_BOT_USERNAME = resolve_relay_settings()
 app.include_router(
     create_bug_report_router(
         require_principal=lambda request: _resolve_principal(request),
         app_version=_app_version,
         install_root=_install_root(),
-        relay_url=os.environ.get("DEMIURGOS_BUGREPORT_RELAY_URL", "").strip() or None,
+        # Released default when the machine's .env predates the S18 seed; an
+        # explicit env value still overrides it.
+        relay_url=_BUGREPORT_RELAY_URL,
         # The reports bot handle builds the deep link. `relay_key` is accepted
         # for compatibility and no longer required: the identity routes use the
         # ticket and the install token as bearers (S19), so a released install
         # needs no shared secret.
         relay_key=os.environ.get("DEMIURGOS_BUGREPORT_RELAY_KEY", "").strip() or None,
-        bot_username=os.environ.get("DEMIURGOS_BUGREPORT_BOT_USERNAME", "").strip()
-        or None,
+        bot_username=_BUGREPORT_BOT_USERNAME,
         local_state=_local_state,
         vault_active=_vault_active,
         issue_url=os.environ.get("DEMIURGOS_BUGREPORT_ISSUE_URL", "").strip()
