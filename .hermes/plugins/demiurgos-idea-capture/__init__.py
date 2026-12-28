@@ -741,6 +741,95 @@ def _stash_pop(source) -> dict | None:
     return _MEDIA_STASH.pop(_stash_key(source), None)
 
 
+_VOICE_NOTICE_COOLDOWN_SECONDS = 60.0
+_VOICE_NOTICE_LAST: dict[str, float] = {}
+
+
+def _event_is_voice(event) -> bool:
+    types = list(getattr(event, "media_types", None) or [])
+    if any(str(t).lower().startswith("audio/") for t in types):
+        return True
+    message_type = getattr(getattr(event, "message_type", None), "value", "")
+    return str(message_type).lower() in {"voice", "audio"}
+
+
+def _voice_stt_blocks() -> tuple[bool, str]:
+    """``(blocked, notice)`` for an inbound voice note when STT is not ready.
+
+    A gateway process whose python environment already imports faster-whisper
+    is ready (no notice). Otherwise the provisioning status written by the API
+    picks the honest message: downloading vs. not available yet.
+    """
+    try:
+        import importlib.util
+
+        if importlib.util.find_spec("faster_whisper") is not None:
+            return False, ""
+    except Exception:  # noqa: BLE001 — detection is best effort
+        pass
+    state = ""
+    try:
+        from voice_stt_prefetch import read_status  # type: ignore
+        import state_paths  # type: ignore
+
+        state = str(read_status(state_paths.resolve_state_dir()).get("state") or "")
+    except Exception:  # noqa: BLE001 — missing status never crashes dispatch
+        state = ""
+    if state in {"installing", "restarting", "warming_model"}:
+        return True, (
+            "🎙️ Todavía estoy preparando el lector de voz (descarga inicial en curso). "
+            "Podés escribirme mientras tanto; cuando termine, reenviá la nota."
+        )
+    return True, (
+        "🎙️ El lector de voz todavía no está listo. Podés escribirme mientras tanto "
+        "o reenviar la nota en un rato."
+    )
+
+
+def _notify_voice_waiting(gateway, source, text: str) -> None:
+    """Send the voice-waiting notice once per chat per cooldown; never raises."""
+    chat_key = str(getattr(source, "chat_id", ""))
+    now = time.monotonic()
+    last = _VOICE_NOTICE_LAST.get(chat_key)
+    if last is not None and now - last < _VOICE_NOTICE_COOLDOWN_SECONDS:
+        return
+    _VOICE_NOTICE_LAST[chat_key] = now
+
+    async def _send() -> None:
+        try:
+            adapter = None
+            if gateway is not None:
+                resolver = getattr(gateway, "_adapter_for_source", None) or getattr(
+                    gateway, "_delivery_adapter_for", None
+                )
+                if callable(resolver):
+                    adapter = resolver(source)
+            if adapter is None:
+                return
+            metadata = (
+                {"thread_id": source.thread_id}
+                if getattr(source, "thread_id", None)
+                else None
+            )
+            await adapter.send(str(source.chat_id), text, metadata=metadata)
+        except Exception as exc:  # noqa: BLE001 — notice failure never breaks dispatch
+            log.warning("voice STT notice send failed: %s", exc)
+
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        loop = _gateway_loop if _gateway_loop is not None and _gateway_loop.is_running() else None
+        if loop is None:
+            _VOICE_NOTICE_LAST.pop(chat_key, None)
+            return
+        try:
+            asyncio.run_coroutine_threadsafe(_send(), loop)
+        except RuntimeError as exc:
+            log.warning("voice STT notice could not be scheduled: %s", exc)
+        return
+    loop.create_task(_send())
+
+
 def capture_intake_hook(*, event, gateway, session_store, **kwargs) -> dict | None:
     """Synchronous intake for the designated capture chat.
 
@@ -780,6 +869,15 @@ def capture_intake_hook(*, event, gateway, session_store, **kwargs) -> dict | No
         return None  # S-6.1: non-capture platform -> assistant handles
     if not handler._binding_allowed(source):
         return None  # S-6.2: unauthorized sender -> assistant handles
+
+    # Voice STT not ready yet (lazy faster-whisper download / model warm after
+    # an update): answer honestly and keep the message out of the gateway's
+    # failing STT path until the reader is available.
+    if _event_is_voice(event):
+        _blocked, _notice = _voice_stt_blocks()
+        if _blocked:
+            _notify_voice_waiting(gateway, source, _notice)
+            return {"action": "skip", "reason": "voice-stt-preparing"}
 
     # PR idea-capture-confirm-queue (WU3, R-6): arm the one-shot wake notice on
     # the FIRST authorized capture-chat invocation. The flag is set BEFORE the

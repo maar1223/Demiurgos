@@ -428,6 +428,7 @@ def test_voice_over_300s_rejected_via_hook(monkeypatch):
         plugin._handler = handler
         adapter = FakeAdapter()
         try:
+            monkeypatch.setattr(plugin, "_voice_stt_blocks", lambda: (False, ""))
             monkeypatch.setattr(hermes_handler, "_probe_voice_duration", lambda path: 320)
             event = _event(1, _source(), media_urls=[".hermes/cache/audio/long.ogg"],
                            media_types=["audio/ogg"], message_type="voice")
@@ -436,6 +437,34 @@ def test_voice_over_300s_rejected_via_hook(monkeypatch):
             assert result == {"action": "skip", "reason": "idea-capture-rejected"}
             assert runtime.store.count() == 0
             assert adapter.sent == []  # no prompt, no acknowledgment
+        finally:
+            runtime.close()
+
+
+def test_voice_note_while_stt_is_preparing_notifies_and_skips(monkeypatch):
+    """First voice before faster-whisper is ready: honest notice, no failing STT."""
+    with tempfile.TemporaryDirectory() as directory:
+        handler, runtime = _handler(
+            Path(directory), media_reader=lambda _: b"OggS raw-voice",
+        )
+        plugin = _load_plugin()
+        plugin._handler = handler
+        plugin._CAPTURE_MODE = "ai"
+        adapter = FakeAdapter()
+        notices: list[str] = []
+        monkeypatch.setattr(plugin, "_voice_stt_blocks", lambda: (True, "preparando lector"))
+        monkeypatch.setattr(
+            plugin, "_notify_voice_waiting",
+            lambda gateway, source, text: notices.append(text),
+        )
+        try:
+            event = _event(1, _source(), media_urls=[".hermes/cache/audio/note.ogg"],
+                           media_types=["audio/ogg"], message_type="voice")
+            result = _run_hook(plugin, event=event,
+                               gateway=FakeGateway(adapter), session_store=None)
+            assert result == {"action": "skip", "reason": "voice-stt-preparing"}
+            assert notices == ["preparando lector"]
+            assert runtime.store.count() == 0
         finally:
             runtime.close()
 
@@ -543,6 +572,7 @@ def test_ai_mode_voice_and_photo_fall_through_and_stash(monkeypatch):
         plugin._handler = handler
         plugin._CAPTURE_MODE = "ai"
         adapter = FakeAdapter()
+        monkeypatch.setattr(plugin, "_voice_stt_blocks", lambda: (False, ""))
         monkeypatch.setattr(hermes_handler, "_probe_voice_duration",
                             lambda path: 30.0)
         try:

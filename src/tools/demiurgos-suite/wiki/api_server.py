@@ -437,6 +437,29 @@ async def _lifespan(app: FastAPI):
         ).start()
     except Exception:  # noqa: BLE001 — never block startup
         logger.warning("assistant graph warmup could not start")
+    # Voice STT prefetch: when the dedicated profile has STT enabled and
+    # Telegram configured, install the lazy `stt-whisper` extra and warm the
+    # local Whisper model off the boot path, so an updated install gets voice
+    # notes working without waiting for a file upload or a fresh install.
+    try:
+        from assistant_settings import _resolve_profile_paths
+        from voice_stt_prefetch import start_prefetch_thread
+
+        _profile_paths = _resolve_profile_paths()
+        _voice_telegram_configured = bool(
+            os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+            or _load_project_env("TELEGRAM_BOT_TOKEN")
+        )
+        start_prefetch_thread(
+            profile_config=_profile_paths.config,
+            hermes_home=_profile_paths.root,
+            install_root=_install_root(),
+            state_dir=_state_dir(),
+            restart_assistant=_restart_assistant_for_capture_config,
+            telegram_configured=_voice_telegram_configured,
+        )
+    except Exception as exc:  # noqa: BLE001 — voice prefetch never blocks boot
+        logger.warning("voice STT prefetch could not start: %s", exc)
     # Bound the launcher logs (Phase 1, S5): rotation is best-effort maintenance,
     # so a failure here is logged and never blocks startup.
     try:

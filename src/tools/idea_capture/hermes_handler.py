@@ -190,6 +190,27 @@ def _hermes_home() -> Path:
                 ).expanduser().resolve()
 
 
+def _resolve_transcription_module_path() -> Path:
+    """Locate Hermes' ``tools/transcription_tools.py`` in either layout.
+
+    The product runtime keeps the runtime checkout as a sibling of the
+    dedicated profile (``<root>/hermes-agent`` next to ``<root>/hermes``),
+    while upstream layouts put it under ``$HERMES_HOME/hermes-agent``.
+    ``HERMES_AGENT_ROOT`` wins when the launcher exports it.
+    """
+    home = _hermes_home()
+    candidates: list[Path] = []
+    agent_root = os.environ.get("HERMES_AGENT_ROOT", "").strip()
+    if agent_root:
+        candidates.append(Path(agent_root).expanduser() / "tools" / "transcription_tools.py")
+    candidates.append(home / "hermes-agent" / "tools" / "transcription_tools.py")
+    candidates.append(home.parent / "hermes-agent" / "tools" / "transcription_tools.py")
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return candidates[0]
+
+
 def load_transcription_tools(
     module_path: str | Path | None = None,
 ) -> Callable[[str, str | None], dict] | None:
@@ -209,7 +230,7 @@ def load_transcription_tools(
     (plugin) process and fails gracefully anywhere else.
     """
     if module_path is None:
-        module_path = _hermes_home() / "hermes-agent" / "tools" / "transcription_tools.py"
+        module_path = _resolve_transcription_module_path()
     path = Path(module_path).expanduser()
     if not path.is_file():
         log.warning("hermes transcription_tools not found at %s; audio fails open", path)
