@@ -14,6 +14,8 @@ export interface OnboardingAccountStepProps {
   busy: boolean;
   error: unknown;
   onSubmit: (event: FormEvent) => void;
+  /** Returns to the previous step (locale) to review or adjust it. */
+  onBack?: () => void;
 }
 
 /**
@@ -29,6 +31,7 @@ export function OnboardingAccountStep({
   busy,
   error,
   onSubmit,
+  onBack,
 }: OnboardingAccountStepProps) {
   const { t } = useAppLanguage();
   const hint = authHint(error, t);
@@ -101,7 +104,15 @@ export function OnboardingAccountStep({
           </p>
         )}
 
-        <div className="mt-5 flex items-center justify-end">
+        <div className="mt-5 flex items-center justify-between gap-2">
+          {onBack ? (
+            <Button type="button" variant="ghost" onClick={onBack}>
+              <Icon name="chevron-left" size={16} />
+              {t("common.back")}
+            </Button>
+          ) : (
+            <span />
+          )}
           <Button type="submit" disabled={busy || !username.trim()}>
             {busy ? t("common.creating") : t("onboarding.account.create")}
           </Button>

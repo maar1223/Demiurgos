@@ -65,6 +65,9 @@ export default function Onboarding() {
   // Summary view: reached right after the world exists, or via ?resumen=1.
   const [showSummary, setShowSummary] = useState(false);
   const [createdWorld, setCreatedWorld] = useState<string | null>(null);
+  // Local review of an earlier step. Completed steps stay server-authoritative;
+  // re-saving the locale or re-accepting the folder is idempotent server-side.
+  const [reviewStep, setReviewStep] = useState<"welcome" | "folder" | null>(null);
   const [optionalStatus, setOptionalStatus] = useState<OptionalStatus>({
     assistant: false,
     telegram: false,
@@ -99,6 +102,7 @@ export default function Onboarding() {
     // step renders from the refreshed status. A fully completed install is
     // redirected instead of replaying the flow.
     setStatus(next);
+    setReviewStep(null);
     if (next.completed) {
       navigate("/perfil", { replace: true });
     }
@@ -134,6 +138,7 @@ export default function Onboarding() {
   const handleContentFolderDone = () => {
     // The step is committed server-side and nothing moved: refresh so the
     // world step is offered next, on the folder the app actually has open.
+    setReviewStep(null);
     loadStatus();
   };
 
@@ -241,7 +246,7 @@ export default function Onboarding() {
       },
     ];
   } else {
-    const stepIndex = !step0Done
+    const baseStepIndex = !step0Done
       ? 0
       : !accountDone
         ? 1
@@ -250,6 +255,12 @@ export default function Onboarding() {
           : currentStep === "world"
             ? 3
             : 4;
+    const stepIndex =
+      reviewStep === "welcome"
+        ? 0
+        : reviewStep === "folder"
+          ? 2
+          : baseStepIndex;
     const requiredDefs = [
       { id: "language", label: t("onboarding.rail.step.language") },
       { id: "account", label: t("onboarding.rail.step.account") },
@@ -316,7 +327,7 @@ export default function Onboarding() {
   } else if (status.completed) {
     // The redirect from loadStatus is in flight.
     content = null;
-  } else if (!step0Done) {
+  } else if (reviewStep === "welcome" || !step0Done) {
     content = (
       <div>
         <p className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-action">
@@ -365,9 +376,10 @@ export default function Onboarding() {
         busy={accountBusy}
         error={accountError}
         onSubmit={handleCreateAccount}
+        onBack={() => setReviewStep("welcome")}
       />
     );
-  } else if (currentStep === "content_folder") {
+  } else if (reviewStep === "folder" || currentStep === "content_folder") {
     content = <ContentFolderStep onDone={handleContentFolderDone} />;
   } else {
     content = (
@@ -380,6 +392,7 @@ export default function Onboarding() {
         error={writeError}
         onSubmit={handleCreateWorld}
         onOpenImported={handleOpenImported}
+        onBack={() => setReviewStep("folder")}
       />
     );
   }

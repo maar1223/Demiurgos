@@ -14,6 +14,8 @@ export interface OnboardingWorldStepProps {
   error: unknown;
   onSubmit: (event: FormEvent) => void;
   onOpenImported: (name: string) => void;
+  /** Returns to the previous step (content folder) to review or change it. */
+  onBack?: () => void;
 }
 
 function slugify(value: string): string {
@@ -39,6 +41,7 @@ export function OnboardingWorldStep({
   error,
   onSubmit,
   onOpenImported,
+  onBack,
 }: OnboardingWorldStepProps) {
   const { t } = useAppLanguage();
   const [mode, setMode] = useState<"create" | "import">("create");
@@ -154,22 +157,40 @@ export function OnboardingWorldStep({
             </p>
           )}
 
-          <div className="mt-5 flex items-center justify-end">
+          <div className="mt-5 flex items-center justify-between gap-2">
+            {onBack ? (
+              <Button type="button" variant="ghost" onClick={onBack}>
+                <Icon name="chevron-left" size={16} />
+                {t("common.back")}
+              </Button>
+            ) : (
+              <span />
+            )}
             <Button type="submit" disabled={busy || !worldName.trim()}>
               {busy ? t("common.creating") : t("onboarding.world.create")}
             </Button>
           </div>
         </form>
       ) : (
-        <section className="mt-4 rounded-xl border border-edge bg-surface-raised p-5 shadow-sm">
-          <PackageImportPanel
-            existingWorldNames={[]}
-            currentWorld={null}
-            triggerLabel={t("onboarding.world.importPackage")}
-            onOpenImported={onOpenImported}
-            autoOpenOnSuccess
-          />
-        </section>
+        <>
+          <section className="mt-4 rounded-xl border border-edge bg-surface-raised p-5 shadow-sm">
+            <PackageImportPanel
+              existingWorldNames={[]}
+              currentWorld={null}
+              triggerLabel={t("onboarding.world.importPackage")}
+              onOpenImported={onOpenImported}
+              autoOpenOnSuccess
+            />
+          </section>
+          {onBack && (
+            <div className="mt-4">
+              <Button type="button" variant="ghost" onClick={onBack}>
+                <Icon name="chevron-left" size={16} />
+                {t("common.back")}
+              </Button>
+            </div>
+          )}
+        </>
       )}
     </div>
   );

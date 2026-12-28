@@ -51,7 +51,7 @@ import {
   submitStep0,
 } from "@/api/onboarding";
 import { getLocale } from "@/api/config";
-import { getContentRoot } from "@/api/contentRoot";
+import { commitContentFolderStep, getContentRoot } from "@/api/contentRoot";
 import { createAccount, getAuthStatus, listWorlds } from "@/api/wiki";
 import type { Mock } from "vitest";
 
@@ -217,6 +217,8 @@ describe("Onboarding page (ONB-1.1/ONB-1.4 + account step R-AC-01)", () => {
     (getReadiness as Mock).mockResolvedValue(READINESS);
     (getContentRoot as Mock).mockReset();
     (getContentRoot as Mock).mockResolvedValue(CONTENT_ROOT);
+    (commitContentFolderStep as Mock).mockReset();
+    (commitContentFolderStep as Mock).mockResolvedValue({} as never);
     (listWorlds as Mock).mockReset();
     (listWorlds as Mock).mockResolvedValue([]);
   });
@@ -420,6 +422,55 @@ describe("Onboarding page (ONB-1.1/ONB-1.4 + account step R-AC-01)", () => {
     await waitFor(() =>
       expect(createAccount).toHaveBeenCalledWith("el-autor", undefined),
     );
+  });
+
+  it("goes back from the account step to adjust locale and returns after saving", async () => {
+    (getOnboardingStatus as Mock).mockResolvedValue(STEP0_DONE_STATUS);
+    (submitStep0 as Mock).mockResolvedValue(STEP0_DONE_STATUS);
+    const user = userEvent.setup();
+    renderOnboarding();
+
+    await screen.findByRole("heading", { name: tEs("onboarding.account.title") });
+    await user.click(screen.getByRole("button", { name: tEs("common.back") }));
+
+    // Back on step 0 with the shared LocaleForm prefilled from the saved locale.
+    expect(
+      await screen.findByRole("heading", { name: tEs("onboarding.title") }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(tEs("locale.ui"))).toHaveValue("es");
+
+    await user.click(
+      screen.getByRole("button", { name: tEs("common.continue") }),
+    );
+    await waitFor(() => expect(submitStep0).toHaveBeenCalledTimes(1));
+    expect(
+      await screen.findByRole("heading", { name: tEs("onboarding.account.title") }),
+    ).toBeInTheDocument();
+  });
+
+  it("goes back from the world step to review the content folder and returns", async () => {
+    (getOnboardingStatus as Mock).mockResolvedValue(ACCOUNT_DONE_STATUS);
+    const user = userEvent.setup();
+    renderOnboarding();
+
+    await screen.findByRole("heading", { name: tEs("onboarding.world.title") });
+    await user.click(screen.getByRole("button", { name: tEs("common.back") }));
+
+    expect(
+      await screen.findByRole("heading", { name: tEs("onboarding.folder.title") }),
+    ).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", {
+        name: new RegExp(tEs("onboarding.folder.accept"), "i"),
+      }),
+    );
+
+    await waitFor(() =>
+      expect(commitContentFolderStep).toHaveBeenCalledTimes(1),
+    );
+    expect(
+      await screen.findByRole("heading", { name: tEs("onboarding.world.title") }),
+    ).toBeInTheDocument();
   });
 
   it("shows the account step even outside credentials mode (no authMode guard)", async () => {
