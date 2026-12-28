@@ -17,7 +17,12 @@ vi.mock("@/hooks/useWorlds", () => ({
   useWorlds: vi.fn(),
 }));
 
+vi.mock("@/hooks/useConfigurationStatus", () => ({
+  useConfigurationStatus: vi.fn(),
+}));
+
 import { useWorlds } from "@/hooks/useWorlds";
+import { useConfigurationStatus } from "@/hooks/useConfigurationStatus";
 import type { Mock } from "vitest";
 
 const mockWorlds = [
@@ -73,6 +78,11 @@ describe("WikiWorld", () => {
       isLoading: false,
       error: null,
       mutate: vi.fn(),
+    });
+    (useConfigurationStatus as Mock).mockReturnValue({
+      pending: 2,
+      configured: 1,
+      total: 3,
     });
   });
 
@@ -204,6 +214,22 @@ describe("WikiWorld", () => {
         screen.getByRole("heading", { name: "Tu mundo está listo" }),
       ).toBeInTheDocument();
       // The section grid stays visible alongside the hero — never a gate.
+      expect(screen.getByRole("heading", { name: "Lore" })).toBeInTheDocument();
+    });
+
+    it("hides the hero when configuration is already complete", () => {
+      localStorage.setItem(FIRST_VALUE_HANDOFF_PENDING_KEY, PENDING);
+      (useConfigurationStatus as Mock).mockReturnValue({
+        pending: 0,
+        configured: 3,
+        total: 3,
+      });
+      renderWikiWorld();
+
+      expect(
+        screen.queryByRole("heading", { name: "Tu mundo está listo" }),
+      ).not.toBeInTheDocument();
+      // The world content remains fully reachable without the redundant hero.
       expect(screen.getByRole("heading", { name: "Lore" })).toBeInTheDocument();
     });
 

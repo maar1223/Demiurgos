@@ -12,6 +12,7 @@ import { Spinner } from "@/components/atoms/Spinner";
 import { Icon } from "@/components/atoms/Icon";
 import { VALID_SECTIONS, SECTION_LABELS, ROUTES, type Section } from "@/lib/constants";
 import { useAppLanguage } from "@/hooks/useAppLanguage";
+import { useConfigurationStatus } from "@/hooks/useConfigurationStatus";
 import { useFirstValueHandoff } from "@/hooks/useFirstValueHandoff";
 import type { WorldInfo } from "@/api/types";
 import { cn } from "@/lib/utils";
@@ -38,6 +39,11 @@ export default function WikiWorld() {
   const world = worlds.find((w) => w.name === mundo);
 
   const { visible, complete } = useFirstValueHandoff(world?.name);
+  const configuration = useConfigurationStatus();
+  // The one-time "your world is ready" hero offers setup steps (import,
+  // first note, assistant). Once every optional capability is configured it
+  // is redundant noise on a mature world, so keep it hidden.
+  const configurationComplete = configuration?.pending === 0;
 
   useEffect(() => {
     if (mundo && world && getCurrentWorld() !== mundo) {
@@ -113,7 +119,7 @@ export default function WikiWorld() {
 
       {!isLoading && !error && world && (
         <>
-          {visible && (
+          {visible && !configurationComplete && (
             <div className="col-span-full">
               <FirstValueHandoff
                 worldName={world.name}
