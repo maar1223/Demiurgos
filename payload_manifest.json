@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated_by": "scripts/derive_payload_manifest.py",
-  "source_commit": "b0e4a96",
+  "source_commit": "193fac2",
   "entrypoints": [
     "src/tools/demiurgos-suite/wiki/api_server.py",
     "src/tools/demiurgos-suite/wiki/idea_capture_ui.py",
@@ -355,7 +355,7 @@
     "idea_capture": [
       {
         "file": "src/tools/demiurgos-suite/wiki/api_server.py",
-        "line": 1884
+        "line": 1892
       },
       {
         "file": "src/tools/demiurgos-suite/wiki/idea_capture_ui.py",
@@ -371,11 +371,11 @@
       },
       {
         "file": "src/tools/demiurgos-suite/wiki/idea_capture_ui.py",
-        "line": 1156
+        "line": 1201
       },
       {
         "file": "src/tools/demiurgos-suite/wiki/idea_capture_ui.py",
-        "line": 1172
+        "line": 1217
       }
     ],
     "sync_lore": [
