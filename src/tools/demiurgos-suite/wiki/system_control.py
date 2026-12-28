@@ -135,6 +135,7 @@ def create_system_control_router(
     coalesce_seconds: float = _ASSISTANT_RESTART_COALESCE_SECONDS,
     clock: Callable[[], float] | None = None,
     uninstall_argv: Callable[[bool], list[str]] | None = None,
+    launcher_env: Callable[[], Mapping[str, str] | None] | None = None,
 ) -> APIRouter:
     """Build the /api/system router.
 
@@ -205,13 +206,20 @@ def create_system_control_router(
 
         # Fixed launcher argv chosen by the host (never user input).
         command = launcher_command(path, launcher_arg, launcher_args)
+        popen_kwargs: dict[str, Any] = {
+            "start_new_session": True,
+            "stdout": subprocess.DEVNULL,
+            "stderr": stderr_target if stderr_target is not None else subprocess.DEVNULL,
+        }
+        # The host may hand the launcher a corrected environment (e.g. dropping
+        # the stale DEMIURGOS_DATA_ROOT echo after the app recorded a new
+        # content folder); absent a value the child inherits ours unchanged.
+        if launcher_env is not None:
+            child_env = launcher_env()
+            if child_env is not None:
+                popen_kwargs["env"] = dict(child_env)
         try:
-            proc = subprocess.Popen(
-                command,
-                start_new_session=True,
-                stdout=subprocess.DEVNULL,
-                stderr=stderr_target if stderr_target is not None else subprocess.DEVNULL,
-            )
+            proc = subprocess.Popen(command, **popen_kwargs)
         except OSError as exc:
             # The spawn itself failed (bad path, permission denied): surface it
             # instead of returning a misleading "accepted".

@@ -364,3 +364,62 @@ def test_recording_a_folder_counts_as_an_app_change(tmp_path: Path) -> None:
     change = read_pointer_change(tmp_path / "state")
     assert change is not None
     assert change["path"] == str(chosen.resolve())
+
+
+# ---------------------------------------------------------------------------
+# restart launcher env — an in-app restart must honor the newly recorded pointer
+# ---------------------------------------------------------------------------
+
+def test_restart_env_drops_the_stale_data_root_echo_after_an_app_change(tmp_path: Path) -> None:
+    from content_root_router import restart_launcher_env
+    from content_move_service import record_pointer_change
+
+    old = _root(tmp_path, worlds=1)
+    new = _root(tmp_path / "nueva", worlds=1)
+    config = _config(tmp_path)
+    _write_pointer(config, new)
+    record_pointer_change(tmp_path / "state", new)
+
+    env = restart_launcher_env(
+        {resolver.ENV_VAR: str(old), "PATH": "/usr/bin"},
+        config_dir=config,
+        state_root=tmp_path / "state",
+    )
+    assert env is not None
+    assert resolver.ENV_VAR not in env
+    assert env["PATH"] == "/usr/bin"
+
+
+def test_restart_env_keeps_an_operator_override_without_an_app_change(tmp_path: Path) -> None:
+    from content_root_router import restart_launcher_env
+
+    old = _root(tmp_path, worlds=1)
+    new = _root(tmp_path / "nueva", worlds=1)
+    config = _config(tmp_path)
+    _write_pointer(config, new)
+
+    assert (
+        restart_launcher_env(
+            {resolver.ENV_VAR: str(old)},
+            config_dir=config,
+            state_root=tmp_path / "state",
+        )
+        is None
+    )
+
+
+def test_restart_env_is_none_when_echo_matches_the_pointer(tmp_path: Path) -> None:
+    from content_root_router import restart_launcher_env
+
+    root = _root(tmp_path, worlds=0)
+    config = _config(tmp_path)
+    _write_pointer(config, root)
+
+    assert (
+        restart_launcher_env(
+            {resolver.ENV_VAR: str(root)},
+            config_dir=config,
+            state_root=tmp_path / "state",
+        )
+        is None
+    )

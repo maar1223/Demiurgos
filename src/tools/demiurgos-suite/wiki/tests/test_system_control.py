@@ -495,3 +495,26 @@ def test_windows_ps1_launcher_dispatches_through_powershell(
         "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
         "-File", str(launcher), "restart-assistant",
     ]]
+
+
+def test_restart_passes_the_host_launcher_env_when_provided(launcher_path: Path, monkeypatch) -> None:
+    calls: dict = {}
+
+    def fake_popen(argv, **kwargs):
+        calls["kwargs"] = kwargs
+        return _FakeProc(poll_result=None)
+
+    monkeypatch.setattr(system_control.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(system_control.time, "sleep", lambda _seconds: None)
+    app = FastAPI()
+    app.include_router(
+        create_system_control_router(
+            require_principal=lambda request: _FakePrincipal(),
+            launcher_path=launcher_path,
+            launcher_log=launcher_path.parent / "demiurgos-launcher.log",
+            launcher_env=lambda: {"PATH": "/usr/bin"},
+        )
+    )
+    resp = TestClient(app).post("/api/system/restart")
+    assert resp.status_code == 200
+    assert calls["kwargs"]["env"] == {"PATH": "/usr/bin"}

@@ -122,9 +122,13 @@ export default function App() {
     <BrowserRouter>
       <Routes>
         <Route path="/" element={<Navigate to="/wiki" replace />} />
-        <Route path="/onboarding" element={<Onboarding />} />
 
         <Route element={<AuthGate />}>
+          {/* Onboarding sits inside the AuthGate so a direct load or reload
+              (e.g. the in-app restart) still bootstraps the loopback
+              local-dev session; with the vault off the gate passes through
+              and only establishes that session (no login wall). */}
+          <Route path="/onboarding" element={<Onboarding />} />
           <Route element={<FirstRunGate />}>
             {/* ONE AppLayout for ALL gated routes. A single persistent layout
                 keeps the Navbar mounted across every route change (world pages,

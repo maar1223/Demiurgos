@@ -96,6 +96,48 @@ def _absolute(path: str | Path) -> Path:
     return Path(path).expanduser().resolve()
 
 
+def _norm_path(value: str | Path) -> str:
+    return os.path.normcase(str(Path(value).expanduser().resolve()))
+
+
+def restart_launcher_env(
+    environ: Mapping[str, str],
+    *,
+    config_dir: Path | None = None,
+    state_root: Path | None = None,
+) -> dict[str, str] | None:
+    """Environment for the detached launcher spawned by an in-app restart.
+
+    The running API inherited ``DEMIURGOS_DATA_ROOT`` from the launcher that
+    booted it. After the app records a new content folder, that inherited echo
+    is stale: the relaunched launcher resolves the env var BEFORE the pointer
+    and would restart on the OLD folder forever. When the recorded pointer
+    differs from the echo AND the pointer-change record proves the app wrote it
+    (pending restart), drop the variable so the launcher re-resolves the new
+    pointer. Returns ``None`` when the inherited environment is already right
+    (fresh echo, operator override without an app change, or no pointer).
+    """
+    override = (environ.get(resolver.ENV_VAR) or "").strip()
+    if not override:
+        return None
+    try:
+        pointer = resolver.read_pointer(config_dir=config_dir)
+    except resolver.DataRootNotConfigured:
+        return None
+    if pointer is None:
+        return None
+    if _norm_path(pointer) == _norm_path(override):
+        return None
+    state_base = resolver.resolve_state_root(environ=environ, state_dir=state_root)
+    change = read_pointer_change(state_base)
+    recorded = change.get("path") if isinstance(change, Mapping) else None
+    if not isinstance(recorded, str) or _norm_path(recorded) != _norm_path(pointer):
+        return None
+    env = dict(environ)
+    env.pop(resolver.ENV_VAR, None)
+    return env
+
+
 def env_pins_root(override: str, recorded: Path | None) -> bool:
     """Whether the environment really pins the root.
 

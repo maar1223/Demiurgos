@@ -202,6 +202,13 @@ export const messages = {
     "onboarding.folder.restartRequired":
       "La carpeta nueva ya quedó guardada. Demiurgos la leerá al reiniciarse y tu avance no se pierde.",
     "onboarding.folder.restartAction": "Reiniciar Demiurgos",
+    "onboarding.folder.restartPathLabel": "Carpeta nueva",
+    "onboarding.folder.restarting": "Reiniciando…",
+    "onboarding.folder.restartingHint":
+      "Demiurgos se está reiniciando. Esta página se recargará sola cuando vuelva.",
+    "onboarding.folder.restartTimeout":
+      "Demiurgos no respondió a tiempo. Vuelve a abrir la aplicación.",
+    "onboarding.folder.restartFailed": "No se pudo iniciar el reinicio.",
     "onboarding.folder.newPath": "Nueva carpeta (ruta completa)",
     "onboarding.folder.newPathPlaceholder": "/home/tu-usuario/Documentos/MisMundos",
     "onboarding.folder.save": "Guardar carpeta",
@@ -3072,6 +3079,13 @@ export const messages = {
     "onboarding.folder.restartRequired":
       "The new folder is saved. Demiurgos will read it on restart and your progress is not lost.",
     "onboarding.folder.restartAction": "Restart Demiurgos",
+    "onboarding.folder.restartPathLabel": "New folder",
+    "onboarding.folder.restarting": "Restarting…",
+    "onboarding.folder.restartingHint":
+      "Demiurgos is restarting. This page will reload by itself once it is back.",
+    "onboarding.folder.restartTimeout":
+      "Demiurgos did not respond in time. Open the app again.",
+    "onboarding.folder.restartFailed": "Could not start the restart.",
     "onboarding.folder.newPath": "New folder (full path)",
     "onboarding.folder.newPathPlaceholder": "/home/you/Documents/MyWorlds",
     "onboarding.folder.save": "Save folder",
