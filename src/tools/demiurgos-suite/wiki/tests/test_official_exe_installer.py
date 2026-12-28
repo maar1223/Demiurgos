@@ -100,6 +100,40 @@ def test_installer_rerun_repairs_channel_config_on_both_cores():
     assert "Write-ChannelConfig\n        Invoke-HermesProvision" in windows
 
 
+def test_windows_verifier_provisions_pinned_minisign_for_in_app_updates():
+    """Offline .exe installs never require minisign, but the in-app updater
+    runs the core installer which verifies the signed manifest. The verifier
+    finds a bundled/tools minisign or downloads the pinned official build."""
+    text = (REPO_ROOT / "scripts" / "lib" / "verify_checksum.ps1").read_text(
+        encoding="utf-8"
+    )
+    assert "minisign-0.12-win64.zip" in text
+    assert "37b600344e20c19314b2e82813db2bfdcc408b77b876f7727889dbd46d539479" in text
+    assert "tools\\minisign\\minisign.exe" in text
+    assert "Find-Minisign" in text and "Install-Minisign" in text
+    assert "Get-Command minisign" in text
+
+
+def test_posix_verifier_provisions_pinned_minisign_for_in_app_updates():
+    """Linux .run parity: the POSIX verifier finds a tools/minisign copy or
+    downloads the pinned official Linux build (x86_64 or aarch64)."""
+    text = (REPO_ROOT / "scripts" / "lib" / "verify_checksum.sh").read_text(
+        encoding="utf-8"
+    )
+    assert "minisign-0.12-linux.tar.gz" in text
+    assert "9a599b48ba6eb7b1e80f12f36b94ceca7c00b7a5173c95c3efc88d9822957e73" in text
+    assert "tools/minisign/minisign" in text
+    assert "_find_minisign" in text and "_install_minisign" in text
+    assert "aarch64" in text
+
+
+def test_update_apply_captures_installer_stdout_into_the_log():
+    text = (REPO_ROOT / "src" / "tools" / "demiurgos-suite" / "wiki" / "updater.py").read_text(
+        encoding="utf-8"
+    )
+    assert "stdout=(\n                    stderr_target" in text
+
+
 def test_builder_normalizes_tar_dot_slash_entries():
     setup = (WINDOWS_INSTALLER_DIR / "DemiurgosSetup.cs").read_text(encoding="utf-8")
     assert 'relative.StartsWith(".\\\\")' in setup

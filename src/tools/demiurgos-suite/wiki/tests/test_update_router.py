@@ -584,11 +584,15 @@ def test_apply_dispatches_detached_installer_with_env(
     # The installer is dispatched with the fixed argv and detached.
     assert calls["argv"] == ["/bin/update-installer"]
     assert calls["kwargs"]["start_new_session"] is True
-    assert calls["kwargs"]["stdout"] is subprocess.DEVNULL
-    # The installer OUTLIVES this request; stderr must be a FILE, never a PIPE
-    # (a pipe whose reader died kills the installer with SIGPIPE mid-install).
+    # The installer OUTLIVES this request; stdout and stderr must be the log
+    # FILE, never a PIPE (a pipe whose reader died kills the installer with
+    # SIGPIPE mid-install) and never DEVNULL (Write-Host failures live on
+    # stdout and must reach the log).
+    assert calls["kwargs"]["stdout"] is not subprocess.PIPE
+    assert calls["kwargs"]["stdout"] is not subprocess.DEVNULL
     assert calls["kwargs"]["stderr"] is not subprocess.PIPE
     assert calls["kwargs"]["stderr"] is not subprocess.DEVNULL
+    assert Path(calls["kwargs"]["stdout"].name).name == "demiurgos-installer.log"
     assert Path(calls["kwargs"]["stderr"].name).name == "demiurgos-installer.log"
 
     # Env-only inputs: channel base + server-resolved version. No shell=True.

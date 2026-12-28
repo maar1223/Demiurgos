@@ -54,9 +54,89 @@ verify_sha256() {
 # `minisign -G` (S5b signing-key custody, set 2026-10-02).
 DEFAULT_MINISIGN_PUBKEY="RWQ3C9oZP5+p/ClFZOUCjPwsoPVsQyEblu82WCi0A9nEN5caSMR0K0iE"
 
+# Pinned official minisign release (same 0.12 build as install.cmd). The
+# offline .run installer never requires minisign, but the in-app updater runs
+# this core installer, so provision the verifier on demand when the host has
+# none: <install_root>/tools/minisign/minisign.
+MINISIGN_RELEASE_HOST="github"
+MINISIGN_RELEASE_URL="https://${MINISIGN_RELEASE_HOST}.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-linux.tar.gz"
+MINISIGN_RELEASE_SHA256="9a599b48ba6eb7b1e80f12f36b94ceca7c00b7a5173c95c3efc88d9822957e73"
+
+_find_minisign() {
+    local candidate script_dir=""
+    if command -v minisign >/dev/null 2>&1; then
+        command -v minisign
+        return 0
+    fi
+    script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd || true)"
+    if [ -n "${DEMIURGOS_HOME:-}" ]; then
+        candidate="$DEMIURGOS_HOME/tools/minisign/minisign"
+        if [ -x "$candidate" ]; then printf '%s\n' "$candidate"; return 0; fi
+    fi
+    if [ -n "$script_dir" ]; then
+        # <install_root>/current/scripts/lib -> <install_root>/tools/minisign
+        candidate="$script_dir/../../../tools/minisign/minisign"
+        if [ -x "$candidate" ]; then printf '%s\n' "$candidate"; return 0; fi
+    fi
+    return 1
+}
+
+_install_minisign() {
+    local root="${DEMIURGOS_HOME:-}" script_dir="" arch="" tools_dir exe tmp zip actual found
+    if [ -z "$root" ]; then
+        script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd || true)"
+        if [ -n "$script_dir" ]; then
+            root="$(cd "$script_dir/../../.." 2>/dev/null && pwd || true)"
+        fi
+    fi
+    [ -n "$root" ] || return 1
+    case "$(uname -m)" in
+        x86_64|amd64) arch="x86_64" ;;
+        aarch64|arm64) arch="aarch64" ;;
+        *) return 1 ;;
+    esac
+    tools_dir="$root/tools/minisign"
+    exe="$tools_dir/minisign"
+    if [ -x "$exe" ]; then printf '%s\n' "$exe"; return 0; fi
+    tmp="$(mktemp -d "${TMPDIR:-/tmp}/minisign.XXXXXX" 2>/dev/null)" || return 1
+    zip="$tmp/minisign.tar.gz"
+    if ! command -v curl >/dev/null 2>&1; then rm -rf "$tmp"; return 1; fi
+    if ! curl -fsSL --max-time 60 "$MINISIGN_RELEASE_URL" -o "$zip" 2>/dev/null; then
+        rm -rf "$tmp"
+        return 1
+    fi
+    actual=""
+    if command -v sha256sum >/dev/null 2>&1; then
+        actual="$(sha256sum "$zip" | awk '{print $1}')"
+    elif command -v shasum >/dev/null 2>&1; then
+        actual="$(shasum -a 256 "$zip" | awk '{print $1}')"
+    fi
+    if [ "$actual" != "$MINISIGN_RELEASE_SHA256" ]; then
+        printf 'verify_checksum: the downloaded minisign does not match the pinned SHA-256; refusing\n' >&2
+        rm -rf "$tmp"
+        return 1
+    fi
+    if ! tar -xzf "$zip" -C "$tmp" 2>/dev/null; then rm -rf "$tmp"; return 1; fi
+    found="$tmp/minisign-linux/$arch/minisign"
+    if [ ! -f "$found" ]; then rm -rf "$tmp"; return 1; fi
+    if ! mkdir -p "$tools_dir"; then rm -rf "$tmp"; return 1; fi
+    if ! (install -m 0755 "$found" "$exe" 2>/dev/null || cp "$found" "$exe"); then
+        rm -rf "$tmp"
+        return 1
+    fi
+    chmod 0755 "$exe" 2>/dev/null || true
+    rm -rf "$tmp"
+    printf '%s\n' "$exe"
+    return 0
+}
+
 verify_minisig() {  # sums_file sig_file [pubkey]
-    local sums="$1" sig="$2" pubkey="${3:-${MINISIGN_PUBKEY:-$DEFAULT_MINISIGN_PUBKEY}}"
-    if ! command -v minisign >/dev/null 2>&1; then
+    local sums="$1" sig="$2" pubkey="${3:-${MINISIGN_PUBKEY:-$DEFAULT_MINISIGN_PUBKEY}}" minisign_bin=""
+    minisign_bin="$(_find_minisign || true)"
+    if [ -z "$minisign_bin" ]; then
+        minisign_bin="$(_install_minisign || true)"
+    fi
+    if [ -z "$minisign_bin" ]; then
         printf 'verify_checksum: minisign is required to verify the signed manifest; install it (apt install minisign / brew install minisign / https://jedisct1.github.io/minisign/) and re-run\n' >&2
         return 1
     fi
@@ -64,7 +144,7 @@ verify_minisig() {  # sums_file sig_file [pubkey]
         printf 'verify_checksum: signature file %s is missing; the channel manifest is not signed — refusing to continue\n' "$sig" >&2
         return 1
     fi
-    if ! minisign -Vm "$sums" -P "$pubkey" >/dev/null 2>&1; then
+    if ! "$minisign_bin" -Vm "$sums" -P "$pubkey" >/dev/null 2>&1; then
         printf 'verify_checksum: SIGNATURE VERIFICATION FAILED for %s; the manifest is tampered or the public key is wrong — refusing to continue\n' "$sums" >&2
         return 1
     fi
