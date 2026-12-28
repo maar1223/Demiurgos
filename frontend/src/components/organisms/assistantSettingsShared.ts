@@ -55,24 +55,26 @@ export function bothProbesPassed(
 export function stateLabel(
   state: AssistantSettingsStatus["runtime_state"],
   t: TFunction,
+  configured = true,
 ): string {
-  return state === "active"
-    ? t("assistantSettings.stateLabel.active")
-    : state === "pending-reload"
-      ? t("assistantSettings.stateLabel.pendingReload")
-      : t("assistantSettings.stateLabel.inactive");
+  if (state === "active") return t("assistantSettings.stateLabel.active");
+  if (!configured) return t("assistantSettings.stateLabel.unconfigured");
+  return state === "pending-reload"
+    ? t("assistantSettings.stateLabel.pendingReload")
+    : t("assistantSettings.stateLabel.inactive");
 }
 
 /** Contextual explanation for each runtime state, shown after a successful save. */
 export function stateContext(
   state: AssistantSettingsStatus["runtime_state"],
   t: TFunction,
+  configured = true,
 ): string {
-  return state === "active"
-    ? t("assistantSettings.stateContext.active")
-    : state === "pending-reload"
-      ? t("assistantSettings.stateContext.pendingReload")
-      : t("assistantSettings.stateContext.inactive");
+  if (state === "active") return t("assistantSettings.stateContext.active");
+  if (!configured) return t("assistantSettings.stateContext.unconfigured");
+  return state === "pending-reload"
+    ? t("assistantSettings.stateContext.pendingReload")
+    : t("assistantSettings.stateContext.inactive");
 }
 
 export function modelDescription(

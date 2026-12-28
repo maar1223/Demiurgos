@@ -103,6 +103,28 @@ class TestAuthGate:
 
 
 class TestStatus:
+    def test_status_reports_live_gateway_bot_connection(self, client: TestClient,
+                                                        monkeypatch: pytest.MonkeyPatch):
+        _authed(monkeypatch)
+        monkeypatch.setattr(
+            idea_capture_ui, "_gateway_connection_fields",
+            lambda: {"bot_connected": True, "bot_state": "connected"},
+        )
+        data = client.get("/api/idea-capture/status").json()
+        assert data["bot_connected"] is True
+        assert data["bot_state"] == "connected"
+
+    def test_status_reports_bot_connecting_when_gateway_not_connected(
+            self, client: TestClient, monkeypatch: pytest.MonkeyPatch):
+        _authed(monkeypatch)
+        monkeypatch.setattr(
+            idea_capture_ui, "_gateway_connection_fields",
+            lambda: {"bot_connected": False, "bot_state": "connecting"},
+        )
+        data = client.get("/api/idea-capture/status").json()
+        assert data["bot_connected"] is False
+        assert data["bot_state"] == "connecting"
+
     def test_default_status_is_fail_closed(self, client: TestClient,
                                            monkeypatch: pytest.MonkeyPatch):
         _authed(monkeypatch)

@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import ProfilePage from "@/pages/ProfilePage";
+import { CONFIG_STATUS_CHANGED_EVENT } from "@/lib/configStatusEvents";
 import { getReadiness } from "@/api/onboarding";
 import { getLocale } from "@/api/config";
 import { getAuthStatus, getVaultConfig } from "@/api/wiki";
@@ -245,5 +246,57 @@ describe("ProfilePage status overview header (REQ-PIA-05)", () => {
     expect(await strip.findByText("el-autor")).toBeInTheDocument();
     expect(strip.getByText("Respaldo configurado")).toBeInTheDocument();
     expect(strip.getByText("Asistente no disponible")).toBeInTheDocument();
+  });
+
+  it("shows saved-checking during a restart and refreshes to active on configuration events", async () => {
+    (getAssistantSettings as Mock).mockResolvedValue({
+      provider: "opencode-go",
+      base_url: "https://opencode.ai/zen/go/v1",
+      model: "deepseek-v4-flash",
+      model_metadata: {
+        id: "deepseek-v4-flash",
+        label: "DeepSeek V4 Flash",
+        capability: "text-only",
+        pricing: null,
+      },
+      key_configured: true,
+      models: [],
+      active_profile: "default",
+      revision: 1,
+      runtime_state: "saved-not-active",
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/perfil"]}>
+        <ProfilePage />
+      </MemoryRouter>,
+    );
+
+    const strip = within(headerStrip());
+    expect(
+      await strip.findByText("Asistente guardado — comprobando conexión"),
+    ).toBeInTheDocument();
+
+    (getAssistantSettings as Mock).mockResolvedValue({
+      provider: "opencode-go",
+      base_url: "https://opencode.ai/zen/go/v1",
+      model: "deepseek-v4-flash",
+      model_metadata: {
+        id: "deepseek-v4-flash",
+        label: "DeepSeek V4 Flash",
+        capability: "text-only",
+        pricing: null,
+      },
+      key_configured: true,
+      models: [],
+      active_profile: "default",
+      revision: 1,
+      runtime_state: "active",
+    });
+    act(() => {
+      window.dispatchEvent(new Event(CONFIG_STATUS_CHANGED_EVENT));
+    });
+
+    expect(await strip.findByText("Asistente activo")).toBeInTheDocument();
   });
 });

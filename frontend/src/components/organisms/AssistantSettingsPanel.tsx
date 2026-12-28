@@ -122,22 +122,58 @@ export function AssistantSettingsPanel({
     };
   }, [authenticated]);
 
+  // After a save, runtime verification may still be in flight (gateway
+  // restart + acceptance convergence). Poll the status until it reports
+  // active so the saved confirmation updates on its own instead of showing
+  // a stale transitional label.
+  const savedNeedsVerification = Boolean(
+    saved && status && status.runtime_state !== "active",
+  );
+  useEffect(() => {
+    if (!savedNeedsVerification) return;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let attempts = 0;
+    const poll = async () => {
+      if (!alive) return;
+      attempts += 1;
+      try {
+        const next = await getAssistantSettings();
+        if (!alive) return;
+        setStatus(next);
+        if (next.runtime_state === "active") return;
+      } catch {
+        // Keep the saved state; transient read failure is retried below.
+      }
+      if (!alive) return;
+      if (attempts >= 12) return;
+      timer = setTimeout(poll, 1000);
+    };
+    timer = setTimeout(poll, 1000);
+    return () => {
+      alive = false;
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, [savedNeedsVerification, status?.runtime_state, status?.revision]);
+
   // Report the runtime state to the shell as a row badge. Keyed on the
-  // primitive `runtime_state` (never on the `status` object) so the effect
-  // only fires on a real change.
+  // primitive `runtime_state` + key presence so it only fires on real changes.
   const runtimeState = status?.runtime_state;
+  const keyConfigured = status?.key_configured;
   useEffect(() => {
     // Never report a state while the status is still in flight: an undefined
-    // runtime_state would flash "No activo" on a healthy, active assistant.
+    // runtime_state would flash a transitional badge on a healthy assistant.
     if (!onStatus || runtimeState === undefined) return;
-    onStatus(
-      runtimeState === "active"
-        ? { label: t("assistantSettings.state.active"), variant: "success" }
-        : runtimeState === "pending-reload"
-          ? { label: t("assistantSettings.state.unverified"), variant: "warning" }
-          : { label: t("assistantSettings.state.inactive"), variant: "info" },
-    );
-  }, [onStatus, runtimeState]);
+    if (runtimeState === "active") {
+      onStatus({ label: t("assistantSettings.state.active"), variant: "success" });
+    } else if (!keyConfigured) {
+      onStatus({ label: t("assistantSettings.state.unconfigured"), variant: "info" });
+    } else if (runtimeState === "pending-reload") {
+      onStatus({ label: t("assistantSettings.state.unverified"), variant: "warning" });
+    } else {
+      onStatus({ label: t("assistantSettings.state.inactive"), variant: "info" });
+    }
+  }, [onStatus, runtimeState, keyConfigured]);
 
   /** Fetch the real provider catalog. Seeing which models the subscription
    *  actually offers is the Modelo step's default, never a manual step. */
@@ -459,7 +495,9 @@ export function AssistantSettingsPanel({
       />
       <p className="mt-3 text-small text-muted">
         {t("assistantSettings.runtimeState")}{" "}
-        <strong>{stateLabel(status.runtime_state, t)}</strong>
+        <strong>
+          {stateLabel(status.runtime_state, t, status.key_configured)}
+        </strong>
       </p>
 
       <div className="mt-5 space-y-4">

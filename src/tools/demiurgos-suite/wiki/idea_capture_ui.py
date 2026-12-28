@@ -892,6 +892,24 @@ def _has_authorized_chats(config: Mapping[str, Any] | None) -> bool:
     return bool(private) or bool(groups)
 
 
+def _gateway_connection_fields() -> dict[str, Any]:
+    """Live gateway Telegram connection state for the capture panel.
+
+    Reads ``gateway_state.json`` through the read-only gateway probe; a
+    missing/down gateway reports ``bot_connected: False`` (fail-closed) so the
+    UI shows "saved, connecting…" instead of claiming a connection it did not
+    observe. Never raises: this is observability, not a gate.
+    """
+    state: str | None = None
+    try:
+        from hermes_runtime_probe import HermesGatewayProbe
+
+        state = HermesGatewayProbe().platform_state("telegram")
+    except Exception:  # noqa: BLE001 — observability never fails the status read
+        state = None
+    return {"bot_connected": state == "connected", "bot_state": state}
+
+
 def create_idea_capture_router(
     require_principal: Callable[[Request], Any],
     registry: Callable[[], Any] | None = None,
@@ -952,6 +970,7 @@ def create_idea_capture_router(
             "serve": build_serve_status(config, has_token),
             "worlds": list_world_names(),
             "limitations": _LIMITATIONS,
+            **_gateway_connection_fields(),
         }
 
     @router.put("/config")
@@ -972,6 +991,7 @@ def create_idea_capture_router(
             "serve": build_serve_status(config, has_token),
             "worlds": list_world_names(),
             "limitations": _LIMITATIONS,
+            **_gateway_connection_fields(),
         }
 
     @router.post("/token")
@@ -1139,6 +1159,7 @@ def create_idea_capture_router(
             "worlds": list_world_names(),
             "limitations": _LIMITATIONS,
             "message": message,
+            **_gateway_connection_fields(),
         }
 
     # -- Web review queue (R-7): captures parked in AWAITING_CONFIRM ---------
