@@ -22,7 +22,7 @@ import type {
 import { Badge } from "@/components/atoms/Badge";
 import { Button } from "@/components/atoms/Button";
 import { Spinner } from "@/components/atoms/Spinner";
-import { getContentRoot } from "@/api/contentRoot";
+import { getContentRoot, pickFolder } from "@/api/contentRoot";
 import { ContentFolderCard } from "@/components/organisms/ContentFolderCard";
 import { useAppLanguage } from "@/hooks/useAppLanguage";
 import { overlapsContentRoot } from "@/lib/contentRootOverlap";
@@ -194,6 +194,7 @@ export function BackupSection({ onRequestSignIn }: BackupSectionProps = {}) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [picking, setPicking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // The content root is read once, best effort: the backup card must never fail
@@ -304,6 +305,27 @@ export function BackupSection({ onRequestSignIn }: BackupSectionProps = {}) {
       setError(errorText(cause, t("backup.error.saveFolder")));
     } finally {
       setBusy(false);
+    }
+  };
+
+  // The browser cannot browse the disk, but the server runs on this machine
+  // and can open the OS folder dialog (zenity/kdialog on Linux, the native
+  // FolderBrowserDialog on Windows). A host without a dialog answers 501 and
+  // the manual path stays available as the fallback.
+  const openNativePicker = async () => {
+    if (picking || busy) return;
+    setPicking(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const answer = await pickFolder();
+      if (!answer.cancelled && answer.path) await chooseFolder(answer.path);
+    } catch {
+      // The server's 501 detail is technical English; the localized sentence
+      // is what the author needs, and manual entry stays available.
+      setError(t("backup.error.pickFolder"));
+    } finally {
+      setPicking(false);
     }
   };
 
@@ -589,6 +611,14 @@ export function BackupSection({ onRequestSignIn }: BackupSectionProps = {}) {
             {t("backup.picker.label")}
           </label>
           <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant={hasDestination ? "secondary" : "primary"}
+              onClick={() => void openNativePicker()}
+              disabled={busy || picking}
+            >
+              {picking ? t("backup.picker.opening") : t("backup.picker.openDialog")}
+            </Button>
             <input
               id="backup-destination-path-input"
               className={`${inputClass} sm:max-w-md`}
@@ -597,7 +627,7 @@ export function BackupSection({ onRequestSignIn }: BackupSectionProps = {}) {
               placeholder={t("backup.picker.placeholder")}
               autoComplete="off"
             />
-            <Button type="submit" disabled={busy || !pickerPath.trim()}>
+            <Button type="submit" variant="secondary" disabled={busy || picking || !pickerPath.trim()}>
               {t("backup.picker.use")}
             </Button>
           </div>
