@@ -1122,6 +1122,30 @@ describe("IdeaCapturePanel — verificación de conexión (probe)", () => {
     await waitFor(() => expect(mocked.testTelegramConnection).toHaveBeenCalledTimes(1));
   });
 
+  it("shows saved/connecting for an authorized bot and updates to connected when the gateway connects", async () => {
+    const base = makeStatus({
+      has_token: true,
+      config: { ...makeStatus().config, private_chat_ids: [111] },
+      bot_connected: false,
+      bot_state: "connecting",
+    });
+    mocked.getIdeaCaptureStatus
+      .mockResolvedValueOnce(base)
+      .mockResolvedValue({ ...base, bot_connected: true, bot_state: "connected" });
+    renderPanel(makeAuth());
+
+    expect(
+      await screen.findByTestId("idea-capture-bot-status"),
+    ).toHaveTextContent(tEs("ideaCapture.connection.connecting"));
+    await waitFor(
+      () =>
+        expect(screen.getByTestId("idea-capture-bot-status")).toHaveTextContent(
+          tEs("ideaCapture.connection.connected"),
+        ),
+      { timeout: 2500 },
+    );
+  });
+
   it("fires the probe after a group is authorized", async () => {
     mocked.getIdeaCaptureStatus.mockResolvedValue(makeStatus({ has_token: true }));
     mocked.discoverChatCandidates.mockResolvedValue({

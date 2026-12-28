@@ -221,3 +221,35 @@ def test_windows_pid_probe_exception_fails_closed(monkeypatch):
     assert _windows_pid_alive(4242) is False
     # Even on the failure path the handle is released (no leak per GET).
     assert kernel32.close_calls == [0x1234]
+
+
+# ---------------------------------------------------------------------------
+# Gateway platform state (Telegram connection truth)
+# ---------------------------------------------------------------------------
+
+
+def test_platform_state_returns_connected_for_a_running_gateway(tmp_path: Path):
+    home = tmp_path / "hermes"
+    home.mkdir()
+    record = _record(home)
+    record["platforms"] = {"telegram": {"state": "connected"}}
+    probe = HermesGatewayProbe(
+        home,
+        record_reader=lambda path: record,
+        pid_probe=lambda pid: pid == 4242,
+    )
+    assert probe.platform_state("telegram") == "connected"
+    assert probe.platform_state("api_server") is None
+
+
+def test_platform_state_is_none_when_the_gateway_is_down(tmp_path: Path):
+    home = tmp_path / "hermes"
+    home.mkdir()
+    record = _record(home)
+    record["platforms"] = {"telegram": {"state": "connected"}}
+    probe = HermesGatewayProbe(
+        home,
+        record_reader=lambda path: record,
+        pid_probe=lambda pid: False,
+    )
+    assert probe.platform_state("telegram") is None

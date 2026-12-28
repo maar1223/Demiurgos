@@ -212,6 +212,23 @@ def test_app_version_layout_basename_used_when_env_absent(monkeypatch, tmp_path)
     assert api_server._app_version() == "0.2.0"
 
 
+def test_app_version_resolved_layout_basename_used_when_env_absent(
+    monkeypatch, tmp_path
+):
+    """A resolved `current` (``app/<version>``) still identifies the version.
+
+    On Windows the installed `current` junction resolves before the module
+    derives _CODE_ROOT, so the layout arrives already as `app/<version>` —
+    the same shape `_install_root()` already accepts. Without this branch the
+    version degraded to `0.0.0-dev` whenever DEMIURGOS_APP_VERSION was not in
+    the environment, and the updater offered the same release again forever.
+    """
+    monkeypatch.delenv("DEMIURGOS_APP_VERSION", raising=False)
+    resolved = _make_current_layout(tmp_path).resolve()
+    monkeypatch.setattr(api_server, "_CODE_ROOT", resolved)
+    assert api_server._app_version() == "0.2.0"
+
+
 def test_app_version_dev_literal_when_nothing_usable(monkeypatch, tmp_path):
     """Spec: absolute fallback `0.0.0-dev` when no env/layout/dev source."""
     monkeypatch.delenv("DEMIURGOS_APP_VERSION", raising=False)

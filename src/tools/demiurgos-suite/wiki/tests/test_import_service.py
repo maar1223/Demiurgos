@@ -452,7 +452,9 @@ class TestGraphReconciliation:
         assert reconciled, "graph reconcile must run during execute"
         rel, mundo = reconciled[0]
         assert mundo == "world1"
-        assert rel.endswith("lore/A.md")
+        # Relative to the WORLD directory (the callback joins mundos_dir/world),
+        # never the world-prefixed path relative to the mundos root.
+        assert rel == "lore/A.md"
         done = store.get_job(job.job_id)
         assert done.state == ImportJobState.COMPLETED
 
@@ -490,8 +492,8 @@ class TestBulkGraphReconciliation:
         assert len(called) == 1, "bulk reconcile must run exactly once"
         paths, mundo = called[0]
         assert mundo == "world1"
-        assert any(p.endswith("lore/A.md") for p in paths)
-        assert any(p.endswith("lore/B.md") for p in paths)
+        assert "lore/A.md" in paths
+        assert "lore/B.md" in paths
         done = store.get_job(job.job_id)
         assert done.state == ImportJobState.COMPLETED
         events = self._events(store, job)

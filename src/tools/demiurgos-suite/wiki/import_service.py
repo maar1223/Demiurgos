@@ -885,10 +885,11 @@ class ImportService:
         observability event.
         """
         written: list[str] = []
+        mundo_dir = self._mundo_dir(job.world)
         for o in outcomes:
             if o.written and o.target:
                 try:
-                    rel = str(Path(o.target).relative_to(self.mundos_dir)).replace("\\", "/")
+                    rel = str(Path(o.target).relative_to(mundo_dir)).replace("\\", "/")
                     written.append(rel)
                 except ValueError:
                     continue
@@ -1165,7 +1166,7 @@ class ImportService:
                 job, target, document, candidate.enrichment_status)
             self._register_placements(job.world, job.job_id, placements)
             if self._graph_reconcile_many is None and self._graph_reconcile is not None:
-                rel = str(target.relative_to(self.mundos_dir)).replace("\\", "/")
+                rel = str(target.relative_to(self._mundo_dir(job.world))).replace("\\", "/")
                 self._graph_reconcile(rel, job.world)
             return ExecutionOutcome(
                 candidate_id=candidate.candidate_id, target=str(target),
@@ -1290,7 +1291,7 @@ class ImportService:
         self._mark_relations_reviewed(job, target, document, candidate_status)
         self._register_placements(job.world, job.job_id, placements)
         if self._graph_reconcile_many is None and self._graph_reconcile is not None:
-            rel = str(target.relative_to(self.mundos_dir)).replace("\\", "/")
+            rel = str(target.relative_to(self._mundo_dir(job.world))).replace("\\", "/")
             self._graph_reconcile(rel, job.world)
         return ExecutionOutcome(
             candidate_id=candidate_id, target=str(target),

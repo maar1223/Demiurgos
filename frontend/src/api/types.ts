@@ -544,6 +544,9 @@ export interface IdeaCaptureStatus {
   serve: IdeaCaptureServeStatus;
   worlds: string[];
   limitations: string[];
+  /** Live gateway Telegram platform connection (absent in legacy payloads). */
+  bot_connected?: boolean;
+  bot_state?: string | null;
 }
 
 /** Result of setting/clearing the bot token — never contains the token. The

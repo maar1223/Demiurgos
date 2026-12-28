@@ -26,6 +26,7 @@ import { getContentRoot } from "@/api/contentRoot";
 import { ContentFolderCard } from "@/components/organisms/ContentFolderCard";
 import { useAppLanguage } from "@/hooks/useAppLanguage";
 import { overlapsContentRoot } from "@/lib/contentRootOverlap";
+import { notifyConfigStatusChanged } from "@/lib/configStatusEvents";
 import type { MessageKey, TFunction } from "@/i18n/messages";
 
 /**
@@ -298,6 +299,7 @@ export function BackupSection({ onRequestSignIn }: BackupSectionProps = {}) {
       // A verified streaming target is persisted WITH its verdict: the warning
       // state takes over and no run is offered.
       if (!next.blocked) setNotice(t("backup.notice.folderSaved"));
+      notifyConfigStatusChanged();
     } catch (cause) {
       setError(errorText(cause, t("backup.error.saveFolder")));
     } finally {
@@ -313,6 +315,7 @@ export function BackupSection({ onRequestSignIn }: BackupSectionProps = {}) {
       const next = await runBackupNow();
       setStatus(next);
       setNotice(t("backup.notice.wrote"));
+      notifyConfigStatusChanged();
     } catch (cause) {
       setError(errorText(cause, t("backup.error.run")));
       // The run may have been refused (streaming/quiesced): re-read the truth.

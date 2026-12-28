@@ -44,13 +44,30 @@ _W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 _WP_NS = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
 _A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 _R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+_V_NS = "urn:schemas-microsoft-com:vml"
+_O_NS = "urn:schemas-microsoft-com:office:office"
+# Microsoft Word "Strict Open XML Document" (.docx) uses purl.oclc.org URIs
+# for the same elements/attributes. Without these, a Strict Word file looks
+# empty (no paragraphs, no drawings) and silently extracts zero images.
+_W_NS_STRICT = "http://purl.oclc.org/ooxml/wordprocessingml/main"
+_WP_NS_STRICT = "http://purl.oclc.org/ooxml/drawingml/wordprocessingDrawing"
+_A_NS_STRICT = "http://purl.oclc.org/ooxml/drawingml/main"
+_R_NS_STRICT = "http://purl.oclc.org/ooxml/officeDocument/relationships"
+_SVG_NS = "http://schemas.microsoft.com/office/drawing/2016/SVG/main"
 
 _W = f"{{{_W_NS}}}"
 _WP = f"{{{_WP_NS}}}"
 _A = f"{{{_A_NS}}}"
 _R = f"{{{_R_NS}}}"
+_V = f"{{{_V_NS}}}"
+_O = f"{{{_O_NS}}}"
+_W_STRICT = f"{{{_W_NS_STRICT}}}"
+_WP_STRICT = f"{{{_WP_NS_STRICT}}}"
+_A_STRICT = f"{{{_A_NS_STRICT}}}"
+_SVG = f"{{{_SVG_NS}}}"
 
 DOCUMENT_XML = "word/document.xml"
+STYLES_XML = "word/styles.xml"
 DOCUMENT_RELS = "word/_rels/document.xml.rels"
 MEDIA_PREFIX = "word/media/"
 
@@ -60,17 +77,78 @@ _IMAGE_SUFFIXES = (
     ".tif", ".tiff", ".webp", ".svg", ".emf", ".wmf",
 )
 
+_TAG_P = (_W + "p", _W_STRICT + "p")
+_TAG_R = (_W + "r", _W_STRICT + "r")
+_TAG_T = (_W + "t", _W_STRICT + "t")
+_TAG_PSTYLE = (_W + "pStyle", _W_STRICT + "pStyle")
+_TAG_INLINE = (_WP + "inline", _WP_STRICT + "inline")
+_TAG_ANCHOR = (_WP + "anchor", _WP_STRICT + "anchor")
+_TAG_BLIP = (_A + "blip", _A_STRICT + "blip")
+_TAG_STYLE = (_W + "style", _W_STRICT + "style")
+_TAG_STYLE_NAME = (_W + "name", _W_STRICT + "name")
+
 # Tags the streaming parse listens for. lxml discards every other element as
 # it is parsed, so memory stays bounded without clearing the whole tree.
 _ITERPARSE_TAGS = (
-    _W + "p",
-    _W + "r",
-    _W + "t",
-    _W + "pStyle",
-    _WP + "inline",
-    _WP + "anchor",
-    _A + "blip",
+    *_TAG_P,
+    *_TAG_R,
+    *_TAG_T,
+    *_TAG_PSTYLE,
+    *_TAG_INLINE,
+    *_TAG_ANCHOR,
+    *_TAG_BLIP,
+    # Word VML pictures (legacy/compatibility shapes): w:pict + v:imagedata
+    # (r:id / o:relid) or a VML fill carrying an image relationship.
+    _W + "pict",
+    _W_STRICT + "pict",
+    _V + "imagedata",
+    _V + "fill",
+    # Word SVG pictures: the <asvg:svgBlip r:embed> extension inside a:blip.
+    _SVG + "svgBlip",
 )
+
+
+def _rel_attr(elem, name: str) -> str | None:
+    """Read one relationship attribute from either OOXML namespace."""
+    return elem.get(f"{{{_R_NS}}}{name}") or elem.get(
+        f"{{{_R_NS_STRICT}}}{name}"
+    )
+
+
+def _w_attr(elem, name: str) -> str | None:
+    """Read one WordprocessingML attribute from either OOXML namespace."""
+    return elem.get(f"{{{_W_NS}}}{name}") or elem.get(
+        f"{{{_W_NS_STRICT}}}{name}"
+    )
+
+
+def _load_style_names(zf: zipfile.ZipFile, members: set[str]) -> dict[str, str]:
+    """Map localized Word styleId → built-in style name from styles.xml.
+
+    Word localizes built-in style IDs in some documents (e.g. ``Ttulo1`` for
+    Spanish) while ``styles.xml`` keeps the canonical name (``heading 1``).
+    Resolving through this map keeps heading context correct for Word files.
+    """
+    if STYLES_XML not in members:
+        return {}
+    try:
+        root = etree.fromstring(zf.read(STYLES_XML))
+    except (etree.XMLSyntaxError, KeyError, OSError):
+        return {}
+    names: dict[str, str] = {}
+    for style in root.iter():
+        if style.tag not in _TAG_STYLE:
+            continue
+        style_id = _w_attr(style, "styleId")
+        if not style_id:
+            continue
+        for child in style:
+            if child.tag in _TAG_STYLE_NAME:
+                style_name = _w_attr(child, "val")
+                if style_name:
+                    names[style_id] = style_name
+                break
+    return names
 
 # ---------------------------------------------------------------------------
 # Contracts
@@ -253,12 +331,14 @@ class DocxImageExtractionStrategy:
                     )
 
             images: list[ImageEntry] = []
+            style_names = _load_style_names(zf, members)
             if DOCUMENT_XML not in members:
                 warnings.append(f"missing {DOCUMENT_XML}: no body images extracted")
             else:
                 try:
                     images = self._parse_document(
-                        zf, members, rels, source.name, warnings
+                        zf, members, rels, source.name, warnings,
+                        style_names=style_names,
                     )
                 except etree.XMLSyntaxError as exc:
                     warnings.append(
@@ -269,6 +349,21 @@ class DocxImageExtractionStrategy:
 
             markdown, inject_diags = inject_image_refs(converted_markdown, images)
             diagnostics.extend(inject_diags)
+
+            # A silent zero-image result on a package full of media hides a
+            # format gap (e.g. an unrecognized shape). Surface it as actionable
+            # context instead of pretending the document had no images.
+            media_parts = [
+                member for member in members
+                if member.startswith(MEDIA_PREFIX)
+                and PurePosixPath(member).suffix.lower() in _IMAGE_SUFFIXES
+            ]
+            if media_parts and not images:
+                warnings.append(
+                    f"{MEDIA_PREFIX} contains {len(media_parts)} image(s) but no "
+                    "image references were recognized in document shapes; no "
+                    "images extracted"
+                )
 
             return ExtractionResult(
                 images=images,
@@ -286,6 +381,8 @@ class DocxImageExtractionStrategy:
         rels: dict[str, str],
         source_name: str,
         warnings: list[str],
+        *,
+        style_names: dict[str, str] | None = None,
     ) -> list[ImageEntry]:
         """Stream ``word/document.xml`` tracking paragraph/run/drawing state.
 
@@ -306,85 +403,133 @@ class DocxImageExtractionStrategy:
         paragraph_style: str | None = None
         heading_stack: list[str] = []
         pending_drawing: dict[str, object] | None = None
+        pending_pict: dict[str, object] | None = None
+        seen_run_images: set[tuple[int, int, str]] = set()
+
+        def _resolve_pending(
+            pending: dict[str, object], anchor_type: str
+        ) -> None:
+            # A drawing INSIDE a heading paragraph belongs to THAT heading:
+            # the heading text is only pushed onto ``heading_stack`` when the
+            # paragraph ENDS, which fires after its drawings resolve — so
+            # compute the effective stack now (previous headings + this
+            # paragraph's own text at its heading level).
+            drawing_stack = heading_stack
+            if paragraph_style and _is_heading_style(paragraph_style):
+                level = max(1, _heading_level(paragraph_style))
+                heading_text = "".join(paragraph_parts).strip()
+                if heading_text:
+                    drawing_stack = heading_stack[: level - 1] + [heading_text]
+            self._resolve_drawing(
+                zf=zf,
+                anchor_type=anchor_type,
+                r_ids=list(pending["r_ids"]),
+                paragraph_index=paragraph_index,
+                run_index=run_index,
+                run_offset=run_char_count,
+                drawing_index=max(0, drawing_index - 1),
+                heading_stack=drawing_stack,
+                paragraph_parts=paragraph_parts,
+                source_name=source_name,
+                members=members,
+                rels=rels,
+                images=images,
+                warnings=warnings,
+                seen_run_images=seen_run_images,
+            )
 
         with zf.open(DOCUMENT_XML) as xml_stream:
             context = etree.iterparse(
                 xml_stream, events=("start", "end"), tag=_ITERPARSE_TAGS
             )
+            resolved_style_names = style_names or {}
             for event, elem in context:
                 tag = elem.tag
                 if event == "start":
-                    if tag == _W + "p":
+                    if tag in _TAG_P:
                         paragraph_index += 1
                         run_index = -1
                         drawing_index = 0
                         run_char_count = 0
                         paragraph_parts = []
                         paragraph_style = None
-                    elif tag == _W + "r":
+                    elif tag in _TAG_R:
                         run_index += 1
                         run_char_count = 0
-                    elif tag == _W + "t":
+                    elif tag in _TAG_T:
                         text = elem.text or ""
                         paragraph_parts.append(text)
                         run_char_count += len(text)
-                    elif tag == _W + "pStyle":
-                        paragraph_style = elem.get(_W + "val")
-                    elif tag in (_WP + "inline", _WP + "anchor"):
+                    elif tag in _TAG_PSTYLE:
+                        raw_style = _w_attr(elem, "val")
+                        paragraph_style = (
+                            resolved_style_names.get(raw_style, raw_style)
+                            if raw_style else None
+                        )
+                    elif tag in _TAG_INLINE or tag in _TAG_ANCHOR:
                         drawing_index += 1
                         pending_drawing = {
-                            "anchor_type": "inline" if tag == _WP + "inline" else "anchor",
+                            "anchor_type": "inline" if tag in _TAG_INLINE else "anchor",
                             "r_ids": [],
                         }
-                    elif tag == _A + "blip":
+                    elif tag in _TAG_BLIP:
                         if pending_drawing is not None:
-                            rid = elem.get(_R + "embed")
-                            if rid is None:
-                                rid = elem.get(_R + "link")
+                            rid = _rel_attr(elem, "embed") or _rel_attr(
+                                elem, "link"
+                            )
+                            if rid is not None:
+                                r_ids = pending_drawing["r_ids"]
+                                assert isinstance(r_ids, list)
+                                r_ids.append(rid)
+                    elif tag == _SVG + "svgBlip":
+                        # Word SVG pictures: use the SVG only when the outer
+                        # a:blip carried no raster fallback.
+                        if pending_drawing is not None:
                             r_ids = pending_drawing["r_ids"]
                             assert isinstance(r_ids, list)
-                            r_ids.append(rid)
+                            if not r_ids:
+                                rid = _rel_attr(elem, "embed")
+                                if rid is not None:
+                                    r_ids.append(rid)
+                    elif tag in (_W + "pict", _W_STRICT + "pict"):
+                        drawing_index += 1
+                        pending_pict = {"r_ids": []}
+                    elif tag == _V + "imagedata":
+                        if pending_pict is not None:
+                            rid = (
+                                _rel_attr(elem, "id")
+                                or _rel_attr(elem, "embed")
+                                or elem.get(_O + "relid")
+                            )
+                            if rid is not None:
+                                r_ids = pending_pict["r_ids"]
+                                assert isinstance(r_ids, list)
+                                r_ids.append(rid)
+                    elif tag == _V + "fill":
+                        if pending_pict is not None:
+                            rid = _rel_attr(elem, "id")
+                            if rid is not None:
+                                r_ids = pending_pict["r_ids"]
+                                assert isinstance(r_ids, list)
+                                if rid not in r_ids:
+                                    r_ids.append(rid)
                 else:  # end
-                    if tag == _W + "p":
+                    if tag in _TAG_P:
                         text = "".join(paragraph_parts).strip()
                         if paragraph_style and _is_heading_style(paragraph_style):
                             level = max(1, _heading_level(paragraph_style))
                             heading_stack = heading_stack[: level - 1] + [text]
-                    elif tag in (_WP + "inline", _WP + "anchor"):
+                    elif tag in _TAG_INLINE or tag in _TAG_ANCHOR:
                         if pending_drawing is not None:
-                            # A drawing INSIDE a heading paragraph belongs to
-                            # THAT heading: the heading text is only pushed
-                            # onto ``heading_stack`` when the paragraph ENDS,
-                            # which fires after its drawings resolve — so
-                            # compute the effective stack now (previous
-                            # headings + this paragraph's own text at its
-                            # heading level) instead of attributing the image
-                            # to the PREVIOUS heading.
-                            drawing_stack = heading_stack
-                            if paragraph_style and _is_heading_style(paragraph_style):
-                                level = max(1, _heading_level(paragraph_style))
-                                heading_text = "".join(paragraph_parts).strip()
-                                if heading_text:
-                                    drawing_stack = (
-                                        heading_stack[: level - 1] + [heading_text]
-                                    )
-                            self._resolve_drawing(
-                                zf=zf,
-                                anchor_type=str(pending_drawing["anchor_type"]),
-                                r_ids=list(pending_drawing["r_ids"]),
-                                paragraph_index=paragraph_index,
-                                run_index=run_index,
-                                run_offset=run_char_count,
-                                drawing_index=drawing_index - 1,
-                                heading_stack=drawing_stack,
-                                paragraph_parts=paragraph_parts,
-                                source_name=source_name,
-                                members=members,
-                                rels=rels,
-                                images=images,
-                                warnings=warnings,
+                            _resolve_pending(
+                                pending_drawing,
+                                str(pending_drawing["anchor_type"]),
                             )
                         pending_drawing = None
+                    elif tag in (_W + "pict", _W_STRICT + "pict"):
+                        if pending_pict is not None:
+                            _resolve_pending(pending_pict, "anchor")
+                        pending_pict = None
 
                     # Bound memory: matching elements stay in the tree until
                     # their parent ends, so drop them and their already closed
@@ -417,6 +562,7 @@ class DocxImageExtractionStrategy:
         rels: dict[str, str],
         images: list[ImageEntry],
         warnings: list[str],
+        seen_run_images: set[tuple[int, int, str]] | None = None,
     ) -> None:
         """Resolve every captured ``r:embed`` reference into an ImageEntry."""
         if not r_ids:
@@ -457,6 +603,14 @@ class DocxImageExtractionStrategy:
             if member not in members:
                 failures.append(f"media part '{member}' missing from package; skipped")
                 continue
+
+            # AlternateContent can carry the same picture twice (DrawingML
+            # Choice + VML Fallback) in one run; keep the first resolution.
+            dedupe_key = (paragraph_index, run_index, member)
+            if seen_run_images is not None:
+                if dedupe_key in seen_run_images:
+                    continue
+                seen_run_images.add(dedupe_key)
 
             try:
                 image_bytes = zf.read(member)

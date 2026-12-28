@@ -103,6 +103,28 @@ class TestAuthGate:
 
 
 class TestStatus:
+    def test_status_reports_live_gateway_bot_connection(self, client: TestClient,
+                                                        monkeypatch: pytest.MonkeyPatch):
+        _authed(monkeypatch)
+        monkeypatch.setattr(
+            idea_capture_ui, "_gateway_connection_fields",
+            lambda: {"bot_connected": True, "bot_state": "connected"},
+        )
+        data = client.get("/api/idea-capture/status").json()
+        assert data["bot_connected"] is True
+        assert data["bot_state"] == "connected"
+
+    def test_status_reports_bot_connecting_when_gateway_not_connected(
+            self, client: TestClient, monkeypatch: pytest.MonkeyPatch):
+        _authed(monkeypatch)
+        monkeypatch.setattr(
+            idea_capture_ui, "_gateway_connection_fields",
+            lambda: {"bot_connected": False, "bot_state": "connecting"},
+        )
+        data = client.get("/api/idea-capture/status").json()
+        assert data["bot_connected"] is False
+        assert data["bot_state"] == "connecting"
+
     def test_default_status_is_fail_closed(self, client: TestClient,
                                            monkeypatch: pytest.MonkeyPatch):
         _authed(monkeypatch)
@@ -1060,8 +1082,11 @@ class TestConfigChangeRestartHook:
         ))
         return TestClient(app)
 
-    def test_token_set_and_clear_and_config_save_notify_the_hook(
+    def test_token_save_without_chats_does_not_restart_the_gateway(
             self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+        """Saving the token first must NOT let the gateway claim Telegram's
+        poll before the panel detects /start: the token restart is deferred
+        until at least one chat is authorized."""
         calls: list[int] = []
         client = self._client(tmp_path, monkeypatch, lambda: calls.append(1))
 
@@ -1071,18 +1096,58 @@ class TestConfigChangeRestartHook:
         assert client.post(
             "/api/idea-capture/token", json={"token": "123456789:AA-test-secret"}
         ).status_code == 200
+        # No authorized chats yet -> the gateway is not restarted and
+        # discovery remains the sole Telegram reader.
+        assert calls == []
+
+        seen_updates: list[int] = []
+
+        def fake_fetch(token):
+            seen_updates.append(1)
+            return [{
+                "update_id": 10,
+                "message": {
+                    "chat": {"id": 111, "type": "private"},
+                    "from": {"id": 111, "first_name": "Beta"},
+                    "text": "/start",
+                },
+            }]
+
+        monkeypatch.setattr(idea_capture_ui, "fetch_updates", fake_fetch)
+        discovered = client.post("/api/idea-capture/chats/discover")
+        assert discovered.status_code == 200
+        assert discovered.json()["candidates"][0]["id"] == 111
+        assert seen_updates == [1]
+        assert calls == []
+
+        # Authorizing the chat applies the policy and restarts the gateway.
+        authorized = client.post("/api/idea-capture/chats/authorize", json={
+            "chat_id": 111, "chat_type": "private",
+        })
+        assert authorized.status_code == 200
+        assert authorized.json()["config"]["private_chat_ids"] == [111]
         assert len(calls) == 1
 
+        # Clearing the token restarts once to stop the bot.
+        assert client.delete("/api/idea-capture/token").status_code == 200
+        assert len(calls) == 2
+
+    def test_replacing_token_with_authorized_chats_notifies_the_hook(
+            self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+        calls: list[int] = []
+        client = self._client(tmp_path, monkeypatch, lambda: calls.append(1))
         assert client.put("/api/idea-capture/config", json={"config": {
             "private_chat_ids": [111],
             "approved_groups": {},
             "limits": {"image_mb": 20, "audio_mb": 50, "audio_minutes": 5,
                        "raw_retention_days": 30},
         }}).status_code == 200
-        assert len(calls) == 2
+        calls.clear()
 
-        assert client.delete("/api/idea-capture/token").status_code == 200
-        assert len(calls) == 3
+        assert client.post(
+            "/api/idea-capture/token", json={"token": "123456789:AA-test-secret"}
+        ).status_code == 200
+        assert calls == [1]
 
     def test_hook_failure_never_fails_the_save(
             self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

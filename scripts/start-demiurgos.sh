@@ -44,6 +44,17 @@ OS="$(uname -s)"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
+# A launcher invoked through the resolved version tree
+# (<install_root>/app/<version>/scripts) still belongs to the installed
+# layout: normalize APP_ROOT back to <install_root>/current so INSTALL_ROOT,
+# the log directory and the runtime version identity stay correct regardless
+# of how the launcher was started.
+_INSTALLED_PARENT="$(dirname "$APP_ROOT")"
+if [ "$(basename "$_INSTALLED_PARENT")" = "app" ] && \
+    [ -f "$(dirname "$_INSTALLED_PARENT")/current/scripts/start-demiurgos.sh" ]; then
+    APP_ROOT="$(dirname "$_INSTALLED_PARENT")/current"
+fi
+
 # Install root: $DEMIURGOS_HOME override -> the parent of `current` in the
 # installed layout -> the checkout root in dev.
 if [ -n "${DEMIURGOS_HOME:-}" ]; then

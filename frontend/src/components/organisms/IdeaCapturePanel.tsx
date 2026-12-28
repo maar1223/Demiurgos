@@ -24,6 +24,7 @@ import type {
 } from "@/api/types";
 import { ApiError } from "@/api/types";
 import { useAppLanguage } from "@/hooks/useAppLanguage";
+import { notifyConfigStatusChanged } from "@/lib/configStatusEvents";
 import type { MessageKey } from "@/i18n/messages";
 
 /** Unified session controller surfaced by useAuthSession — passed in so the
@@ -241,6 +242,50 @@ export function IdeaCapturePanel({
     }
   }, [onStatus, hasToken, verifying, verifyState]);
 
+  // Live bot connection: after a token+allowlist is saved the assistant
+  // restarts in the background. Poll the gateway state briefly so the panel
+  // moves from "configuration saved — connecting…" to "connected" without a
+  // manual reload, and never claims connected before the gateway proves it.
+  const hasAuthorizedChats = Boolean(
+    status &&
+      (status.config.private_chat_ids.length > 0 ||
+        Object.keys(status.config.approved_groups).length > 0),
+  );
+  const [botPollTimedOut, setBotPollTimedOut] = useState(false);
+  useEffect(() => {
+    setBotPollTimedOut(false);
+  }, [status?.has_token, hasAuthorizedChats]);
+  useEffect(() => {
+    if (!status || !status.has_token || !hasAuthorizedChats) return;
+    if (status.bot_connected !== false) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let attempts = 0;
+    const tick = async () => {
+      if (cancelled) return;
+      attempts += 1;
+      try {
+        const next = await getIdeaCaptureStatus();
+        if (cancelled) return;
+        setStatus(next);
+        if (next.bot_connected === true) return;
+      } catch {
+        // Offline/transient read: keep the saved state and retry within bound.
+      }
+      if (cancelled) return;
+      if (attempts >= 10) {
+        setBotPollTimedOut(true);
+        return;
+      }
+      timer = setTimeout(tick, 1000);
+    };
+    timer = setTimeout(tick, 1000);
+    return () => {
+      cancelled = true;
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, [status?.has_token, status?.bot_connected, hasAuthorizedChats]);
+
   const handleTokenSave = async () => {
     const value = tokenDraft.trim();
     if (!value || tokenBusy) return;
@@ -252,6 +297,7 @@ export function IdeaCapturePanel({
       setTokenDraft("");
       setStatus((prev) => (prev ? { ...prev, has_token: true } : prev));
       setTokenMessage(t("ideaCapture.tokenSaved"));
+      notifyConfigStatusChanged();
       // The explicit probe below owns this token-presence transition; mark it
       // so the mount effect does not fire a second probe for the same save.
       tokenWasPresent.current = true;
@@ -282,6 +328,7 @@ export function IdeaCapturePanel({
       // A later re-save is a fresh presence and must probe again.
       tokenWasPresent.current = false;
       setTokenMessage(t("ideaCapture.tokenRemoved"));
+      notifyConfigStatusChanged();
     } catch (cause) {
       setTokenError(errorText(cause, t("ideaCapture.tokenRemoveError")));
     } finally {
@@ -351,6 +398,7 @@ export function IdeaCapturePanel({
       setDiscoverNotice(
         next.message || t("ideaCapture.privateAuthorized"),
       );
+      notifyConfigStatusChanged();
       setDiscoverResult(null);
       // Authorization refreshes the badge: the bot is now genuinely usable.
       void runProbe();
@@ -387,6 +435,7 @@ export function IdeaCapturePanel({
       setDiscoverNotice(
         next.message || t("ideaCapture.groupAuthorized"),
       );
+      notifyConfigStatusChanged();
       setDiscoverResult(null);
       // Group authorization refreshes the badge too.
       void runProbe();
@@ -440,6 +489,7 @@ export function IdeaCapturePanel({
       setStatus(next);
       setSaved(true);
       setFormNotice(t("ideaCapture.configSaved"));
+      notifyConfigStatusChanged();
     } catch (cause) {
       setFormError(errorText(cause, t("ideaCapture.configSaveError")));
     } finally {
@@ -530,6 +580,24 @@ export function IdeaCapturePanel({
       {loadError && (
         <div className="rounded-lg border border-status-error/40 bg-status-error/10 p-3 text-small text-status-error">
           {loadError}
+        </div>
+      )}
+
+      {status && status.has_token && hasAuthorizedChats && (
+        <div
+          role="status"
+          data-testid="idea-capture-bot-status"
+          className={
+            status.bot_connected === true
+              ? "rounded-lg border border-status-success/40 bg-status-success/10 p-3 text-small text-status-success"
+              : "rounded-lg border border-action/40 bg-action/10 p-3 text-small text-primary"
+          }
+        >
+          {status.bot_connected === true
+            ? t("ideaCapture.connection.connected")
+            : botPollTimedOut
+              ? t("ideaCapture.connection.savedPending")
+              : t("ideaCapture.connection.connecting")}
         </div>
       )}
 

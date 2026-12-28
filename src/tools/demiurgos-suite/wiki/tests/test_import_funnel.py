@@ -598,6 +598,7 @@ class TestTimeoutAndFailOpen:
         assert cand.frontmatter is not None
         assert cand.frontmatter.state == FrontmatterState.FALLBACK
         assert cand.frontmatter.title == "Ayagares"  # reviewable fallback
+        assert cand.frontmatter.type == "concepto"  # graph-indexable fallback
         assert cand.content_preview == "Cuerpo original que no se pierde."
         # A timeout is not "reviewed": the sweep must still visit this ficha.
         assert cand.enrichment_status == EnrichmentStatus.ERROR.value
@@ -626,6 +627,7 @@ class TestTimeoutAndFailOpen:
         assert out[0].frontmatter.state == FrontmatterState.MANUAL
         assert out[0].summary == ""
         assert out[0].frontmatter.title == "Ayagares"
+        assert out[0].frontmatter.type == "concepto"
 
 
 # ---------------------------------------------------------------------------

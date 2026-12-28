@@ -369,6 +369,95 @@ def test_build_targets_from_candidate_like_objects():
     ]
 
 
+def test_build_targets_keeps_legacy_world_entities_without_canonical_id():
+    """A pre-importer world ficha has no frontmatter ``id``; it must still be
+    a relation target (by its title) or an imported document cannot connect
+    to the existing world graph."""
+    targets = build_relation_targets([
+        {"name": "Cuaderno de Campo Volumen I", "path": "lore/cuaderno.md"},
+    ])
+
+    assert targets == [
+        RelationTarget(
+            "Cuaderno de Campo Volumen I",
+            "Cuaderno de Campo Volumen I",
+            "lore/cuaderno.md",
+        )
+    ]
+
+
+def test_funnel_keeps_folder_index_relations_outside_the_text_cap():
+    """The funnel's relation pass must not drop folder-membership edges when
+    the body names more targets than MAX_RELATIONS (huge documents otherwise
+    lose their graph structure even though every section is labelled)."""
+    import uuid
+
+    from import_enrichment import _apply_grounded_relations
+
+    text_targets = [
+        RelationTarget(
+            canonical_id=f"Otro::Concepto {i}",
+            name=f"Concepto {i}",
+            path=f"lore/otro/concepto-{i}.md",
+        )
+        for i in range(20)
+    ]
+    folder_index = RelationTarget(
+        canonical_id="Familia A",
+        name="Familia A",
+        path="lore/familia-a/familia-a.md",
+    )
+    source = Candidate(
+        candidate_id=uuid.uuid4().hex,
+        job_id="job",
+        world="world",
+        normalized_identity="Familia A::Elemento 2",
+        canonical_id="Familia A::Elemento 2",
+        display_title="Elemento 2",
+        source_hash="sha256:x",
+        provenance=Provenance(
+            source_path="lore/familia-a/elemento-2.md",
+            source_kind="loose",
+            source_hash="sha256:x",
+        ),
+        materialized_path="lore/familia-a/elemento-2.md",
+        content_preview=" ".join(t.name for t in text_targets),
+        size_bytes=10,
+        frontmatter=FrontmatterCandidate(
+            title="Elemento 2", type="concepto", description="",
+            relaciones=[], state=FrontmatterState.GENERATED,
+        ),
+    )
+    catalog = [
+        source.model_copy(update={"candidate_id": uuid.uuid4().hex})
+        for _ in [0]
+    ]
+    catalog_targets = [
+        source.model_copy(update={
+            "candidate_id": uuid.uuid4().hex,
+            "canonical_id": t.canonical_id,
+            "normalized_identity": t.canonical_id,
+            "display_title": t.name,
+            "materialized_path": t.path,
+        })
+        for t in text_targets
+    ]
+    hub = source.model_copy(update={
+        "candidate_id": uuid.uuid4().hex,
+        "canonical_id": folder_index.canonical_id,
+        "normalized_identity": folder_index.canonical_id,
+        "display_title": folder_index.name,
+        "materialized_path": folder_index.path,
+    })
+    patched = _apply_grounded_relations(
+        [source], [source, hub, *catalog_targets]
+    )
+    relations = patched[0].frontmatter.relaciones
+    # Text matches are capped at 12, but the folder index survives uncapped.
+    assert folder_index.canonical_id in relations
+    assert len(relations) > 12
+
+
 def test_relation_quality_classifies_orphans():
     class Candidate:
         def __init__(self, cid, preview, relaciones, graph=True):

@@ -424,8 +424,8 @@ describe("AssistantSettingsPanel", () => {
 
   it.each([
     ["active", "Activo"],
-    ["pending-reload", "Guardado, sin verificar"],
-    ["saved-not-active", "Guardado, no activo"],
+    ["pending-reload", "Configuración guardada — comprobando conexión"],
+    ["saved-not-active", "Configuración guardada — comprobando conexión"],
   ] as const)("shows runtime state %s", async (runtime_state, label) => {
     mocked.getAssistantSettings.mockResolvedValue({ ...status, runtime_state });
     renderPanel();
@@ -477,10 +477,31 @@ describe("AssistantSettingsPanel", () => {
     renderPanel();
     await saveFlow(user);
     const success = await screen.findByRole("status");
-    expect(within(success).getByText("Guardado, sin verificar")).toBeInTheDocument();
+    expect(
+      within(success).getByText("Configuración guardada — comprobando conexión"),
+    ).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Cambiar configuración" }));
     expect(screen.queryByText("Configuración guardada")).not.toBeInTheDocument();
+  });
+
+  it("polls after save and updates to active without a manual reload", async () => {
+    const user = userEvent.setup();
+    mocked.getAssistantSettings.mockResolvedValue({ ...status, runtime_state: "saved-not-active" });
+    mocked.saveAssistantConfiguration.mockResolvedValue({ ...status, runtime_state: "saved-not-active" });
+    renderPanel();
+    await saveFlow(user);
+    const success = await screen.findByRole("status");
+    expect(
+      within(success).getByText("Configuración guardada — comprobando conexión"),
+    ).toBeInTheDocument();
+
+    // The next status read proves the assistant is active.
+    mocked.getAssistantSettings.mockResolvedValue({ ...status, runtime_state: "active" });
+    await waitFor(
+      () => expect(within(success).getByText("Activo")).toBeInTheDocument(),
+      { timeout: 2500 },
+    );
   });
 
   it("shows an error and no success state when the save API fails", async () => {

@@ -131,3 +131,31 @@ class HermesGatewayProbe:
             return isinstance(pid, int) and self._pid_probe(pid)
         except Exception:
             return False
+
+    def platform_state(self, platform_name: str) -> str | None:
+        """Report one gateway platform's connection state when it is live.
+
+        ``gateway_state.json`` records ``platforms.<name>.state`` (e.g.
+        ``connected`` / ``connecting`` / ``error``). Only a running gateway
+        has meaningful platform state, so a dead or missing gateway returns
+        None instead of leaking a stale ``connected`` from the last run.
+        """
+        try:
+            if not self.is_running():
+                return None
+            home = self._resolved_home()
+            if home is None:
+                return None
+            record = self._read_record(home / _GATEWAY_STATE_FILE)
+            if not isinstance(record, dict):
+                return None
+            platforms = record.get("platforms")
+            if not isinstance(platforms, dict):
+                return None
+            entry = platforms.get(platform_name)
+            if not isinstance(entry, dict):
+                return None
+            state = entry.get("state")
+            return state if isinstance(state, str) else None
+        except Exception:
+            return None

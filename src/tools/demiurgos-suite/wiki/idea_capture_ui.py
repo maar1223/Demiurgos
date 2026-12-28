@@ -877,6 +877,39 @@ class _UnwiredRegistry:
         raise RuntimeError("idea-capture router used without a wired registry")
 
 
+def _has_authorized_chats(config: Mapping[str, Any] | None) -> bool:
+    """True when the saved capture policy authorizes at least one chat.
+
+    The gateway must not claim Telegram's ``getUpdates`` poll before a chat is
+    authorized: on a fresh bot there is no allowlist yet, the user still needs
+    "Detectar mi chat" to read ``/start`` from Telegram, and an auto-restarted
+    gateway would consume and suppress that update.
+    """
+    if not isinstance(config, Mapping):
+        return False
+    private = config.get("private_chat_ids") or []
+    groups = config.get("approved_groups") or {}
+    return bool(private) or bool(groups)
+
+
+def _gateway_connection_fields() -> dict[str, Any]:
+    """Live gateway Telegram connection state for the capture panel.
+
+    Reads ``gateway_state.json`` through the read-only gateway probe; a
+    missing/down gateway reports ``bot_connected: False`` (fail-closed) so the
+    UI shows "saved, connecting…" instead of claiming a connection it did not
+    observe. Never raises: this is observability, not a gate.
+    """
+    state: str | None = None
+    try:
+        from hermes_runtime_probe import HermesGatewayProbe
+
+        state = HermesGatewayProbe().platform_state("telegram")
+    except Exception:  # noqa: BLE001 — observability never fails the status read
+        state = None
+    return {"bot_connected": state == "connected", "bot_state": state}
+
+
 def create_idea_capture_router(
     require_principal: Callable[[Request], Any],
     registry: Callable[[], Any] | None = None,
@@ -896,8 +929,10 @@ def create_idea_capture_router(
     ``on_config_changed`` runs after a successful token/config write so the
     host can restart the assistant gateway (Hermes reads the token from the
     process environment and the capture policy at plugin registration, so a
-    running gateway only applies saved changes after a restart). A callback
-    failure never fails the save.
+    running gateway only applies saved changes after a restart). One deliberate
+    exception: saving a token when no chat is authorized yet skips the restart
+    so the gateway does not claim Telegram's getUpdates poll before "Detectar
+    mi chat" can read /start. A callback failure never fails the save.
     """
     router = APIRouter(prefix="/api/idea-capture", tags=["idea-capture"])
 
@@ -935,6 +970,7 @@ def create_idea_capture_router(
             "serve": build_serve_status(config, has_token),
             "worlds": list_world_names(),
             "limitations": _LIMITATIONS,
+            **_gateway_connection_fields(),
         }
 
     @router.put("/config")
@@ -955,6 +991,7 @@ def create_idea_capture_router(
             "serve": build_serve_status(config, has_token),
             "worlds": list_world_names(),
             "limitations": _LIMITATIONS,
+            **_gateway_connection_fields(),
         }
 
     @router.post("/token")
@@ -982,7 +1019,14 @@ def create_idea_capture_router(
             "error_code": "",
         }
         _commit_evidence(next_state)
-        _notify_config_changed()
+        config, _errors = read_config()
+        if _has_authorized_chats(config):
+            _notify_config_changed()
+        else:
+            log.info(
+                "idea-capture: token saved with no authorized chats; gateway "
+                "restart deferred so chat discovery owns getUpdates"
+            )
         return {"state": "requires_connection", "has_token": True}
 
     @router.delete("/token")
@@ -1115,6 +1159,7 @@ def create_idea_capture_router(
             "worlds": list_world_names(),
             "limitations": _LIMITATIONS,
             "message": message,
+            **_gateway_connection_fields(),
         }
 
     # -- Web review queue (R-7): captures parked in AWAITING_CONFIRM ---------
