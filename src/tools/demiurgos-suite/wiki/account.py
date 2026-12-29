@@ -40,6 +40,7 @@ def create_account(
         "username": username,
         "password_hash": password_hash,
         "words_hash": words_hash,
+        "avatar": None,
     }
     local_state.atomic_commit(snapshot)
     return words, words_hash
@@ -99,6 +100,24 @@ def rotate_words(local_state: LocalState) -> tuple[str, str]:
     account["words_hash"] = words_hash
     local_state.atomic_commit(snapshot)
     return words, words_hash
+
+
+def clear_avatar(local_state: LocalState) -> None:
+    """Drop the optional avatar from the account slot (idempotent)."""
+    snapshot = local_state.snapshot()
+    account = snapshot.setdefault("capabilities", {}).setdefault("account", {})
+    if account.get("avatar") is None:
+        return
+    account["avatar"] = None
+    local_state.atomic_commit(snapshot)
+
+
+def set_avatar(local_state: LocalState, avatar: str) -> None:
+    """Store the already-normalized avatar data URL in the account slot."""
+    snapshot = local_state.snapshot()
+    account = snapshot.setdefault("capabilities", {}).setdefault("account", {})
+    account["avatar"] = avatar
+    local_state.atomic_commit(snapshot)
 
 
 def get_account(local_state: LocalState) -> dict[str, Any] | None:

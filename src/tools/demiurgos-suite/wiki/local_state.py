@@ -79,6 +79,9 @@ def default_state() -> dict[str, Any]:
                 "username": None,
                 "password_hash": None,
                 "words_hash": None,
+                # Optional cosmetic avatar as a compact WebP data URL
+                # (account-avatar); None keeps the generic icon.
+                "avatar": None,
             },
             # Vault lifecycle slot (vault-settings-configure, R-VC-01): the
             # persisted PRIMARY source for "vault is ON". Existing installs

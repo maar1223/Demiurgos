@@ -224,12 +224,18 @@ from demiurgos_language import (
 from local_state import LocalState
 from bugreport_identity import install_id as _install_identity
 from account import (
+    clear_avatar as account_clear_avatar,
     create_account as account_create_account,
     get_account as account_get_account,
     rotate_words as account_rotate_words,
+    set_avatar as account_set_avatar,
     update_account as account_update_account,
     verify_password as account_verify_password,
     verify_words as account_verify_words,
+)
+from account_avatar import (
+    AvatarError as AccountAvatarError,
+    normalize_avatar as account_normalize_avatar,
 )
 import emergency_key
 import world_package
@@ -3037,6 +3043,55 @@ def credentials_rotate_words(
         raise HTTPException(status_code=401, detail="Invalid or rate-limited recovery words")
     words, _ = account_rotate_words(_local_state())
     return {"new_words": words}
+
+
+# ---------------------------------------------------------------------------
+# Account avatar (account-avatar) — optional, cosmetic, account-scoped
+# ---------------------------------------------------------------------------
+
+
+class AvatarUploadRequest(BaseModel):
+    image: str
+
+
+def _avatar_account(request: Request) -> dict[str, Any]:
+    """Gate for the avatar routes: vault ON, authenticated session, account."""
+    if not _vault_active():
+        raise HTTPException(status_code=403, detail="Credentials auth is disabled")
+    if _resolve_principal(request) is None:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    account = account_get_account(_local_state())
+    if account is None:
+        raise HTTPException(status_code=401, detail="No account configured")
+    return account
+
+
+@app.get("/api/auth/avatar")
+def account_avatar_get(request: Request):
+    """Return the stored avatar data URL, or null when none is set."""
+    account = _avatar_account(request)
+    avatar = account.get("avatar")
+    return {"avatar": avatar if isinstance(avatar, str) and avatar else None}
+
+
+@app.put("/api/auth/avatar")
+def account_avatar_put(payload: AvatarUploadRequest, request: Request):
+    """Store a normalized square WebP avatar for the signed-in account."""
+    _avatar_account(request)
+    try:
+        normalized = account_normalize_avatar(payload.image)
+    except AccountAvatarError:
+        raise HTTPException(status_code=422, detail="Invalid avatar image")
+    account_set_avatar(_local_state(), normalized)
+    return {"avatar": normalized}
+
+
+@app.delete("/api/auth/avatar")
+def account_avatar_delete(request: Request):
+    """Remove the account avatar (idempotent)."""
+    _avatar_account(request)
+    account_clear_avatar(_local_state())
+    return {"avatar": None}
 
 
 # ---------------------------------------------------------------------------

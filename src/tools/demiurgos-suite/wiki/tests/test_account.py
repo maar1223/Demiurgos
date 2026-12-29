@@ -26,9 +26,11 @@ if str(_WIKI) not in sys.path:
     sys.path.insert(0, str(_WIKI))
 
 from account import (  # noqa: E402
+    clear_avatar,
     create_account,
     get_account,
     rotate_words,
+    set_avatar,
     update_account,
     verify_password,
     verify_words,
@@ -239,6 +241,29 @@ def test_get_account_returns_slot_after_creation(state_file: Path) -> None:
 
     account = get_account(state)
     assert account is not None
-    assert set(account) == {"username", "password_hash", "words_hash"}
+    assert set(account) == {"username", "password_hash", "words_hash", "avatar"}
+    assert account["avatar"] is None
     assert account["username"] == "ada"
     assert account["password_hash"].startswith("$argon2id$")
+
+# ---------------------------------------------------------------------------
+# avatar slot (account-avatar)
+# ---------------------------------------------------------------------------
+
+
+def test_set_and_clear_avatar_commit_atomically(state_file: Path) -> None:
+    state = LocalState(state_file)
+    create_account(state, "ada", None)
+    create_revision = state.snapshot()["revision"]
+
+    set_avatar(state, "data:image/webp;base64,AAAA")
+    assert get_account(state)["avatar"] == "data:image/webp;base64,AAAA"
+    assert get_account(LocalState(state_file))["avatar"] == "data:image/webp;base64,AAAA"
+    assert state.snapshot()["revision"] == create_revision + 1
+
+    clear_avatar(state)
+    assert get_account(state)["avatar"] is None
+    cleared_revision = state.snapshot()["revision"]
+    # Idempotent: clearing an absent avatar does not commit.
+    clear_avatar(state)
+    assert state.snapshot()["revision"] == cleared_revision
