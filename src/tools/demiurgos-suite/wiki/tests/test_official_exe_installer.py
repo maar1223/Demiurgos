@@ -68,6 +68,30 @@ def test_builder_stamps_the_executable_version_resource():
     assert "Join-Path $stageRoot 'Demiurgos-Instalador.exe'" in text
 
 
+def test_builder_stamps_prerelease_versions_with_their_numeric_core():
+    """Beta tags (0.27.0-beta.1) must build the .exe.
+
+    Windows' numeric version resource rejects a prerelease suffix; the builder
+    stamps the numeric core into AssemblyVersion/AssemblyFileVersion and keeps
+    the full tag version in AssemblyInformationalVersion (ProductVersion).
+    """
+    import re
+
+    text = BUILDER.read_text(encoding="utf-8")
+    pattern = r"^(\d+(?:\.\d+){0,3})(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?$"
+    assert pattern in text
+    assert "$versionMatch.Groups[1].Value" in text
+    assert "if (-not $versionMatch.Success)" in text
+    assert "[assembly: AssemblyInformationalVersion(\"$Version\")]" in text
+    regex = re.compile(pattern)
+    match = regex.match("0.27.0-beta.1")
+    assert match is not None and match.group(1) == "0.27.0"
+    match = regex.match("0.27.0")
+    assert match is not None and match.group(1) == "0.27.0"
+    assert regex.match("0.27.0-") is None
+    assert regex.match("not-a-version") is None
+
+
 def test_offline_installer_persists_the_public_channel_never_the_test_one():
     """The offline .exe must not inherit the build template's hermetic channel.
 

@@ -143,11 +143,18 @@ foreach ($f in @('DemiurgosSetup.cs', 'app.manifest')) {
     }
 }
 # Win32 version resource shown in the .exe Properties dialog. Without these
-# attributes Windows reports 0.0.0.0 and no product name.
-$numericVersion = $Version -replace '^v', ''
-if ($numericVersion -notmatch '^\d+(\.\d+){0,3}$') {
-    Fail "version '$Version' is not numeric; cannot stamp the installer version resource"
+# attributes Windows reports 0.0.0.0 and no product name. Prerelease tags
+# (e.g. 0.27.0-beta.1) keep the numeric core for the fixed numeric resource
+# fields and carry the full version as AssemblyInformationalVersion.
+$normalizedVersion = $Version -replace '^v', ''
+$versionMatch = [regex]::Match(
+    $normalizedVersion,
+    '^(\d+(?:\.\d+){0,3})(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?$'
+)
+if (-not $versionMatch.Success) {
+    Fail "version '$Version' is not numeric or a valid prerelease; cannot stamp the installer version resource"
 }
+$numericVersion = $versionMatch.Groups[1].Value
 while (@($numericVersion.Split('.')).Count -lt 4) { $numericVersion += '.0' }
 $assemblyInfo = Join-Path $stageRoot 'AssemblyInfo.cs'
 $assemblyInfoSource = @"
