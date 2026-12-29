@@ -1,6 +1,7 @@
 import { cn } from "@/lib/utils";
 import { VALID_SECTIONS, SECTION_LABELS, type Section } from "@/lib/constants";
 import { useAppLanguage } from "@/hooks/useAppLanguage";
+import { useRovingTabs } from "@/hooks/useRovingTabs";
 
 interface SectionTabsProps {
   /** Current section from the URL (`lore` | `personajes`) */
@@ -16,6 +17,16 @@ interface SectionTabsProps {
  */
 export function SectionTabs({ activeSection, onSelect }: SectionTabsProps) {
   const { t } = useAppLanguage();
+  const activeId: Section = (VALID_SECTIONS as readonly string[]).includes(
+    activeSection,
+  )
+    ? (activeSection as Section)
+    : VALID_SECTIONS[0];
+  const { getTabProps } = useRovingTabs({
+    tabIds: VALID_SECTIONS,
+    activeId,
+    onSelect,
+  });
   return (
     <div
       role="tablist"
@@ -25,9 +36,7 @@ export function SectionTabs({ activeSection, onSelect }: SectionTabsProps) {
       {VALID_SECTIONS.map((section) => (
         <button
           key={section}
-          type="button"
-          role="tab"
-          aria-selected={activeSection === section}
+          {...getTabProps(section)}
           onClick={() => onSelect(section)}
           className={cn(
             "flex-1 px-3 py-2 text-small font-medium transition-colors",

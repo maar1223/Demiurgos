@@ -1,4 +1,6 @@
 import { useCallback, useRef, useState, useEffect } from "react";
+import { translate } from "@/i18n/messages";
+import { readCachedLanguage } from "@/hooks/useAppLocale";
 
 export type WhisperStatus = "idle" | "recording" | "transcribing";
 
@@ -57,7 +59,7 @@ export function useWhisper({ onTranscribed }: UseWhisperOptions = {}): UseWhispe
       };
 
       recorder.onerror = () => {
-        setError("Error al grabar audio");
+        setError(translate(readCachedLanguage(), "assistant.whisper.error.record"));
         stream.getTracks().forEach((t) => t.stop());
         streamRef.current = null;
         setStatus("idle");
@@ -69,8 +71,8 @@ export function useWhisper({ onTranscribed }: UseWhisperOptions = {}): UseWhispe
     } catch (err) {
       const msg =
         err instanceof DOMException && err.name === "NotAllowedError"
-          ? "Permiso de micrófono denegado"
-          : "No se pudo acceder al micrófono";
+          ? translate(readCachedLanguage(), "assistant.whisper.error.permissionDenied")
+          : translate(readCachedLanguage(), "assistant.whisper.error.microphone");
       setError(msg);
     }
   }, []);

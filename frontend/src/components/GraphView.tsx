@@ -385,7 +385,7 @@ function GraphNode({ id, data }: NodeProps<GraphNodeType>) {
           <span
             data-testid="graph-node-conflict"
             aria-label="conflict"
-            className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-danger"
+            className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-status-error"
           />
         ) : null}
         <Handle
@@ -450,7 +450,7 @@ function GraphNode({ id, data }: NodeProps<GraphNodeType>) {
           <span
             data-testid="graph-node-conflict"
             aria-label={data.conflictLabel}
-            className="ml-1 h-1.5 w-1.5 shrink-0 rounded-full bg-danger"
+            className="ml-1 h-1.5 w-1.5 shrink-0 rounded-full bg-status-error"
           />
         ) : null}
       </div>
@@ -1396,7 +1396,7 @@ export default function GraphView({ mundo, bleed = false }: GraphViewProps) {
       const message =
         err instanceof Error
           ? err.message
-          : "No se pudo actualizar la conexión";
+          : t("graph.connectionError");
       setModalError(message);
       setToast({ message, kind: "error" });
     } finally {
@@ -1652,8 +1652,8 @@ export default function GraphView({ mundo, bleed = false }: GraphViewProps) {
                     onClick={() => setFocusMode((prev) => !prev)}
                     aria-label={
                       focusMode
-                        ? "Mostrar panel de inspección"
-                        : "Ocultar panel de inspección"
+                        ? t("graph.showInspector")
+                        : t("graph.hideInspector")
                     }
                     aria-pressed={focusMode}
                     className="rounded border border-edge bg-surface-raised/90 p-1.5 text-icon-muted shadow-sm backdrop-blur-sm transition-colors hover:text-primary"
@@ -1778,13 +1778,25 @@ export default function GraphView({ mundo, bleed = false }: GraphViewProps) {
           with no API call — the write only happens on explicit confirm. */}
       {(pendingConnection || pendingBreak) && (
         <ConfirmDialog
-          title={pendingConnection ? "Crear conexión" : "Romper conexión"}
+          title={
+            pendingConnection
+              ? t("graph.createConnection")
+              : t("graph.breakConnection")
+          }
           message={
             pendingConnection
-              ? `Conectar "${pendingConnection.sourceLabel}" con "${pendingConnection.targetLabel}"?`
-              : `Romper la conexión entre "${pendingBreak!.sourceLabel}" y "${pendingBreak!.targetLabel}"?`
+              ? t("graph.connectConfirm", {
+                  source: pendingConnection.sourceLabel,
+                  target: pendingConnection.targetLabel,
+                })
+              : t("graph.breakConfirm", {
+                  source: pendingBreak!.sourceLabel,
+                  target: pendingBreak!.targetLabel,
+                })
           }
-          confirmLabel={pendingConnection ? "Crear" : "Romper"}
+          confirmLabel={
+            pendingConnection ? t("graph.createAction") : t("graph.breakAction")
+          }
           isBusy={modalBusy}
           error={modalError}
           onConfirm={() => void handleConfirm()}

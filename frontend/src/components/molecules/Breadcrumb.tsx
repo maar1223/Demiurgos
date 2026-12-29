@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/atoms/Icon";
 import { cn } from "@/lib/utils";
+import { useAppLanguage } from "@/hooks/useAppLanguage";
 
 interface BreadcrumbProps {
   /**
@@ -43,6 +44,7 @@ const COLLAPSE_KEEP_TAIL = 2;
  * re-measures and reveals more chips automatically.
  */
 export function Breadcrumb({ segments, onSegmentClick }: BreadcrumbProps) {
+  const { t } = useAppLanguage();
   const navRef = useRef<HTMLElement>(null);
   const measureRef = useRef<HTMLDivElement>(null);
 
@@ -125,7 +127,7 @@ export function Breadcrumb({ segments, onSegmentClick }: BreadcrumbProps) {
       <nav
         ref={navRef}
         data-testid="breadcrumb-nav"
-        aria-label="Breadcrumb"
+        aria-label={t("breadcrumb.aria")}
         className="flex min-w-0 flex-wrap items-center justify-start gap-1.5 overflow-hidden"
       >
         {visibleSegments.map(({ segment, index }) => {
@@ -154,7 +156,9 @@ export function Breadcrumb({ segments, onSegmentClick }: BreadcrumbProps) {
                   onClick={() => setExpanded((prev) => !prev)}
                   aria-expanded={expanded}
                   aria-label={
-                    expanded ? "Ocultar niveles intermedios" : "Mostrar todos los niveles"
+                    expanded
+                      ? t("breadcrumb.collapse")
+                      : t("breadcrumb.expand")
                   }
                   className={cn(
                     chipBase,

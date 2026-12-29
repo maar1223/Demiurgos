@@ -190,7 +190,7 @@ export default function RelacionesCanon() {
         <p className="col-span-full text-small text-muted">{syncNotice}</p>
       ) : null}
       {syncError ? (
-        <p role="alert" className="col-span-full text-small text-danger">
+        <p role="alert" className="col-span-full text-small text-status-error">
           {syncError}
         </p>
       ) : null}

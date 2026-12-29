@@ -157,7 +157,7 @@ export default function EntityPage() {
             <div
               data-testid="entity-conflict-banner"
               role="status"
-              className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-small text-danger"
+              className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-status-error/40 bg-status-error/10 px-3 py-2 text-small text-status-error"
             >
               <span>
                 {conflictCount === 1

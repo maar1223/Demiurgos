@@ -351,7 +351,7 @@ function MarkdownImage({ src, alt, mundo = "", imageFit }: MarkdownImageProps) {
               setAttempt((a) => a + 1);
             }}
           >
-            Reintentar
+            {t("common.retry")}
           </button>
         )}
       </span>

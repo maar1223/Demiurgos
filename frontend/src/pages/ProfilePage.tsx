@@ -51,8 +51,8 @@ import type {
   VaultConfig,
   WorldInfo,
 } from "@/api/types";
+import { MigrationPanel } from "@/components/organisms/MigrationPanel";
 import {
-  MigrationPanel,
   STATE_META,
   cardLabel,
   cardState,

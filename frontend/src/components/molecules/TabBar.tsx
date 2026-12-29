@@ -1,6 +1,7 @@
 import { useState, useCallback } from "react";
 import { cn } from "@/lib/utils";
 import { useAppLanguage } from "@/hooks/useAppLanguage";
+import { useRovingTabs } from "@/hooks/useRovingTabs";
 import { Icon } from "@/components/atoms/Icon";
 import { Tooltip } from "@/components/atoms/Tooltip";
 import {
@@ -16,9 +17,11 @@ export type SidebarTab = "asistente" | "contexto";
 const TABS: { id: SidebarTab; labelKey: MessageKey }[] = [
   { id: "asistente", labelKey: "tab.asistente" },
   // The internal id stays "contexto" so the persisted `sidebar-tab` value
-  // remains compatible; only the visible label is "Relaciones".
+  // remains compatible; the second tab's label is contextual (Relaciones in
+  // editor/entity, Contexto in IdeasWorkshop).
   { id: "contexto", labelKey: "tab.relaciones" },
 ];
+const TAB_IDS: readonly SidebarTab[] = TABS.map((tab) => tab.id);
 
 interface TabBarProps {
   /** Optional externally-controlled active tab (defaults to sessionStorage) */
@@ -27,6 +30,8 @@ interface TabBarProps {
   onTabChange?: (tab: SidebarTab) => void;
   /** Pending ficha-edit proposals count, shown as a badge on "Asistente". */
   assistantBadgeCount?: number;
+  /** Contextual label for the second tab; defaults to "Relaciones". */
+  secondaryLabelKey?: MessageKey;
 }
 
 /**
@@ -43,6 +48,7 @@ export function TabBar({
   activeTab: controlledTab,
   onTabChange,
   assistantBadgeCount = 0,
+  secondaryLabelKey = "tab.relaciones",
 }: TabBarProps) {
   const { t } = useAppLanguage();
   const autoWiden = useAutoWidenPreference();
@@ -66,6 +72,12 @@ export function TabBar({
     [onTabChange],
   );
 
+  const { getTabProps } = useRovingTabs({
+    tabIds: TAB_IDS,
+    activeId: active,
+    onSelect: handleClick,
+  });
+
   return (
     <div className="flex items-stretch border-b border-edge">
       <div
@@ -76,9 +88,7 @@ export function TabBar({
         {TABS.map((tab) => (
           <button
             key={tab.id}
-            type="button"
-            role="tab"
-            aria-selected={active === tab.id}
+            {...getTabProps(tab.id)}
             onClick={() => handleClick(tab.id)}
             className={cn(
               "flex-1 whitespace-nowrap px-2 py-2 text-small font-medium transition-colors",
@@ -88,7 +98,7 @@ export function TabBar({
                 : "text-muted hover:text-primary hover:bg-surface-hover/50",
             )}
           >
-            {t(tab.labelKey)}
+            {t(tab.id === "contexto" ? secondaryLabelKey : tab.labelKey)}
             {tab.id === "asistente" && assistantBadgeCount > 0 && (
               <span
                 data-testid="assistant-pending-badge"

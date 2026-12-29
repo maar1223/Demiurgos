@@ -1,6 +1,6 @@
 import { useContext } from "react";
 import { LocaleContext } from "@/i18n/LocaleProvider";
-import type { LocaleSettings } from "@/api/types";
+import type { AppLanguage, LocaleSettings } from "@/api/types";
 
 /** Safe frontend default when the locale endpoint is unreachable (UTC storage, es UI). */
 export const DEFAULT_LOCALE: LocaleSettings = {
@@ -25,6 +25,11 @@ export function readCachedLocale(): LocaleSettings {
     // corrupt cache — fall through to the safe default
   }
   return DEFAULT_LOCALE;
+}
+
+/** Cached UI language narrowed to the two supported locales (non-hook callers). */
+export function readCachedLanguage(): AppLanguage {
+  return readCachedLocale().ui === "en" ? "en" : "es";
 }
 
 /**

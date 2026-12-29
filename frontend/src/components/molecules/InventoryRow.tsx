@@ -1,6 +1,7 @@
 import type { MethodologyInventoryItem } from "@/api/types";
 import { Badge } from "@/components/atoms/Badge";
 import { cn } from "@/lib/utils";
+import { useAppLanguage } from "@/hooks/useAppLanguage";
 
 /** Badge variant union — mirrors the internal type in Badge.tsx. */
 type BadgeVariant = "default" | "success" | "error" | "warning" | "info";
@@ -63,6 +64,7 @@ export function InventoryRow({
   selected = false,
   variant = "full",
 }: InventoryRowProps) {
+  const { t } = useAppLanguage();
   const clasificacion = item.clasificacion ?? null;
   const clasificacionVariant = clasificacion
     ? (CLASIFICACION_VARIANT[clasificacion] ?? "default")
@@ -96,12 +98,12 @@ export function InventoryRow({
                 {item.name}
               </span>
               <span className="block break-words text-xs text-muted">
-                v{item.version} · {item.taller ?? "Sin taller"} · {item.skill_id}
+                v{item.version} · {item.taller ?? t("methodology.global.noTaller")} · {item.skill_id}
               </span>
             </>
           ) : (
             <span className="block break-words text-small font-medium text-primary">
-              v{item.version} · {item.taller ?? "Sin taller"}
+              v{item.version} · {item.taller ?? t("methodology.global.noTaller")}
             </span>
           )}
         </button>
@@ -110,7 +112,7 @@ export function InventoryRow({
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
         {!classificationImpliedByTrust && (
           <Badge variant={clasificacionVariant}>
-            {clasificacion ?? "Sin clasificación"}
+            {clasificacion ?? t("methodology.compare.unclassified")}
           </Badge>
         )}
         {trust.map((attr) => (

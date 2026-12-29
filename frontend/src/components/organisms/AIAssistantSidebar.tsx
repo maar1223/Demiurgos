@@ -174,13 +174,13 @@ function splitConfirmedSources(items: ConfirmedActivityItem[]): {
 /*  Date helper                                                        */
 /* ------------------------------------------------------------------ */
 
-function formatDate(ts: number): string {
+function formatDate(ts: number, language: "es" | "en"): string {
   const d = new Date(ts);
   const day = d.getDate();
-  const months = [
-    "ene", "feb", "mar", "abr", "may", "jun",
-    "jul", "ago", "sep", "oct", "nov", "dic",
-  ];
+  const months =
+    language === "en"
+      ? ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+      : ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
   return `${day} ${months[d.getMonth()]} ${d.getFullYear()}`;
 }
 
@@ -844,10 +844,15 @@ function ChatScreen({
 
   const handleLightbulb = useCallback(() => {
     const prompt = mundo
-      ? `Estoy en la sección ${section}${filePath ? `, archivo ${filePath}` : ""}. Dame ideas sobre qué puedo trabajar o profundizar aquí.`
-      : "Dame ideas sobre qué puedo trabajar en el banco global de ideas.";
+      ? filePath
+        ? t("assistant.lightbulb.withFile", {
+            section: section ?? "",
+            filePath,
+          })
+        : t("assistant.lightbulb.inSection", { section: section ?? "" })
+      : t("assistant.lightbulb.global");
     sendMessage(prompt);
-  }, [mundo, section, filePath, sendMessage]);
+  }, [mundo, section, filePath, sendMessage, t]);
 
   const handleMicClick = useCallback(() => {
     if (whisperIsRecording) {
@@ -1918,7 +1923,7 @@ function HistoryScreen({
   onChatClick,
   forkSession,
 }: HistoryScreenProps) {
-  const { t } = useAppLanguage();
+  const { t, language: appLanguage } = useAppLanguage();
   const [menuSessionId, setMenuSessionId] = useState<string | null>(null);
   const [confirmSessionId, setConfirmSessionId] = useState<string | null>(null);
   const totalMessages = sessions.reduce(
@@ -2018,7 +2023,7 @@ function HistoryScreen({
                         </p>
                       </div>
                       <span className="text-xs text-inherit opacity-40 shrink-0">
-                        {formatDate(session.createdAt)}
+                        {formatDate(session.createdAt, appLanguage)}
                       </span>
                     </button>
                     {session.guided && (

@@ -1,6 +1,7 @@
 import { Icon } from "@/components/atoms/Icon";
 import { Badge } from "@/components/atoms/Badge";
 import type { WorldInfo } from "@/api/types";
+import { useAppLanguage } from "@/hooks/useAppLanguage";
 
 interface CategoryCardProps {
   world: WorldInfo;
@@ -13,10 +14,11 @@ interface CategoryCardProps {
  * Displays the world name, description (derived from sections), and file count.
  */
 export function CategoryCard({ world, fileCount, onClick }: CategoryCardProps) {
+  const { t } = useAppLanguage();
   const sectionLabels: string[] = [];
-  if (world.lore_count > 0) sectionLabels.push("Lore");
-  if (world.character_count > 0) sectionLabels.push("Personajes");
-  if (world.reference_count > 0) sectionLabels.push("Referencias");
+  if (world.lore_count > 0) sectionLabels.push(t("section.lore"));
+  if (world.character_count > 0) sectionLabels.push(t("section.personajes"));
+  if (world.reference_count > 0) sectionLabels.push(t("section.referencias"));
 
   return (
     <button
@@ -29,7 +31,7 @@ export function CategoryCard({ world, fileCount, onClick }: CategoryCardProps) {
         <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-surface-raised/50 text-action transition-colors group-hover:bg-surface-hover">
           <Icon name="world" size={20} />
         </div>
-        <Badge variant="info">{fileCount} archivos</Badge>
+        <Badge variant="info">{t("common.fileCount", { count: fileCount })}</Badge>
       </div>
 
       {/* World name */}

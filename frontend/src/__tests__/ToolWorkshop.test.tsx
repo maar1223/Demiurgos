@@ -145,11 +145,12 @@ describe("ToolWorkshop", () => {
       screen.queryByRole("tab", { name: "Biblioteca global" }),
     ).not.toBeInTheDocument();
 
-    // REQ-TAB-2 (SC-TAB-2.1): the page header has no <h1> — the subtitle
-    // and the tablist live in the shared ToolWorkshopHeader.
+    // frontend-hygiene S3: the page exposes one visually hidden <h1> naming the
+    // surface (supersedes the old SC-TAB-2.1 no-h1 expectation); the subtitle
+    // and tablist still live in the shared ToolWorkshopHeader.
     expect(
-      screen.queryByRole("heading", { name: "Taller de Herramientas" }),
-    ).not.toBeInTheDocument();
+      screen.getByRole("heading", { name: "Taller de Herramientas" }),
+    ).toBeInTheDocument();
 
     await waitFor(() => {
       expect(

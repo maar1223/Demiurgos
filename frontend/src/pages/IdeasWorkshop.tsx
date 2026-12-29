@@ -2011,7 +2011,7 @@ export default function IdeasWorkshop() {
     <div className="flex h-full flex-col">
       <div className="border-b border-edge px-4 py-3">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="font-heading text-body font-medium text-primary">{t("ideas.title")}</h2>
+          <h1 className="font-heading text-body font-medium text-primary">{t("ideas.title")}</h1>
           <span className="text-xs text-muted">{ideas.length}</span>
         </div>
 
@@ -2595,7 +2595,7 @@ export default function IdeasWorkshop() {
 
   const rightPanel = (
     <div className="flex h-full flex-col">
-      <TabBar onTabChange={setSidebarTab} />
+      <TabBar onTabChange={setSidebarTab} secondaryLabelKey="tab.contexto" />
       {sidebarTab === "asistente" ? (
         <AIAssistantSidebar onBusyChange={setAssistantBusy} />
       ) : (

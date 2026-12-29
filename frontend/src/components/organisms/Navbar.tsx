@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Icon, type IconName } from "@/components/atoms/Icon";
@@ -12,18 +12,13 @@ import { getAuthStatus, logoutSession, systemControlAction } from "@/api/wiki";
 import { ApiError, type AuthSessionStatus } from "@/api/types";
 import { reloadPage } from "@/lib/reloadPage";
 import type { WorldInfo } from "@/api/types";
-import {
-  GENERIC_TEASER_KEY,
-  NAV_LINKS,
-  PLACEHOLDER_TOAST,
-  ROUTES,
-  type NavLink,
-} from "@/lib/constants";
+import { NAV_LINKS, ROUTES, type NavLink } from "@/lib/constants";
 import { useLocalDevAuth } from "@/hooks/useLocalDevAuth";
 
 import { useCurrentWorld } from "@/hooks/useCurrentWorld";
 import { useTheme } from "@/hooks/useTheme";
 import { useAppLanguage } from "@/hooks/useAppLanguage";
+import { useMenuNavigation } from "@/hooks/useMenuNavigation";
 import { setCurrentWorld } from "@/lib/currentWorld";
 
 interface NavbarProps {
@@ -85,6 +80,17 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
   const [profileOpen, setProfileOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
   const avatarRef = useRef<HTMLButtonElement>(null);
+  const profileMenuId = useId();
+  const {
+    handleTriggerKeyDown: handleProfileTriggerKeyDown,
+    handleMenuKeyDown: handleProfileMenuKeyDown,
+  } = useMenuNavigation({
+    open: profileOpen,
+    onOpenChange: setProfileOpen,
+    triggerRef: avatarRef,
+    menuRef: profileRef,
+    itemSelector: 'button:not([disabled]), a[href]',
+  });
   const [sessionActionLoading, setSessionActionLoading] = useState(false);
   const [sessionActionError, setSessionActionError] = useState<string | null>(null);
   const [systemAction, setSystemAction] = useState<"restart" | "shutdown" | "logout" | null>(null);
@@ -201,8 +207,8 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
     setPendingSwitch(null);
   };
 
-  // Taller de Publicación (rightmost) always renders last — never hidden
-  // behind future teasers regardless of the constant ordering.
+  // Taller de Publicación (rightmost) always renders last regardless of the
+  // constant ordering.
   const navLinks = useMemo(
     () => [
       ...NAV_LINKS.filter((link) => !link.rightmost),
@@ -211,21 +217,20 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
     [],
   );
 
-  const isTeaser = (link: NavLink) => link.availability !== "available";
-
   // @skip-delegate — local, small, already-understood nav display logic.
   // Active workshop = the current route, or the wiki workspace when viewing a
-  // world (Taller de Mundo owns it). Teasers are never active.
+  // world (Taller de Mundo owns it).
   const { pathname } = useLocation();
   const activePath = (() => {
     const direct = navLinks.find(
-      (link) => !isTeaser(link) && link.to !== ROUTES.TALLER_MUNDO && pathname === link.to,
+      (link) => link.to !== ROUTES.TALLER_MUNDO && pathname === link.to,
     );
     if (direct) return direct.to;
     // Taller de Mundo owns the wiki workspace AND its world-scoped sub-routes
     // (`/taller-mundo/:mundo/relaciones-canon/:tab?`), so the highlight must
     // survive leaving the workshop shell instead of going blank there.
     if (
+      pathname === "/wiki" ||
       pathname.startsWith("/wiki/") ||
       pathname === ROUTES.TALLER_MUNDO ||
       pathname.startsWith(`${ROUTES.TALLER_MUNDO}/`)
@@ -295,10 +300,9 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
     const toLeft = destBtn.getBoundingClientRect().left - navBox.left;
     const toWidth = destBtn.getBoundingClientRect().width;
 
-    // Non-teaser cards in DOM order.
+    // Cards in DOM order.
     const cards: { left: number; width: number; path: string }[] = [];
     for (const link of navLinks) {
-      if (isTeaser(link)) continue;
       const btn = linkRefs.current[link.to];
       if (!btn) continue;
       const box = btn.getBoundingClientRect();
@@ -374,7 +378,7 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
       }
     };
     sweepRafRef.current = requestAnimationFrame(tick);
-  }, [navLinks, isTeaser]);
+  }, [navLinks]);
 
   // On mount + resize (STABLE, runs once): snap into place. A hard reload
   // (Ctrl+Shift+R) forces webfonts to re-download, so the text reflows AFTER
@@ -434,10 +438,6 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
   }, []);
 
   const handleNavClick = (link: NavLink) => {
-    if (isTeaser(link)) {
-      alert(t(PLACEHOLDER_TOAST));
-      return;
-    }
     setMobileMenuOpen(false);
     // With an active world, "Taller de Mundo" jumps straight into that world's
     // wiki workspace; otherwise it lands on the world-selection surface.
@@ -583,7 +583,6 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
           )}
           {navLinks.map((link) => {
             const isActive = activePath === link.to;
-            const isAvailable = !isTeaser(link);
             const isSweeping = sweepPath === link.to && !isActive;
             return (
               <button
@@ -599,20 +598,10 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
                     ? "text-action-text"
                     : isSweeping
                       ? "bg-action/25 text-action"
-                      : isAvailable
-                        ? "text-primary hover:bg-surface-hover"
-                        : "text-muted hover:text-primary hover:bg-surface-hover"
+                      : "text-primary hover:bg-surface-hover"
                 }`}
               >
                 {navLabel(link)}
-                {isTeaser(link) && link.label !== GENERIC_TEASER_KEY && (
-                  <span
-                    aria-hidden="true"
-                    className="ml-1.5 rounded-full bg-surface-raised px-1.5 py-0.5 align-middle text-[10px] uppercase tracking-wide text-muted"
-                  >
-                    {t("nav.soon")}
-                  </span>
-                )}
               </button>
             );
           })}
@@ -667,7 +656,11 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
             type="button"
             ref={avatarRef}
             onClick={handleAvatarClick}
+            onKeyDown={handleProfileTriggerKeyDown}
             aria-label={t("nav.profileAria")}
+            aria-haspopup="dialog"
+            aria-expanded={profileOpen}
+            aria-controls={profileMenuId}
             className="flex h-8 w-8 items-center justify-center rounded-full bg-surface-raised text-icon-muted transition-colors hover:bg-surface-hover hover:text-primary"
           >
             <Icon name="avatar" size={18} />
@@ -677,6 +670,9 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
           <button
             type="button"
             onClick={() => setMobileMenuOpen((prev) => !prev)}
+            aria-label={mobileMenuOpen ? t("nav.mobileClose") : t("nav.mobileOpen")}
+            aria-expanded={mobileMenuOpen}
+            aria-controls="nav-mobile-menu"
             className="flex items-center justify-center rounded-lg p-1.5 text-icon-muted hover:bg-surface-hover md:hidden"
           >
             <Icon name={mobileMenuOpen ? "close" : "menu"} size={20} />
@@ -687,8 +683,10 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
       {profileOpen && (
         <div
           ref={profileRef}
+          id={profileMenuId}
           role="dialog"
           aria-label={t("nav.profileAria")}
+          onKeyDown={handleProfileMenuKeyDown}
           className="absolute right-4 top-16 z-50 w-72 rounded-lg border border-edge bg-surface-raised p-4 shadow-xl"
         >
           <div className="flex items-center justify-between gap-3">
@@ -830,7 +828,7 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
 
       {/* Mobile nav menu */}
       {mobileMenuOpen && (
-        <div className="border-t border-edge bg-surface-raised md:hidden">
+        <div id="nav-mobile-menu" className="border-t border-edge bg-surface-raised md:hidden">
           <nav aria-label={t("nav.mobileAria")} className="flex flex-col gap-1 px-4 py-3">
             {navLinks.map((link) => {
               const isActive = activePath === link.to;
@@ -843,20 +841,10 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
                   className={`rounded-lg px-3 py-2 text-left text-body font-bold transition-colors ${
                     isActive
                       ? "bg-action/15 text-action"
-                      : isTeaser(link)
-                        ? "text-muted hover:text-primary hover:bg-surface-hover"
-                        : "text-primary hover:bg-surface-hover"
+                      : "text-primary hover:bg-surface-hover"
                   }`}
                 >
                   {navLabel(link)}
-                  {isTeaser(link) && link.label !== GENERIC_TEASER_KEY && (
-                    <span
-                      aria-hidden="true"
-                      className="ml-1.5 rounded-full bg-surface-raised px-1.5 py-0.5 align-middle text-[10px] uppercase tracking-wide text-muted"
-                    >
-                      {t("nav.soon")}
-                    </span>
-                  )}
                 </button>
               );
             })}

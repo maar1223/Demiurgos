@@ -124,7 +124,7 @@ export function ExportPdfDialog({
               id="export-pdf-dialog-title"
               className="font-heading text-h4 text-primary"
             >
-              Exportar Ficha a PDF
+              {translate(lang, "exportPdf.title")}
             </h2>
             <button
               type="button"
@@ -139,25 +139,25 @@ export function ExportPdfDialog({
           {/* Body */}
           <div className="px-6 py-4">
             <p className="text-body text-primary">
-              Se exportará la ficha{" "}
+              {translate(lang, "exportPdf.bodyBefore")}{" "}
               <span className="font-medium text-action">
                 {fileNameWithoutExt}
               </span>{" "}
-              a PDF desde el diálogo de impresión del navegador.
+              {translate(lang, "exportPdf.bodyAfter")}
             </p>
           </div>
 
           {/* Footer */}
           <div className="flex items-center justify-end gap-2 border-t border-edge px-6 py-4">
             <Button variant="ghost" size="sm" onClick={onClose}>
-              Cancelar
+              {translate(lang, "common.cancel")}
             </Button>
             <Button
               variant="primary"
               size="sm"
               onClick={() => setPrinting(true)}
             >
-              Exportar
+              {translate(lang, "exportPdf.export")}
             </Button>
           </div>
         </div>

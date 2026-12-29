@@ -119,6 +119,9 @@ export default function WikiWorld() {
 
       {!isLoading && !error && world && (
         <>
+          <h1 className="sr-only">
+            {t("wikiWorld.heading", { world: world.name })}
+          </h1>
           {visible && !configurationComplete && (
             <div className="col-span-full">
               <FirstValueHandoff

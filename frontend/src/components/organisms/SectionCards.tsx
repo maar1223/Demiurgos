@@ -18,6 +18,7 @@ import {
   type DropDnd,
 } from "@/lib/dnd";
 import type { FileNode } from "@/api/types";
+import type { TFunction } from "@/i18n/messages";
 
 /** Pending "new file / new subfolder" creation inside a directory card. */
 export interface CreateTarget {
@@ -87,6 +88,7 @@ export function SectionCards({
   onCreateCommit,
   onCreateCancel,
 }: SectionCardsProps) {
+  const { t } = useAppLanguage();
   // S5: at most one ⋯ menu open at a time — a single path value.
   const [openMenuPath, setOpenMenuPath] = useState<string | null>(null);
 
@@ -195,7 +197,7 @@ export function SectionCards({
   const files = nodes.filter((n) => !n.is_dir);
 
   const handleRenameCommit = (node: FileNode) => {
-    const baseError = validateName(renameDraft);
+    const baseError = validateName(renameDraft, t);
     if (baseError) {
       setRenameError(baseError);
       return;
@@ -207,14 +209,14 @@ export function SectionCards({
         n.name.toLowerCase() === trimmed.toLowerCase(),
     );
     if (collision) {
-      setRenameError("Ya existe un archivo o carpeta con ese nombre");
+      setRenameError(t("sectionCards.nameCollision"));
       return;
     }
     onRenameCommit?.(node, trimmed);
   };
 
   const handleCreateCommit = () => {
-    const baseError = validateName(createDraft);
+    const baseError = validateName(createDraft, t);
     if (baseError) {
       setCreateError(baseError);
       return;
@@ -226,7 +228,7 @@ export function SectionCards({
         (n) => n.name.toLowerCase() === trimmed.toLowerCase(),
       );
       if (collision) {
-        setCreateError("Ya existe un archivo o carpeta con ese nombre");
+        setCreateError(t("sectionCards.nameCollision"));
         return;
       }
     }
@@ -256,7 +258,7 @@ export function SectionCards({
         {backgroundIsTarget && (
           <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-xl border-2 border-dashed border-action/60 bg-action/5">
             <span className="rounded-md bg-surface/80 px-3 py-1 text-small text-action">
-              Subir un nivel
+              {t("fileTree.upOneLevel")}
             </span>
           </div>
         )}
@@ -673,8 +675,11 @@ function CreateCard({
   onCommit: () => void;
   onCancel: () => void;
 }) {
+  const { t } = useAppLanguage();
   const placeholder =
-    kind === "file" ? "Nombre del archivo…" : "Nombre de la subcarpeta…";
+    kind === "file"
+      ? t("sectionCards.fileNamePlaceholder")
+      : t("sectionCards.folderNamePlaceholder");
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") onCommit();
@@ -731,11 +736,11 @@ function CreateCard({
  * Local name validation (S8/S10): non-empty, no path separators. Collision
  * with existing siblings is checked by the caller against the current nodes.
  */
-function validateName(name: string): string | null {
+function validateName(name: string, t: TFunction): string | null {
   const trimmed = name.trim();
-  if (!trimmed) return "El nombre no puede estar vacío";
+  if (!trimmed) return t("sectionCards.nameEmpty");
   if (trimmed.includes("/") || trimmed.includes("\\"))
-    return "El nombre no puede contener '/'";
+    return t("sectionCards.nameSlash");
   return null;
 }
 

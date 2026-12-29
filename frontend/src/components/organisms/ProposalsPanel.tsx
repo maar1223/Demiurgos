@@ -167,7 +167,7 @@ export default function ProposalsPanel({ mundo }: ProposalsPanelProps) {
       )}
 
       {error ? (
-        <p role="alert" className="text-small text-danger">
+        <p role="alert" className="text-small text-status-error">
           {error}
         </p>
       ) : null}
