@@ -212,6 +212,7 @@ export default function WorldImportExport() {
               <div className="mt-5 flex flex-1 items-end border-t border-edge pt-4">
                 <Button
                   type="button"
+                  variant="secondary"
                   className="w-full"
                   onClick={() =>
                     navigate(

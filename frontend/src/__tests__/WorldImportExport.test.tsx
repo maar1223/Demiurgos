@@ -251,6 +251,25 @@ describe("WorldImportExport hub", () => {
     ).toBeInTheDocument();
   });
 
+  it("keeps the three path actions at equal visual weight", async () => {
+    renderHub();
+
+    const importButton = screen.getByRole("button", {
+      name: "Importar contenido",
+    });
+    const packageButton = screen.getByRole("button", {
+      name: "Exportar este mundo (.zip)",
+    });
+    const wordButton = await screen.findByRole("button", {
+      name: "Exportar mundo a Word (.docx)",
+    });
+
+    for (const button of [importButton, packageButton, wordButton]) {
+      expect(button.className).toContain("bg-surface-raised");
+      expect(button.className).not.toContain("bg-action");
+    }
+  });
+
   it("navigates path 1 'Importar contenido' to the existing importer route", async () => {
     const user = userEvent.setup();
     renderHub();
