@@ -87,13 +87,10 @@ function unnamedButtons() {
 }
 
 // Core-only workshop contract: only the available workshops are in the nav.
-const availableLinks = NAV_LINKS.filter(
-  (link) => link.availability === "available",
-);
+const availableLinks = NAV_LINKS;
 
 describe("Navbar", () => {
   beforeEach(() => {
-    vi.spyOn(window, "alert").mockImplementation(() => {});
     (useLocalDevAuth as Mock).mockReturnValue({
       status: {
         mode: "disabled",
@@ -153,18 +150,8 @@ describe("Navbar", () => {
     }
   });
 
-  it("shows no Próximamente teaser next to the Core workshops", () => {
-    renderNavbar({ worlds });
-
-    expect(screen.queryByRole("button", { name: "Próximamente" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Taller de Mundo" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Taller de Herramientas" })).toBeInTheDocument();
-  });
-
   it("places Taller de Ideas between Taller de Herramientas and Taller de Mundo", () => {
-    const availableLabels = NAV_LINKS.filter(
-      (link) => link.availability === "available",
-    ).map((link) => tEs(link.label));
+    const availableLabels = NAV_LINKS.map((link) => tEs(link.label));
     expect(availableLabels).toEqual([
       "Taller de Herramientas",
       "Taller de Ideas",
@@ -418,16 +405,6 @@ describe("Navbar", () => {
     expect(
       screen.getAllByRole("button", { name: "Taller de Mundo" }),
     ).toHaveLength(1);
-  });
-
-  it("shows no Próximamente teaser in the mobile menu", async () => {
-    const user = userEvent.setup();
-    renderNavbar({ worlds });
-
-    const buttons = unnamedButtons();
-    await user.click(buttons[buttons.length - 1]);
-
-    expect(screen.queryByRole("button", { name: "Próximamente" })).not.toBeInTheDocument();
   });
 
   it("shows the configuration-status pill with the pending optional count and opens the summary", async () => {

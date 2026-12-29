@@ -12,13 +12,7 @@ import { getAuthStatus, logoutSession, systemControlAction } from "@/api/wiki";
 import { ApiError, type AuthSessionStatus } from "@/api/types";
 import { reloadPage } from "@/lib/reloadPage";
 import type { WorldInfo } from "@/api/types";
-import {
-  GENERIC_TEASER_KEY,
-  NAV_LINKS,
-  PLACEHOLDER_TOAST,
-  ROUTES,
-  type NavLink,
-} from "@/lib/constants";
+import { NAV_LINKS, ROUTES, type NavLink } from "@/lib/constants";
 import { useLocalDevAuth } from "@/hooks/useLocalDevAuth";
 
 import { useCurrentWorld } from "@/hooks/useCurrentWorld";
@@ -213,8 +207,8 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
     setPendingSwitch(null);
   };
 
-  // Taller de Publicación (rightmost) always renders last — never hidden
-  // behind future teasers regardless of the constant ordering.
+  // Taller de Publicación (rightmost) always renders last regardless of the
+  // constant ordering.
   const navLinks = useMemo(
     () => [
       ...NAV_LINKS.filter((link) => !link.rightmost),
@@ -223,15 +217,13 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
     [],
   );
 
-  const isTeaser = (link: NavLink) => link.availability !== "available";
-
   // @skip-delegate — local, small, already-understood nav display logic.
   // Active workshop = the current route, or the wiki workspace when viewing a
-  // world (Taller de Mundo owns it). Teasers are never active.
+  // world (Taller de Mundo owns it).
   const { pathname } = useLocation();
   const activePath = (() => {
     const direct = navLinks.find(
-      (link) => !isTeaser(link) && link.to !== ROUTES.TALLER_MUNDO && pathname === link.to,
+      (link) => link.to !== ROUTES.TALLER_MUNDO && pathname === link.to,
     );
     if (direct) return direct.to;
     // Taller de Mundo owns the wiki workspace AND its world-scoped sub-routes
@@ -308,10 +300,9 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
     const toLeft = destBtn.getBoundingClientRect().left - navBox.left;
     const toWidth = destBtn.getBoundingClientRect().width;
 
-    // Non-teaser cards in DOM order.
+    // Cards in DOM order.
     const cards: { left: number; width: number; path: string }[] = [];
     for (const link of navLinks) {
-      if (isTeaser(link)) continue;
       const btn = linkRefs.current[link.to];
       if (!btn) continue;
       const box = btn.getBoundingClientRect();
@@ -387,7 +378,7 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
       }
     };
     sweepRafRef.current = requestAnimationFrame(tick);
-  }, [navLinks, isTeaser]);
+  }, [navLinks]);
 
   // On mount + resize (STABLE, runs once): snap into place. A hard reload
   // (Ctrl+Shift+R) forces webfonts to re-download, so the text reflows AFTER
@@ -447,10 +438,6 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
   }, []);
 
   const handleNavClick = (link: NavLink) => {
-    if (isTeaser(link)) {
-      alert(t(PLACEHOLDER_TOAST));
-      return;
-    }
     setMobileMenuOpen(false);
     // With an active world, "Taller de Mundo" jumps straight into that world's
     // wiki workspace; otherwise it lands on the world-selection surface.
@@ -596,7 +583,6 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
           )}
           {navLinks.map((link) => {
             const isActive = activePath === link.to;
-            const isAvailable = !isTeaser(link);
             const isSweeping = sweepPath === link.to && !isActive;
             return (
               <button
@@ -612,20 +598,10 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
                     ? "text-action-text"
                     : isSweeping
                       ? "bg-action/25 text-action"
-                      : isAvailable
-                        ? "text-primary hover:bg-surface-hover"
-                        : "text-muted hover:text-primary hover:bg-surface-hover"
+                      : "text-primary hover:bg-surface-hover"
                 }`}
               >
                 {navLabel(link)}
-                {isTeaser(link) && link.label !== GENERIC_TEASER_KEY && (
-                  <span
-                    aria-hidden="true"
-                    className="ml-1.5 rounded-full bg-surface-raised px-1.5 py-0.5 align-middle text-[10px] uppercase tracking-wide text-muted"
-                  >
-                    {t("nav.soon")}
-                  </span>
-                )}
               </button>
             );
           })}
@@ -865,20 +841,10 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
                   className={`rounded-lg px-3 py-2 text-left text-body font-bold transition-colors ${
                     isActive
                       ? "bg-action/15 text-action"
-                      : isTeaser(link)
-                        ? "text-muted hover:text-primary hover:bg-surface-hover"
-                        : "text-primary hover:bg-surface-hover"
+                      : "text-primary hover:bg-surface-hover"
                   }`}
                 >
                   {navLabel(link)}
-                  {isTeaser(link) && link.label !== GENERIC_TEASER_KEY && (
-                    <span
-                      aria-hidden="true"
-                      className="ml-1.5 rounded-full bg-surface-raised px-1.5 py-0.5 align-middle text-[10px] uppercase tracking-wide text-muted"
-                    >
-                      {t("nav.soon")}
-                    </span>
-                  )}
                 </button>
               );
             })}

@@ -50,40 +50,29 @@ export const ROUTES = {
   WILDCARD: "*",
 } as const;
 
-export type NavAvailability = "available" | "teaser";
-
 export interface NavLink {
   /** Catalogue key for the visible label; resolve with `t(...)`. */
   label: MessageKey;
   to: string;
-  /** `available` surfaces navigate; `teaser` modules are future/paid and
-   * render as non-actionable "Próximamente" items. */
-  availability: NavAvailability;
   /** Rendered rightmost regardless of array order (Taller de Publicación). */
   rightmost?: boolean;
 }
 
-/** Catalogue key of the single generic future-module teaser. */
-export const GENERIC_TEASER_KEY: MessageKey = "nav.soon";
-
 /**
  * Core-only navigation contract (workshop-navigation spec): the free Core
- * exposes Taller de Mundo, Taller de Herramientas and Taller de Ideas as
- * `available` workshops. The Configuration Center is NOT a navbar item
- * anymore: it lives inside the Profile page ("Perfil" → "Centro de
- * Configuración" tab), with Telegram under "Integraciones" and the
- * legacy-folder migration under "Mundos"; there is no standalone
- * `/centro-configuracion` route. There is NO generic "Próximamente" teaser in
- * the Core navbar — a workshop only appears once it is a real, `available`
- * link; legacy narrative phases (Personajes/Escritura/Planificar/Revisar) are
- * never presented as Core workshops. Taller de Publicación stays absent until
- * it exists/becomes available; when enabled it is marked `rightmost` and
- * always renders last.
+ * exposes Taller de Mundo, Taller de Herramientas and Taller de Ideas. The
+ * Configuration Center is NOT a navbar item anymore: it lives inside the
+ * Profile page, with Telegram under "Integraciones" and the legacy-folder
+ * migration under "Mundos"; there is no standalone `/centro-configuracion`
+ * route. A workshop only appears here once it is a real link; legacy narrative
+ * phases (Personajes/Escritura/Planificar/Revisar) are never Core workshops.
+ * Taller de Publicación stays absent until it exists; when enabled it is
+ * marked `rightmost` and always renders last.
  */
 export const NAV_LINKS: readonly NavLink[] = [
-  { label: "nav.links.tallerHerramientas", to: ROUTES.TALLER_HERRAMIENTAS, availability: "available" },
-  { label: "nav.links.tallerIdeas", to: ROUTES.IDEAS, availability: "available" },
-  { label: "nav.links.tallerMundo", to: ROUTES.TALLER_MUNDO, availability: "available" },
+  { label: "nav.links.tallerHerramientas", to: ROUTES.TALLER_HERRAMIENTAS },
+  { label: "nav.links.tallerIdeas", to: ROUTES.IDEAS },
+  { label: "nav.links.tallerMundo", to: ROUTES.TALLER_MUNDO },
 ];
 
 /**
@@ -138,6 +127,3 @@ export function isOperationalTaller(
 }
 
 /** Catalogue keys for the placeholder toasts; resolve with `t(...)`. */
-export const PLACEHOLDER_TOAST: MessageKey = "nav.placeholder";
-export const AI_PLACEHOLDER_TOAST: MessageKey = "nav.placeholderAi";
-export const PROFILE_PLACEHOLDER_TOAST: MessageKey = "nav.placeholderProfile";
