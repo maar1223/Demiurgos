@@ -139,7 +139,7 @@ frontend change:
    `curl -s http://127.0.0.1:8000/ | grep -o 'assets/index-[A-Za-z0-9_-]*\.js'`
 3. Ask for a forced reload (Ctrl/Cmd+Shift+R).
 
-Both identities are visible in `Perfil → Reporte de errores`: the backend
+Both identities are visible in `Configuración → Reporte de errores`: the backend
 version and the frontend build stamp (sha, build time, and "uncommitted" when
 the bundle was built from a dirty tree). A mismatch means the served UI is not
 the code under review.

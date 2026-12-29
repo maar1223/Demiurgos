@@ -263,7 +263,7 @@ grep -c 'API_SERVER_ENABLED=true' <root>/hermes/.env
 ```
 
 Do not print key values; `AssistantSettingsStatus` reports only
-`key_configured`. The authoritative fix path is the app: **Perfil → Asistente**,
+`key_configured`. The authoritative fix path is the app: **Configuración → Asistente**,
 which reads and writes the same `config.yaml`/`.env` through
 `assistant_settings.py`.
 
@@ -315,7 +315,7 @@ The files themselves are still available through `scripts/collect-diagnostics.sh
 
 There are two bundles; know which one you have.
 
-### 6.1 In-app report (Perfil → Reporte de errores)
+### 6.1 In-app report (Configuración → Reporte de errores)
 
 The app posts a JSON bundle to the relay; the relay publishes it to the owner's
 inbox. Payload keys (relay schema 3 in `bug_report.py`):

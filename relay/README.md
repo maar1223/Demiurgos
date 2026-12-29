@@ -203,7 +203,7 @@ and anonymous** list of releases:
 
 Nothing about a reporter is stored — no person, no contact, no link. The app
 keeps the ids of the reports it sent and matches them locally, which is what
-lets `Perfil → Actualizaciones` say "your report was fixed in v0.5.0" without a
+lets `Configuración → Actualizaciones` say "your report was fixed in v0.5.0" without a
 Telegram link.
 
 Recording a release is one call, guarded by the same shared key as the identity

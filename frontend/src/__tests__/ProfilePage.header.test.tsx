@@ -106,7 +106,7 @@ const SECTIONS = ["Cuenta", "Respaldo", "Preferencias", "Conexiones", "Mundos"] 
 /** The status strip element, scoped so page-level duplicates (e.g.
  *  `el-autor`) don't collide with the header's own readouts. */
 function headerStrip() {
-  return screen.getByLabelText("Estado del perfil");
+  return screen.getByLabelText("Estado de la configuración");
 }
 
 describe("ProfilePage status overview header (REQ-PIA-05)", () => {

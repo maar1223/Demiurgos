@@ -552,7 +552,7 @@ describe("ProfilePage shell — URL-driven sections and ARIA rail (REQ-PIA-03/04
         <ProfilePage />
       </MemoryRouter>,
     );
-    const tablist = screen.getByRole("tablist", { name: "Secciones del perfil" });
+    const tablist = screen.getByRole("tablist", { name: "Secciones de configuración" });
     const tabs = within(tablist).getAllByRole("tab");
     expect(tabs.map((tab) => tab.textContent)).toEqual([
       tEs("profile.section.cuenta"),
@@ -665,7 +665,7 @@ describe("ProfilePage shell — URL-driven sections and ARIA rail (REQ-PIA-03/04
     const levels = screen
       .getAllByRole("heading")
       .map((heading) => Number(heading.tagName.slice(1)));
-    expect(levels[0]).toBe(1); // h1 "Perfil"
+    expect(levels[0]).toBe(1); // h1 "Configuración"
     expect(levels[1]).toBe(2); // the section's h2
     for (let i = 1; i < levels.length; i += 1) {
       expect(levels[i]).toBeLessThanOrEqual(levels[i - 1] + 1);

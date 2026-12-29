@@ -20,7 +20,7 @@ export const messages = {
     "assistant.session.lost":
       "La sesión guiada anterior ya no está disponible. Inicia una nueva sesión para continuar.",
     "assistant.health.notConfigured":
-      "El asistente no está configurado. Configúralo en Perfil para poder conversar.",
+      "El asistente no está configurado. Configúralo en Configuración para poder conversar.",
     "assistant.health.gatewayDown":
       "El servicio del asistente no está en marcha. Reinícialo para volver a conversar.",
     "assistant.health.pendingReload":
@@ -29,11 +29,11 @@ export const messages = {
     "assistant.health.restart": "Reiniciar asistente",
     "assistant.health.restarting": "Reiniciando el asistente…",
     "assistant.health.restartFailed":
-      "No se pudo reiniciar el asistente. Revisa Perfil o reinicia Demiurgos.",
+      "No se pudo reiniciar el asistente. Revisa Configuración o reinicia Demiurgos.",
     "assistant.health.configInvalid":
-      "La configuración del asistente no es válida. Revísala en Perfil.",
+      "La configuración del asistente no es válida. Revísala en Configuración.",
     "assistant.health.unavailable":
-      "El asistente no está disponible en esta instalación. Revisa Perfil o reinstala Demiurgos.",
+      "El asistente no está disponible en esta instalación. Revisa Configuración o reinstala Demiurgos.",
     "assistant.blocked":
       "El Asistente IA no pudo completar la solicitud en este momento. No se realizó ninguna acción ni escritura.",
     "assistant.failure.timeout":
@@ -70,7 +70,7 @@ export const messages = {
     "nav.mainAria": "Navegación principal",
     "nav.mobileAria": "Navegación móvil",
     "nav.profileAria": "Perfil",
-    "nav.profile.openFull": "Perfil completo",
+    "nav.profile.openFull": "Configuración",
     "nav.profile.reportBug": "Reportar un error",
     "nav.session.title": "Sesión de edición",
     "nav.session.mode.credentials": "Credenciales",
@@ -138,7 +138,7 @@ export const messages = {
     "onboarding.existing.newDesc":
       "Eliges una carpeta nueva; la actual queda intacta.",
     "onboarding.existing.note":
-      "No se recuperan el historial de chat, la cuenta local ni las claves del asistente. Puedes cambiar la carpeta más adelante desde Perfil → Mundos.",
+      "No se recuperan el historial de chat, la cuenta local ni las claves del asistente. Puedes cambiar la carpeta más adelante desde Configuración → Mundos.",
     "onboarding.existing.pickIntro":
       "Elige la nueva carpeta y reinicia Demiurgos para empezar de cero. Tu carpeta anterior no se modifica.",
     "onboarding.existing.error": "No se pudo guardar la respuesta.",
@@ -169,7 +169,7 @@ export const messages = {
     "onboarding.welcome.eyebrow": "Paso 1 de 4 · Requerido",
     "onboarding.welcome.localeCard": "Idioma y región",
     "onboarding.welcome.localeHelp":
-      "Define cómo se muestran fechas, horas y textos. Puedes cambiarlo después en Perfil.",
+      "Define cómo se muestran fechas, horas y textos. Puedes cambiarlo después en Configuración.",
     "onboarding.welcome.planLabel": "Lo que sigue",
     "onboarding.welcome.planAccount": "2 · Tu cuenta",
     "onboarding.welcome.planFolder": "3 · Dónde viven tus mundos",
@@ -267,7 +267,7 @@ export const messages = {
     "onboarding.summary.eyebrow": "Listo para trabajar",
     "onboarding.summary.title": "Lo esencial está listo",
     "onboarding.summary.intro":
-      "Ya puedes escribir en tu mundo. Lo opcional queda pendiente y puedes activarlo ahora o cuando quieras desde Perfil → Configuración.",
+      "Ya puedes escribir en tu mundo. Lo opcional queda pendiente y puedes activarlo ahora o cuando quieras desde Configuración → Preferencias.",
     "onboarding.summary.requiredPill": "Requerido · 4 de 4",
     "onboarding.summary.optionalPill": "Opcional · {configured} de {total}",
     "onboarding.summary.pendingNote":
@@ -334,7 +334,7 @@ export const messages = {
     "profile.locale.title": "Idioma, región y zona horaria",
     "profile.locale.stateLabel": "Estado: {label}",
 
-    "profile.title": "Perfil",
+    "profile.title": "Configuración",
     "profile.section.cuenta": "Cuenta",
     "profile.section.respaldo": "Respaldo",
     "profile.section.preferencias": "Preferencias",
@@ -411,7 +411,7 @@ export const messages = {
     "update.chip.availableAria":
       "Actualización disponible: v{latest}. Versión instalada: {installed}",
     "update.popover.available": "Nueva versión",
-    "update.popover.seeInProfile": "Ver en Perfil",
+    "update.popover.seeInProfile": "Ver en Configuración",
 
     "profile.bugreport.panelTitle": "Reporte de errores",
     "profile.bugreport.intro":
@@ -513,7 +513,7 @@ export const messages = {
     "profile.guide.firstSteps.step1":
       "Abre Demiurgos en el navegador; el primer arranque muestra el onboarding.",
     "profile.guide.firstSteps.step2":
-      "Configura la cuenta local y las palabras de recuperación en Perfil → Cuenta.",
+      "Configura la cuenta local y las palabras de recuperación en Configuración → Cuenta.",
     "profile.guide.firstSteps.step3": "Crea un mundo nuevo o importa uno existente.",
     "profile.guide.firstSteps.step4": "Entra a la wiki y abre una ficha para editar.",
 
@@ -542,7 +542,7 @@ export const messages = {
     "profile.guide.report.title": "Reportar un bug",
     "profile.guide.report.lead":
       "Informa un problema desde la propia aplicación.",
-    "profile.guide.report.step1": "Ve a Perfil → Reporte de errores.",
+    "profile.guide.report.step1": "Ve a Configuración → Reporte de errores.",
     "profile.guide.report.step2":
       "Revisa el informe generado y edita la descripción.",
     "profile.guide.report.step3":
@@ -553,7 +553,7 @@ export const messages = {
     "profile.guide.updates.title": "Actualizaciones",
     "profile.guide.updates.lead":
       "Mantén Demiurgos al día con los canales Recomendado o Anticipado.",
-    "profile.guide.updates.step1": "Ve a Perfil → Actualizaciones.",
+    "profile.guide.updates.step1": "Ve a Configuración → Actualizaciones.",
     "profile.guide.updates.step2":
       "Elige el canal Recomendado para las versiones de todos los días o Anticipado para probar antes.",
     "profile.guide.updates.step3":
@@ -2421,7 +2421,7 @@ export const messages = {
     "breadcrumb.collapse": "Ocultar niveles intermedios",
     "breadcrumb.expand": "Mostrar todos los niveles",
     "connections.aria": "Conexiones externas",
-    "profileRail.aria": "Secciones del perfil",
+    "profileRail.aria": "Secciones de configuración",
     "wizard.aria": "Progreso de la configuración",
     "skillCreate.title": "Publicar un borrador",
     "skillCreate.error": "La metodología no pasó la validación del compilador.",
@@ -2743,7 +2743,7 @@ export const messages = {
     "graph.showOrphans": "Mostrar nodos aislados",
     "graph.fitView": "Ver todo",
     "sectionCards.renameAria": "Nuevo nombre",
-    "profileStatus.aria": "Estado del perfil",
+    "profileStatus.aria": "Estado de la configuración",
     "profileStatus.checking": "Consultando estado…",
     "profileStatus.identity": "Identidad",
     "profileStatus.backup": "Respaldo",
@@ -2803,7 +2803,7 @@ export const messages = {
     "firstValueHandoff.writeNote": "Escribir la primera nota",
     "firstValueHandoff.writeNoteHint": "Abre el editor de lore y crea tu primer archivo.",
     "firstValueHandoff.setupAssistant": "Configurar el asistente",
-    "firstValueHandoff.setupAssistantHint": "Activa el Asistente IA desde tu perfil.",
+    "firstValueHandoff.setupAssistantHint": "Activa el Asistente IA desde Configuración.",
     "firstValueHandoff.dismiss": "Ahora no",
     "onboarding.world.createError": "No se pudo crear el mundo",
     "profile.cuenta.keywords": "Palabras claves",
@@ -2965,7 +2965,7 @@ export const messages = {
     "assistant.session.lost":
       "The previous guided session is no longer available. Start a new session to continue.",
     "assistant.health.notConfigured":
-      "The assistant is not configured. Set it up in Profile to start chatting.",
+      "The assistant is not configured. Set it up in Settings to start chatting.",
     "assistant.health.gatewayDown":
       "The assistant service is not running. Restart it to keep chatting.",
     "assistant.health.pendingReload":
@@ -2974,11 +2974,11 @@ export const messages = {
     "assistant.health.restart": "Restart assistant",
     "assistant.health.restarting": "Restarting the assistant…",
     "assistant.health.restartFailed":
-      "The assistant could not be restarted. Check Profile or restart Demiurgos.",
+      "The assistant could not be restarted. Check Settings or restart Demiurgos.",
     "assistant.health.configInvalid":
-      "The assistant configuration is not valid. Check it in Profile.",
+      "The assistant configuration is not valid. Check it in Settings.",
     "assistant.health.unavailable":
-      "The assistant is not available in this installation. Check Profile or reinstall Demiurgos.",
+      "The assistant is not available in this installation. Check Settings or reinstall Demiurgos.",
     "assistant.blocked":
       "The AI Assistant could not complete the request right now. No action or write was made.",
     "assistant.failure.timeout":
@@ -3015,7 +3015,7 @@ export const messages = {
     "nav.mainAria": "Main navigation",
     "nav.mobileAria": "Mobile navigation",
     "nav.profileAria": "Profile",
-    "nav.profile.openFull": "Full profile",
+    "nav.profile.openFull": "Settings",
     "nav.profile.reportBug": "Report a bug",
     "nav.session.title": "Editing session",
     "nav.session.mode.credentials": "Credentials",
@@ -3082,7 +3082,7 @@ export const messages = {
     "onboarding.existing.newDesc":
       "You pick a new folder; the current one stays untouched.",
     "onboarding.existing.note":
-      "Chat history, the local account and assistant keys do not come back. You can change the folder later from Profile → Worlds.",
+      "Chat history, the local account and assistant keys do not come back. You can change the folder later from Settings → Worlds.",
     "onboarding.existing.pickIntro":
       "Pick the new folder and restart Demiurgos to start fresh. Your previous folder is not modified.",
     "onboarding.existing.error": "Could not save the answer.",
@@ -3113,7 +3113,7 @@ export const messages = {
     "onboarding.welcome.eyebrow": "Step 1 of 4 · Required",
     "onboarding.welcome.localeCard": "Language and region",
     "onboarding.welcome.localeHelp":
-      "Controls how dates, times and text are shown. You can change it later from Profile.",
+      "Controls how dates, times and text are shown. You can change it later from Settings.",
     "onboarding.welcome.planLabel": "What comes next",
     "onboarding.welcome.planAccount": "2 · Your account",
     "onboarding.welcome.planFolder": "3 · Where your worlds live",
@@ -3211,7 +3211,7 @@ export const messages = {
     "onboarding.summary.eyebrow": "Ready to work",
     "onboarding.summary.title": "The essentials are ready",
     "onboarding.summary.intro":
-      "You can already write in your world. The optional items remain pending and you can enable them now or whenever you want from Profile → Configuration.",
+      "You can already write in your world. The optional items remain pending and you can enable them now or whenever you want from Settings → Preferences.",
     "onboarding.summary.requiredPill": "Required · 4 of 4",
     "onboarding.summary.optionalPill": "Optional · {configured} of {total}",
     "onboarding.summary.pendingNote":
@@ -3276,7 +3276,7 @@ export const messages = {
     "profile.locale.title": "Language, region, and time zone",
     "profile.locale.stateLabel": "Status: {label}",
 
-    "profile.title": "Profile",
+    "profile.title": "Settings",
     "profile.section.cuenta": "Account",
     "profile.section.respaldo": "Backup",
     "profile.section.preferencias": "Preferences",
@@ -3353,7 +3353,7 @@ export const messages = {
     "update.chip.availableAria":
       "Update available: v{latest}. Installed version: {installed}",
     "update.popover.available": "New version",
-    "update.popover.seeInProfile": "View in Profile",
+    "update.popover.seeInProfile": "View in Settings",
 
     "profile.bugreport.panelTitle": "Bug report",
     "profile.bugreport.intro":
@@ -3455,7 +3455,7 @@ export const messages = {
     "profile.guide.firstSteps.step1":
       "Open Demiurgos in the browser; the first launch shows the onboarding.",
     "profile.guide.firstSteps.step2":
-      "Set up the local account and the recovery words in Profile → Account.",
+      "Set up the local account and the recovery words in Settings → Account.",
     "profile.guide.firstSteps.step3": "Create a new world or import an existing one.",
     "profile.guide.firstSteps.step4": "Open the wiki and pick a page to edit.",
 
@@ -3484,7 +3484,7 @@ export const messages = {
     "profile.guide.report.title": "Report a bug",
     "profile.guide.report.lead":
       "Report a problem from inside the app.",
-    "profile.guide.report.step1": "Go to Profile → Bug report.",
+    "profile.guide.report.step1": "Go to Settings → Bug report.",
     "profile.guide.report.step2":
       "Review the generated report and edit the description.",
     "profile.guide.report.step3":
@@ -3495,7 +3495,7 @@ export const messages = {
     "profile.guide.updates.title": "Updates",
     "profile.guide.updates.lead":
       "Keep Demiurgos current with the Recommended or Preview channels.",
-    "profile.guide.updates.step1": "Go to Profile → Updates.",
+    "profile.guide.updates.step1": "Go to Settings → Updates.",
     "profile.guide.updates.step2":
       "Pick the Recommended channel for everyday versions or Preview to test early.",
     "profile.guide.updates.step3":
@@ -5347,7 +5347,7 @@ export const messages = {
     "breadcrumb.collapse": "Hide intermediate levels",
     "breadcrumb.expand": "Show all levels",
     "connections.aria": "External connections",
-    "profileRail.aria": "Profile sections",
+    "profileRail.aria": "Settings sections",
     "wizard.aria": "Configuration progress",
     "skillCreate.title": "Publish a draft",
     "skillCreate.error": "The methodology did not pass compiler validation.",
@@ -5669,7 +5669,7 @@ export const messages = {
     "graph.showOrphans": "Show isolated nodes",
     "graph.fitView": "Fit view",
     "sectionCards.renameAria": "New name",
-    "profileStatus.aria": "Profile status",
+    "profileStatus.aria": "Settings status",
     "profileStatus.checking": "Checking status…",
     "profileStatus.identity": "Identity",
     "profileStatus.backup": "Backup",
@@ -5729,7 +5729,7 @@ export const messages = {
     "firstValueHandoff.writeNote": "Write the first note",
     "firstValueHandoff.writeNoteHint": "Open the lore editor and create your first file.",
     "firstValueHandoff.setupAssistant": "Set up the assistant",
-    "firstValueHandoff.setupAssistantHint": "Enable the AI Assistant from your profile.",
+    "firstValueHandoff.setupAssistantHint": "Enable the AI Assistant from Settings.",
     "firstValueHandoff.dismiss": "Not now",
     "onboarding.world.createError": "Could not create the world",
     "profile.cuenta.keywords": "Keywords",

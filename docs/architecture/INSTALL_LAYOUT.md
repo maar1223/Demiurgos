@@ -90,7 +90,7 @@ default above; `<version>` is the installed `DEMIURGOS_VERSION` (e.g. `0.9.0`);
    outside the install root so the running stack can delete itself. The data
    root is preserved by default; `--delete-data` / `-DeleteData` opts into
    deleting it, and when data is kept the `data-root.json` pointer stays so a
-   reinstall reconnects a custom folder. Entry points: Perfil → Desinstalar
+   reinstall reconnects a custom folder. Entry points: Configuración → Desinstalar
    (`POST /api/system/uninstall`), the launcher `uninstall` action, and the
    Windows Add/Remove Programs entry.
 

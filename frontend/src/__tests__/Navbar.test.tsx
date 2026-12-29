@@ -244,12 +244,12 @@ describe("Navbar", () => {
     expect(start).toHaveBeenCalledOnce();
   });
 
-  it("profile dropdown links to the full profile page at /perfil", async () => {
+  it("profile dropdown links to the settings page at /perfil", async () => {
     const user = userEvent.setup();
     renderNavbar({ worlds });
 
     await user.click(screen.getByRole("button", { name: "Perfil" }));
-    await user.click(screen.getByRole("button", { name: "Perfil completo" }));
+    await user.click(screen.getByRole("button", { name: "Configuración" }));
 
     expect(screen.getByTestId("path")).toHaveTextContent("/perfil");
   });

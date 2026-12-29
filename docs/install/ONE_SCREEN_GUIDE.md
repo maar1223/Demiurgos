@@ -148,7 +148,7 @@ corriendo, no arranca una segunda instancia.
    puede contener rutas locales y el contenido de los registros.
 
    En Windows, adjunta los archivos de `%LOCALAPPDATA%\Demiurgos\logs\` y usa
-   **Perfil → Reporte de errores** dentro de la app (muestra la versión y el
+   **Configuración → Reporte de errores** dentro de la app (muestra la versión y el
    build).
 3. Volver a correr el mismo comando de instalación es seguro e idempotente.
 
@@ -159,7 +159,7 @@ corriendo, no arranca una segunda instancia.
   precio aceptado de no pagar certificados; el comando de consola es el techo
   real de esta etapa.
 - **No** hay actualización automática: la búsqueda es manual. Para actualizar,
-  entra a **Perfil → Actualizaciones**, elige el canal (Recomendado o
+  entra a **Configuración → Actualizaciones**, elige el canal (Recomendado o
   Anticipado) y pulsa **Buscar actualizaciones** / **Instalar y reiniciar**.
   Para reparar o reinstalar, volver a correr el comando de instalación también
   es seguro e idempotente.
