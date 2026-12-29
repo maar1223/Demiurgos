@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated_by": "scripts/derive_payload_manifest.py",
-  "source_commit": "ed094b4",
+  "source_commit": "a37a0a5",
   "entrypoints": [
     "src/tools/demiurgos-suite/wiki/api_server.py",
     "src/tools/demiurgos-suite/wiki/idea_capture_ui.py",
@@ -41,6 +41,7 @@
     "src/tools/demiurgos-suite/requirements.txt",
     "src/tools/demiurgos-suite/wiki/__init__.py",
     "src/tools/demiurgos-suite/wiki/account.py",
+    "src/tools/demiurgos-suite/wiki/account_avatar.py",
     "src/tools/demiurgos-suite/wiki/api_server.py",
     "src/tools/demiurgos-suite/wiki/assistant_activity.py",
     "src/tools/demiurgos-suite/wiki/assistant_direct_provider.py",
@@ -237,6 +238,7 @@
     "argparse",
     "asyncio",
     "base64",
+    "binascii",
     "codecs",
     "collections",
     "concurrent",
@@ -359,7 +361,7 @@
     "idea_capture": [
       {
         "file": "src/tools/demiurgos-suite/wiki/api_server.py",
-        "line": 1915
+        "line": 1921
       },
       {
         "file": "src/tools/demiurgos-suite/wiki/idea_capture_ui.py",

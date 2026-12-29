@@ -37,6 +37,7 @@ def test_default_state_includes_account_slot() -> None:
         "username": None,
         "password_hash": None,
         "words_hash": None,
+        "avatar": None,
     }
 
 
