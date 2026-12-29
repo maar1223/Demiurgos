@@ -9,11 +9,13 @@ import re
 import shutil
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
+from PIL import Image
 from fastapi.testclient import TestClient
 
 _HERE = Path(__file__).resolve().parent
@@ -103,6 +105,77 @@ def test_collect_fichas_orders_sections_respects_manifest_and_excludes_internal(
     assert fichas[4].frontmatter.get("graph") is False
 
 
+def test_bold_body_h1_matching_title_is_stripped(tmp_path: Path) -> None:
+    world = tmp_path / "world"
+    _write(
+        world / "lore" / "origen.md",
+        "---\ntitle: El Origen | Breve Historia\n---\n"
+        "# **El Origen | Breve Historia**\n\nTexto.\n",
+    )
+    markdown, _ = wdx.assemble_markdown(wdx.collect_fichas(world))
+    assert markdown.count("El Origen | Breve Historia") == 1
+    assert "## El Origen | Breve Historia" in markdown
+    assert "### **" not in markdown
+
+
+def test_collect_fichas_nests_folders_with_matching_parent_ficha(
+    tmp_path: Path,
+) -> None:
+    world = tmp_path / "world"
+    _write(
+        world / "lore" / "_order.json",
+        json.dumps(
+            [
+                "padre/padre.md",
+                "padre/hija.md",
+                "padre/sub/sub.md",
+                "padre/sub/nieta.md",
+                "grupo/suelta.md",
+            ]
+        )
+        + "\n",
+    )
+    _write(world / "lore" / "padre" / "padre.md", "---\ntitle: Padre\n---\n# Padre\n")
+    _write(world / "lore" / "padre" / "hija.md", "---\ntitle: Hija\n---\n# Hija\n")
+    _write(
+        world / "lore" / "padre" / "sub" / "sub.md",
+        "---\ntitle: Sub\n---\n# Sub\n",
+    )
+    _write(
+        world / "lore" / "padre" / "sub" / "nieta.md",
+        "---\ntitle: Nieta\n---\n# Nieta\n",
+    )
+    _write(
+        world / "lore" / "grupo" / "suelta.md",
+        "---\ntitle: Suelta\n---\n# Suelta\n",
+    )
+
+    fichas = wdx.collect_fichas(world)
+
+    assert [(f.path, f.level) for f in fichas] == [
+        ("lore/padre/padre.md", 2),
+        ("lore/padre/hija.md", 3),
+        ("lore/padre/sub/sub.md", 3),
+        ("lore/padre/sub/nieta.md", 4),
+        ("lore/grupo/suelta.md", 2),
+    ]
+
+
+def test_empty_heading_lines_are_dropped_from_body(tmp_path: Path) -> None:
+    world = tmp_path / "world"
+    _write(
+        world / "lore" / "a.md",
+        "---\ntitle: Alfa\n---\n"
+        "# Alfa\n\nTexto.\n\n##\n\n## ****\n\n####\n\n### Válido\n\nMás.\n",
+    )
+    markdown, _ = wdx.assemble_markdown(wdx.collect_fichas(world))
+    lines = [line.strip() for line in markdown.splitlines()]
+    assert "##" not in lines
+    assert "####" not in lines
+    assert "## ****" not in lines
+    assert "##### Válido" in lines
+
+
 def test_collect_fichas_missing_sections_are_skipped(tmp_path: Path) -> None:
     world = tmp_path / "world"
     _write(world / "lore" / "a.md", "# A\n")
@@ -139,9 +212,7 @@ def test_assemble_markdown_sections_demotion_images_and_connections(
         return resolved_image if src == "wiki/media/f.png" else None
 
     fichas = wdx.collect_fichas(world)
-    markdown, connections = wdx.assemble_markdown(
-        fichas, resolve_image=resolve_image, language="es"
-    )
+    markdown, connections = wdx.assemble_markdown(fichas, language="es")
 
     assert markdown.index("# Lore") < markdown.index("# Personajes")
     assert markdown.index("# Personajes") < markdown.index("# Referencias")
@@ -149,8 +220,9 @@ def test_assemble_markdown_sections_demotion_images_and_connections(
     assert "# Alfa\n" not in markdown.replace("## Alfa\n", "")
     assert "#### Subtítulo" in markdown
     assert "\n## Subtítulo\n" not in markdown
-    assert f"![foto](<{resolved_image.as_posix()}>)"
-    assert "#center-lg" not in markdown
+    # Image suffix/path resolution moved to the AST pass (prepare_images_in_ast);
+    # the assembled markdown keeps the original image reference.
+    assert "![foto](wiki/media/f.png#center-lg)" in markdown
     assert "[[Beta]]" not in markdown
     assert "[[Beta|alias]]" not in markdown
     assert "Fantasma" in markdown  # unresolved wikilink degrades to text
@@ -179,7 +251,7 @@ def test_assemble_markdown_english_labels(tmp_path: Path) -> None:
     _write(world / "referencias" / "ref.md", "---\ntitle: Ref\n---\n# Ref\n")
 
     markdown, _ = wdx.assemble_markdown(
-        wdx.collect_fichas(world), resolve_image=lambda _src: None, language="en"
+        wdx.collect_fichas(world), language="en"
     )
     assert "# Lore" in markdown
     assert "# Characters" in markdown
@@ -189,9 +261,7 @@ def test_assemble_markdown_english_labels(tmp_path: Path) -> None:
 
 
 def test_assemble_markdown_empty_when_world_has_no_fichas(tmp_path: Path) -> None:
-    markdown, connections = wdx.assemble_markdown(
-        [], resolve_image=lambda _src: None
-    )
+    markdown, connections = wdx.assemble_markdown([])
     assert markdown == ""
     assert connections == {}
 
@@ -215,19 +285,23 @@ def test_assign_anchors_and_links_uses_unique_ids_and_titles(
         world / "personajes" / "c.md", "---\ntitle: Ficha\n---\n# Ficha\n"
     )
     fichas = wdx.collect_fichas(world)
-    markdown, connections = wdx.assemble_markdown(
-        fichas, resolve_image=lambda _src: None
-    )
+    markdown, connections = wdx.assemble_markdown(fichas)
     # Duplicate title "Ficha" resolves deterministically to the first match.
     assert connections[0] == [1]
+
+    def marker(index: int) -> dict:
+        return {"t": "Para", "c": [{"t": "Str", "c": f"@@FICHA:{index}@@"}]}
 
     ast = {
         "pandoc-api-version": [1, 23],
         "meta": {},
         "blocks": [
             {"t": "Header", "c": [1, ["lore", [], []], [{"t": "Str", "c": "Lore"}]]},
+            marker(0),
             {"t": "Header", "c": [2, ["teón-el-cartógrafo", [], []], [{"t": "Str", "c": "Teón"}]]},
+            marker(1),
             {"t": "Header", "c": [2, ["ficha", [], []], [{"t": "Str", "c": "Ficha"}]]},
+            marker(2),
             {"t": "Header", "c": [2, ["ficha-1", [], []], [{"t": "Str", "c": "Ficha"}]]},
             {
                 "t": "BulletList",
@@ -262,16 +336,21 @@ def test_export_world_docx_runs_json_pipeline(
     world = tmp_path / "world"
     _write(world / "lore" / "a.md", "---\ntitle: Alfa\n---\n# Alfa\n\n[[Beta]]\n")
     _write(world / "personajes" / "b.md", "---\ntitle: Beta\n---\n# Beta\n")
+    def marker(index: int) -> dict:
+        return {"t": "Para", "c": [{"t": "Str", "c": f"@@FICHA:{index}@@"}]}
+
     first_ast = {
         "pandoc-api-version": [1, 23],
         "meta": {},
         "blocks": [
             {"t": "Header", "c": [1, ["lore", [], []], [{"t": "Str", "c": "Lore"}]]},
+            marker(0),
             {"t": "Header", "c": [2, ["alfa", [], []], [{"t": "Str", "c": "Alfa"}]]},
             {
                 "t": "BulletList",
                 "c": [[{"t": "Plain", "c": [{"t": "Str", "c": "@@CONN:1@@"}]}]],
             },
+            marker(1),
             {"t": "Header", "c": [2, ["beta", [], []], [{"t": "Str", "c": "Beta"}]]},
         ],
     }
@@ -374,6 +453,406 @@ def test_export_world_docx_real_pandoc_links_and_bookmarks(
     assert "ficha-1" in anchors and "ficha-0" in anchors
     assert "Conexiones" in xml
     assert "Contenido" in xml  # localized TOC heading
+
+
+# ---------------------------------------------------------------------------
+# Image layout (S5/S10): suffix presets, contain fit, alignment, floats
+# ---------------------------------------------------------------------------
+
+
+def _write_test_image(path: Path, size: tuple[int, int]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", size, (120, 80, 40)).save(path)
+
+
+def _image_node(src: str, alt: str = "img") -> dict:
+    return {
+        "t": "Image",
+        "c": [["", [], []], [{"t": "Str", "c": alt}], [src, ""]],
+    }
+
+
+def test_parse_image_suffix_and_fit_dimension_rules() -> None:
+    assert wdx.parse_image_suffix("wiki/media/foto.jpg#right-sm") == (
+        "wiki/media/foto.jpg",
+        "right",
+        "sm",
+        True,
+    )
+    assert wdx.parse_image_suffix("wiki/media/foto.jpg#center-lg") == (
+        "wiki/media/foto.jpg",
+        "center",
+        "lg",
+        True,
+    )
+    assert wdx.parse_image_suffix("wiki/media/foto.jpg#sm") == (
+        "wiki/media/foto.jpg",
+        None,
+        "sm",
+        True,
+    )
+    assert wdx.parse_image_suffix("wiki/media/foto.jpg#left") == (
+        "wiki/media/foto.jpg",
+        "left",
+        "md",
+        True,
+    )
+    assert wdx.parse_image_suffix("wiki/media/foto.jpg") == (
+        "wiki/media/foto.jpg",
+        None,
+        "md",
+        False,
+    )
+    assert wdx.parse_image_suffix("wiki/media/foto.jpg#blue") == (
+        "wiki/media/foto.jpg#blue",
+        None,
+        "md",
+        False,
+    )
+
+    landscape = (15.875, 10.582)
+    assert wdx.fit_image_dimension_cm(landscape, "md", None) == ("width", "8.00cm")
+    assert wdx.fit_image_dimension_cm((13.229, 26.458), "md", None) == (
+        "height",
+        "7.50cm",
+    )
+    assert wdx.fit_image_dimension_cm((2.646, 2.117), "md", None) == (
+        "width",
+        "2.65cm",
+    )
+    assert wdx.fit_image_dimension_cm(landscape, "lg", None) == (
+        "height",
+        "7.50cm",
+    )
+    assert wdx.fit_image_dimension_cm((13.229, 26.458), "sm", "right") == (
+        "height",
+        "4.00cm",
+    )
+    assert wdx.fit_image_dimension_cm(landscape, "lg", "right") == (
+        "width",
+        "6.40cm",
+    )
+    assert wdx.fit_image_dimension_cm(None, "md", None) == ("width", "8.00cm")
+    assert wdx.fit_image_dimension_cm(None, "lg", "left") == ("width", "6.40cm")
+
+
+def test_prepare_images_in_ast_sizes_resolves_and_replaces_missing(
+    tmp_path: Path,
+) -> None:
+    media = tmp_path / "media"
+    _write_test_image(media / "land.png", (600, 400))
+    _write_test_image(media / "port.png", (500, 1000))
+    _write_test_image(media / "small.png", (100, 80))
+    paths = {
+        name: media / name for name in ("land.png", "port.png", "small.png")
+    }
+
+    def resolve_image(src: str) -> Path | None:
+        candidate = paths.get(Path(src).name)
+        return candidate if candidate and candidate.is_file() else None
+
+    ast = {
+        "pandoc-api-version": [1, 23],
+        "meta": {},
+        "blocks": [
+            {"t": "Para", "c": [_image_node("wiki/media/land.png")]},
+            {
+                "t": "Para",
+                "c": [_image_node("wiki/media/port.png#right-sm")],
+            },
+            {"t": "Para", "c": [_image_node("wiki/media/land.png#sm")]},
+            {"t": "Para", "c": [_image_node("wiki/media/small.png")]},
+            {
+                "t": "Para",
+                "c": [_image_node("wiki/media/land.png#center-lg")],
+            },
+            {"t": "Para", "c": [_image_node("wiki/media/missing.png")]},
+        ],
+    }
+
+    plan = wdx.prepare_images_in_ast(ast, resolve_image)
+
+    assert plan == [
+        {"align": "", "size": "md", "leading": False},
+        {"align": "right", "size": "sm", "leading": False},
+        {"align": "", "size": "sm", "leading": False},
+        {"align": "", "size": "md", "leading": False},
+        {"align": "center", "size": "lg", "leading": False},
+    ]
+    blocks = ast["blocks"]
+
+    def node_of(index: int) -> dict:
+        return blocks[index]["c"][0]
+
+    expected_dims = [
+        (0, "width", "8.00cm"),
+        (1, "height", "4.00cm"),
+        (2, "width", "4.00cm"),
+        (3, "width", "2.65cm"),
+        (4, "height", "7.50cm"),
+    ]
+    for index, dim_name, dim_value in expected_dims:
+        node = node_of(index)
+        assert node["t"] == "Image"
+        assert node["c"][2][0] == paths[
+            {0: "land.png", 1: "port.png", 2: "land.png", 3: "small.png", 4: "land.png"}[index]
+        ].as_posix()
+        assert node["c"][0][2] == [[dim_name, dim_value]]
+    assert blocks[5]["c"][0] == {"t": "Str", "c": "[imagen no disponible]"}
+
+
+def test_prepare_images_in_ast_marks_only_first_ficha_block_as_leading(
+    tmp_path: Path,
+) -> None:
+    media = tmp_path / "media"
+    _write_test_image(media / "port.png", (500, 1000))
+    path = media / "port.png"
+
+    def resolve(_src: str) -> Path:
+        return path
+
+    ast = {
+        "blocks": [
+            {
+                "t": "Header",
+                "c": [2, ["ficha-0", [], []], [{"t": "Str", "c": "Alfa"}]],
+            },
+            {"t": "Para", "c": [_image_node("wiki/media/port.png#right-sm")]},
+            {"t": "Para", "c": [{"t": "Str", "c": "Texto"}]},
+            {"t": "Para", "c": [_image_node("wiki/media/port.png#right-sm")]},
+        ]
+    }
+    plan = wdx.prepare_images_in_ast(ast, resolve)
+    assert [entry["leading"] for entry in plan] == [True, False]
+
+
+@pytest.mark.skipif(shutil.which("pandoc") is None, reason="pandoc not installed")
+def test_export_world_docx_real_pandoc_leading_side_image_floats(
+    tmp_path: Path,
+) -> None:
+    world = tmp_path / "world"
+    media = world / "wiki" / "media"
+    _write_test_image(media / "port.png", (500, 1000))
+    _write(
+        world / "lore" / "a.md",
+        "---\ntitle: Alfa\n---\n# Alfa\n\n"
+        "![portrait](wiki/media/port.png#right-sm)\n\n"
+        "Texto largo de la ficha.\n",
+    )
+
+    def resolve_image(src: str) -> Path | None:
+        candidate = media / Path(src).name
+        return candidate if candidate.is_file() else None
+
+    data = wdx.export_world_docx(
+        world,
+        "Mundo Flotante",
+        pandoc=shutil.which("pandoc") or "pandoc",
+        resolve_image=resolve_image,
+    )
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        xml = zf.read("word/document.xml").decode("utf-8")
+    ET.fromstring(xml)
+    anchors = re.findall(r"<wp:anchor\b[^>]*>.*?</wp:anchor>", xml, re.DOTALL)
+    assert len(anchors) == 1
+    assert "<wp:align>right</wp:align>" in anchors[0]
+    assert '<wp:wrapSquare wrapText="bothSides"/>' in anchors[0]
+    assert "<wp:inline" not in xml
+    anchor_paragraph = next(
+        paragraph
+        for paragraph in re.findall(
+            r"<w:p\b[^>]*>.*?</w:p>", xml, re.DOTALL
+        )
+        if "<wp:anchor" in paragraph
+    )
+    assert "<w:jc" not in anchor_paragraph
+
+
+@pytest.mark.skipif(shutil.which("pandoc") is None, reason="pandoc not installed")
+def test_export_world_docx_real_pandoc_image_boxes_alignment_and_floats(
+    tmp_path: Path,
+) -> None:
+    world = tmp_path / "world"
+    media = world / "wiki" / "media"
+    _write_test_image(media / "land.png", (600, 400))
+    _write_test_image(media / "port.png", (500, 1000))
+    _write_test_image(media / "small.png", (100, 80))
+    _write(
+        world / "lore" / "a.md",
+        "---\ntitle: Alfa\n---\n# Alfa\n\n"
+        "![landscape](wiki/media/land.png)\n\n"
+        "![portrait](wiki/media/port.png#right-sm)\n\n"
+        "Texto antes ![inline](wiki/media/land.png#sm) texto después.\n\n"
+        "![tiny](wiki/media/small.png)\n\n"
+        "![large](wiki/media/land.png#center-lg)\n",
+    )
+
+    def resolve_image(src: str) -> Path | None:
+        candidate = media / Path(src).name
+        return candidate if candidate.is_file() else None
+
+    data = wdx.export_world_docx(
+        world,
+        "Mundo Imagenes",
+        pandoc=shutil.which("pandoc") or "pandoc",
+        resolve_image=resolve_image,
+    )
+    assert zipfile.is_zipfile(io.BytesIO(data))
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        xml = zf.read("word/document.xml").decode("utf-8")
+    ET.fromstring(xml)  # well-formed XML
+
+    extents = [
+        (int(match.group(1)) / 360000, int(match.group(2)) / 360000)
+        for match in re.finditer(
+            r'<wp:extent cx="(\d+)" cy="(\d+)"\s*/>', xml
+        )
+    ]
+    expected = [
+        (8.0, 5.33),
+        (2.0, 4.0),
+        (4.0, 2.67),
+        (2.65, 2.12),
+        (11.25, 7.5),
+    ]
+    assert len(extents) == len(expected)
+    for (width, height), (exp_w, exp_h) in zip(extents, expected):
+        assert abs(width - exp_w) < 0.08, (extents, expected)
+        assert abs(height - exp_h) < 0.08, (extents, expected)
+
+    # No floating anchors: Word does not paginate anchored shapes and clips
+    # them at the page edge, so every image stays inline and block-aligned.
+    assert "<wp:anchor" not in xml
+    assert len(re.findall(r"<wp:inline\b", xml)) == 5
+    assert xml.count('<w:jc w:val="center"/>') == 3
+    assert xml.count('<w:jc w:val="right"/>') == 1
+
+    right_paragraph = next(
+        paragraph
+        for paragraph in re.findall(
+            r"<w:p\b[^>]*>.*?</w:p>", xml, re.DOTALL
+        )
+        if '<w:jc w:val="right"/>' in paragraph
+    )
+    assert 'descr="portrait"' in right_paragraph
+
+
+@pytest.mark.skipif(shutil.which("pandoc") is None, reason="pandoc not installed")
+def test_export_world_docx_real_pandoc_nested_folder_headings_and_breaks(
+    tmp_path: Path,
+) -> None:
+    world = tmp_path / "world"
+    _write(
+        world / "lore" / "_order.json",
+        json.dumps(
+            [
+                "padre/padre.md",
+                "padre/hija.md",
+                "padre/sub/sub.md",
+                "padre/sub/nieta.md",
+                "grupo/suelta.md",
+            ]
+        )
+        + "\n",
+    )
+    _write(world / "lore" / "padre" / "padre.md", "---\ntitle: Padre\n---\n# Padre\n\nTexto.\n")
+    _write(world / "lore" / "padre" / "hija.md", "---\ntitle: Hija\n---\n# Hija\n\nTexto.\n")
+    _write(world / "lore" / "padre" / "sub" / "sub.md", "---\ntitle: Sub\n---\n# Sub\n\nTexto.\n")
+    _write(world / "lore" / "padre" / "sub" / "nieta.md", "---\ntitle: Nieta\n---\n# Nieta\n\nTexto.\n")
+    _write(world / "lore" / "grupo" / "suelta.md", "---\ntitle: Suelta\n---\n# Suelta\n\nTexto.\n")
+
+    data = wdx.export_world_docx(
+        world,
+        "Mundo Jerarquia",
+        pandoc=shutil.which("pandoc") or "pandoc",
+        resolve_image=lambda _src: None,
+    )
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        xml = zf.read("word/document.xml").decode("utf-8")
+    ET.fromstring(xml)
+
+    headings: list[tuple[str, str, bool]] = []
+    for paragraph in re.findall(r"<w:p\b[^>]*>.*?</w:p>", xml, re.DOTALL):
+        style_match = re.search(
+            r'<w:pStyle\b[^>]*\bw:val="(Heading[1-6])"[^>]*/>', paragraph
+        )
+        if style_match is None:
+            continue
+        text = "".join(
+            re.findall(r"<w:t(?:\s[^>]*)?>([^<]*)</w:t>", paragraph)
+        )
+        headings.append(
+            (
+                style_match.group(1),
+                text,
+                "<w:pageBreakBefore/>" in paragraph,
+            )
+        )
+
+    assert headings == [
+        ("Heading1", "Lore", True),
+        ("Heading2", "Padre", False),
+        ("Heading3", "Hija", True),
+        ("Heading3", "Sub", True),
+        ("Heading4", "Nieta", True),
+        ("Heading2", "Suelta", True),
+    ]
+    assert 'w:dirty="true"' in xml  # TOC field present
+
+
+@pytest.mark.skipif(shutil.which("pandoc") is None, reason="pandoc not installed")
+def test_export_world_docx_real_pandoc_page_breaks_per_ficha(
+    tmp_path: Path,
+) -> None:
+    world = tmp_path / "world"
+    _write(world / "lore" / "a.md", "---\ntitle: Alfa\n---\n# Alfa\n\nTexto.\n")
+    _write(world / "lore" / "b.md", "---\ntitle: Beta\n---\n# Beta\n\nTexto.\n")
+    _write(
+        world / "personajes" / "p.md",
+        "---\ntitle: Persona\n---\n# Persona\n\nTexto.\n",
+    )
+    _write(
+        world / "referencias" / "r.md",
+        "---\ntitle: Ref\n---\n# Ref\n\nTexto.\n",
+    )
+
+    data = wdx.export_world_docx(
+        world,
+        "Mundo Paginas",
+        pandoc=shutil.which("pandoc") or "pandoc",
+        resolve_image=lambda _src: None,
+    )
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        xml = zf.read("word/document.xml").decode("utf-8")
+    ET.fromstring(xml)
+
+    headings: list[tuple[str, str, bool]] = []
+    for paragraph in re.findall(r"<w:p\b[^>]*>.*?</w:p>", xml, re.DOTALL):
+        style_match = re.search(
+            r'<w:pStyle\b[^>]*\bw:val="(Heading[12])"[^>]*/>', paragraph
+        )
+        if style_match is None:
+            continue
+        text = "".join(
+            re.findall(r"<w:t(?:\s[^>]*)?>([^<]*)</w:t>", paragraph)
+        )
+        headings.append(
+            (
+                style_match.group(1),
+                text,
+                "<w:pageBreakBefore/>" in paragraph,
+            )
+        )
+
+    assert headings == [
+        ("Heading1", "Lore", True),
+        ("Heading2", "Alfa", False),
+        ("Heading2", "Beta", True),
+        ("Heading1", "Personajes", True),
+        ("Heading2", "Persona", False),
+        ("Heading1", "Referencias", True),
+        ("Heading2", "Ref", False),
+    ]
 
 
 # ---------------------------------------------------------------------------
