@@ -53,4 +53,24 @@ Estrategia: ask-on-risk. Test runner: `pytest src/tools/demiurgos-suite/wiki/tes
   el único fallo (`test_installer_contract::...foundational_skills`) es ambiental
   (httpx en user-site-packages se pierde cuando el subprocess cambia `HOME` con
   python3 de sistema) y pasa con `.venv/bin/python`. No relacionado con el cambio.
+- **L4** (revisión nativa): RDD on, candidato `high` (shell_source en release.yml).
+  Consentimiento otorgado. Linaje `review-2b7f7c79753a0413`, 4 lentes
+  (risk/resilience/readability/reliability) → **approved** y autoridad quemada
+  (envelope `gentle-ai.review-acknowledged/v1`). Todos los hallazgos son
+  no-bloqueantes (informational, WARNING/SUGGESTION), ninguno abrió corrección:
+  limpieza del keyfile con `trap` en fallo (R1/R4-1/R3-keyfile-no-trap), chequeo
+  de consistencia pubkey secret vs README (R4-2), tests centrados en el YAML más
+  que en el comportamiento (R3-impl-centric-tests / R3-no-executable-signing-contract),
+  duplicación de rutas en el bloque de firma (R2-installer-path-duplication),
+  `tail -n1` opaco (R2-opaque-pubkey-tail) y ubicación del test de docs
+  (R2-doc-test-placement). Quedan como trabajo posterior, no reabren la review.
+- **L5** (follow-up trap): atacado el hallazgo más repetido — commit `1c314dc`,
+  `trap 'rm -f "$keyfile"' EXIT` en el paso de firma (elimina el `rm` explícito),
+  así el keyfile se limpia también en fallo. Revisión nativa (1 lente, risk) →
+  **approved**, 0 hallazgos, autoridad quemada (`gentle-ai.review-acknowledged/v1`,
+  linaje `review-8a0408aa79c1e66c`). Quedan pendientes como trabajo posterior:
+  chequeo de consistencia pubkey secret vs README (R4-2) y tests de comportamiento
+  (R3), ninguno bloqueante.
+
+
 
