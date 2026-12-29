@@ -1,6 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ApiError } from "@/api/types";
+import {
+  exportWorldDocx,
+  getPandocStatus,
+  preparePandoc,
+  type PandocStatus,
+} from "@/api/worldDocx";
 import { exportWorldPackage } from "@/api/worldPackage";
 import { Badge } from "@/components/atoms/Badge";
 import { Button } from "@/components/atoms/Button";
@@ -23,16 +29,27 @@ function exportErrorMessage(cause: unknown, t: TFunction): string {
   return t("worldPackage.export.error");
 }
 
+function docxErrorMessage(cause: unknown, t: TFunction): string {
+  if (cause instanceof ApiError) {
+    if (cause.status === 503) return t("worldPackage.docx.preparingError");
+    return localizeApiError(cause, t);
+  }
+  return t("worldPackage.docx.error");
+}
+
 /**
  * World import/export hub (`/wiki/:mundo/import-export`) — the single in-app
- * entry for both world-scoped processes (S2):
+ * entry for the world-scoped processes:
  *
  * 1. Importar contenido — the existing analyze → review → approve importer.
  * 2. Paquete de mundo (.zip) — export the complete world, or import a package
  *    as a NEW world (never overwriting the current one).
+ * 3. Documento del mundo (Word) — one navigable `.docx` of the complete world
+ *    (world-docx-export). Opening the hub requests the lazy pandoc converter
+ *    download in the background and polls until it is ready.
  */
 export default function WorldImportExport() {
-  const { t } = useAppLanguage();
+  const { t, language } = useAppLanguage();
   const navigate = useNavigate();
   const { mundo } = useParams<{ mundo: string }>();
   const { worlds, isLoading, error, mutate } = useWorlds();
@@ -40,6 +57,53 @@ export default function WorldImportExport() {
 
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [pandocState, setPandocState] =
+    useState<PandocStatus["state"]>("missing");
+  const [prepareAttempt, setPrepareAttempt] = useState(0);
+  const [docxExporting, setDocxExporting] = useState(false);
+  const [docxError, setDocxError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!mundo) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const apply = (status: PandocStatus) => {
+      if (cancelled) return;
+      setPandocState(status.state);
+      if (status.state === "downloading") {
+        timer = setTimeout(() => {
+          void getPandocStatus()
+            .then(apply)
+            .catch(() => {
+              if (!cancelled) setPandocState("failed");
+            });
+        }, 1500);
+      }
+    };
+    void preparePandoc()
+      .then(apply)
+      .catch(() => {
+        if (!cancelled) setPandocState("failed");
+      });
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) clearTimeout(timer);
+    };
+  }, [mundo, prepareAttempt]);
+
+  const handleExportDocx = async () => {
+    if (!mundo || docxExporting) return;
+    setDocxExporting(true);
+    setDocxError(null);
+    try {
+      const blob = await exportWorldDocx(mundo, language);
+      downloadBlob(blob, `${mundo}.docx`);
+    } catch (cause) {
+      setDocxError(docxErrorMessage(cause, t));
+    } finally {
+      setDocxExporting(false);
+    }
+  };
 
   const handleExport = async () => {
     if (!mundo || exporting) return;
@@ -119,7 +183,7 @@ export default function WorldImportExport() {
             </p>
           </div>
 
-          <div className="col-span-full grid grid-cols-1 gap-4 tablet:grid-cols-2 desktop:grid-cols-2">
+          <div className="col-span-full grid grid-cols-1 gap-4 tablet:grid-cols-2 desktop:grid-cols-3">
             <section className="flex flex-col rounded-xl border border-edge bg-surface-raised p-5">
               <div className="flex items-start gap-3">
                 <span
@@ -223,6 +287,79 @@ export default function WorldImportExport() {
                     className="mt-3"
                     message={exportError}
                     onRetry={() => void handleExport()}
+                  />
+                )}
+              </div>
+            </section>
+
+            <section className="flex flex-col rounded-xl border border-edge bg-surface-raised p-5">
+              <div className="flex items-start gap-3">
+                <span
+                  aria-hidden
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-action/10 text-action"
+                >
+                  <Icon name="file" size={18} />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="font-heading text-h4 text-primary">
+                    {t("worldPackage.path3.title")}
+                  </h2>
+                  <p className="mt-2 text-small text-muted">
+                    {t("worldPackage.path3.copy")}
+                  </p>
+                </div>
+              </div>
+              <div className="mt-3">
+                <Badge
+                  variant="default"
+                  className="border-edge bg-surface text-muted"
+                >
+                  {t("worldPackage.path3.note")}
+                </Badge>
+              </div>
+
+              <div className="mt-5 flex flex-1 flex-col justify-end border-t border-edge pt-4">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="w-full"
+                  onClick={() => void handleExportDocx()}
+                  disabled={docxExporting || pandocState !== "ready"}
+                  aria-busy={
+                    docxExporting || pandocState === "downloading"
+                  }
+                >
+                  {docxExporting ? (
+                    <Spinner size="sm" />
+                  ) : (
+                    <Icon name="download" size={16} />
+                  )}
+                  {docxExporting
+                    ? t("worldPackage.docx.exporting")
+                    : pandocState === "downloading"
+                      ? t("worldPackage.docx.preparing")
+                      : t("worldPackage.docx.button")}
+                </Button>
+
+                {pandocState === "downloading" && (
+                  <p role="status" className="mt-3 text-small text-muted">
+                    {t("worldPackage.docx.preparingHelp")}
+                  </p>
+                )}
+
+                {pandocState === "failed" && (
+                  <ErrorBanner
+                    className="mt-3"
+                    message={t("worldPackage.docx.prepareError")}
+                    onRetry={() => setPrepareAttempt((value) => value + 1)}
+                  />
+                )}
+
+                {docxError && (
+                  <ErrorBanner
+                    className="mt-3"
+                    message={docxError}
+                    onRetry={() => void handleExportDocx()}
                   />
                 )}
               </div>

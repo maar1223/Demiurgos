@@ -13931,6 +13931,8 @@ from ideas_bank_router import (  # noqa: E402
     create_ideas_bank_router,
 )
 from docx_export import _convert_markdown_to_docx, _strip_frontmatter  # noqa: E402
+import pandoc_runtime  # noqa: E402
+import world_docx_export  # noqa: E402
 from ideas_bank import IdeaNotFound, IdeasBank  # noqa: E402
 import assistant_settings  # noqa: E402
 from assistant_settings import create_assistant_settings_router  # noqa: E402
@@ -14198,6 +14200,55 @@ def _resolve_media_for_export(mundo: str, src: str) -> Path | None:
     return full if full is not None and full.is_file() else None
 
 
+def _pandoc_for_export() -> str:
+    """Pandoc executable for a DOCX export, provisioning it lazily if absent.
+
+    Existing binaries (env override, shared ``tools/pandoc``, system PATH) are
+    used as-is. A missing binary starts the background download and maps to a
+    503 so the UI can show the "preparing converter" state honestly.
+    """
+    resolved = pandoc_runtime.resolve_pandoc(
+        install_root=_install_root(), state_dir=_state_dir()
+    )
+    if resolved is not None:
+        return str(resolved)
+    status = pandoc_runtime.prepare_pandoc(
+        install_root=_install_root(), state_dir=_state_dir()
+    )
+    state = status.get("state") if isinstance(status, dict) else None
+    if state == "failed":
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "No se pudo preparar el conversor de documentos. "
+                "Revisa la conexión e inténtalo de nuevo."
+            ),
+        )
+    raise HTTPException(
+        status_code=503,
+        detail=(
+            "El conversor de documentos se está preparando. "
+            "Inténtalo de nuevo en unos instantes."
+        ),
+    )
+
+
+@app.post("/api/export/pandoc/prepare")
+def prepare_pandoc_route():
+    """Start the lazy pandoc download in the background (idempotent)."""
+    return pandoc_runtime.prepare_pandoc(
+        install_root=_install_root(), state_dir=_state_dir()
+    )
+
+
+@app.get("/api/export/pandoc/status")
+def pandoc_status_route():
+    """Report the pandoc provisioning status without starting a download."""
+    return pandoc_runtime.status_payload(
+        install_root=_install_root(), state_dir=_state_dir()
+    )
+
+
 @app.get("/api/{mundo}/export/docx")
 def export_ficha_docx(
     mundo: str,
@@ -14209,7 +14260,8 @@ def export_ficha_docx(
     Embedded images resolve through the traversal-protected
     ``_resolve_media_path``; unresolvable images degrade to
     ``[imagen no disponible]``. 400 on traversal/invalid path, 404 on missing
-    ficha, 500 when the pandoc conversion fails (e.g. pandoc not installed).
+    ficha, 503 while the lazy pandoc download is preparing, 500 when the
+    pandoc conversion fails.
     """
     raw_parts = path.split("/")
     if (
@@ -14230,15 +14282,46 @@ def export_ficha_docx(
         raw = full.read_text(encoding="utf-8")
     except OSError as exc:
         raise HTTPException(status_code=500, detail=f"No se pudo leer la ficha: {exc}")
+    pandoc = _pandoc_for_export()
     try:
         data = _convert_markdown_to_docx(
             _strip_frontmatter(raw),
             resolve_image=lambda src: _resolve_media_for_export(mundo, src),
             resource_paths=_get_media_bases(mundo),
+            pandoc_path=pandoc,
         )
     except RuntimeError as exc:
         raise HTTPException(status_code=500, detail=str(exc))
     return _docx_file_response(data, f"{Path(path).stem}.docx")
+
+
+@app.get("/api/{mundo}/export/world.docx")
+def export_world_docx_route(mundo: str, lang: str = Query("es")):
+    """Export the whole world as one navigable .docx file.
+
+    Sections in fixed order Lore → Personajes → Referencias, one heading per
+    ficha and a clickable **Conexiones** block at the end of each ficha.
+    404 for an unknown world, 503 while the lazy pandoc download prepares,
+    500 when the conversion fails.
+    """
+    mundo_dir = _resolve_mundo_dir(mundo)
+    if mundo_dir is None:
+        raise HTTPException(status_code=404, detail="Mundo no encontrado")
+    pandoc = _pandoc_for_export()
+    try:
+        data = world_docx_export.export_world_docx(
+            mundo_dir,
+            mundo_dir.name,
+            pandoc=pandoc,
+            resolve_image=lambda src: _resolve_media_for_export(
+                mundo_dir.name, src
+            ),
+            resource_paths=_get_media_bases(mundo_dir.name),
+            language=lang,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    return _docx_file_response(data, f"{mundo_dir.name}.docx")
 
 
 @app.get("/api/ideas/{slug}/export/docx")
@@ -14259,11 +14342,13 @@ def export_idea_docx(slug: str, request: Request):
     except IdeaNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc))
     media_dir = bank._ideas_root / "media"
+    pandoc = _pandoc_for_export()
     try:
         data = _convert_markdown_to_docx(
             idea.body,
             resolve_image=lambda src: _resolve_idea_media(src, media_dir),
             resource_paths=[media_dir],
+            pandoc_path=pandoc,
         )
     except RuntimeError as exc:
         raise HTTPException(status_code=500, detail=str(exc))

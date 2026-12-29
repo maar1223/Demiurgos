@@ -16,6 +16,11 @@ import { ApiError } from "@/api/types";
 import type { WorldPackageInspectResponse } from "@/api/types";
 import { useWorlds } from "@/hooks/useWorlds";
 import {
+  exportWorldDocx,
+  getPandocStatus,
+  preparePandoc,
+} from "@/api/worldDocx";
+import {
   exportWorldPackage,
   importWorldPackage,
   inspectWorldPackage,
@@ -35,6 +40,12 @@ vi.mock("@/api/worldPackage", () => ({
   exportWorldPackage: vi.fn(),
   inspectWorldPackage: vi.fn(),
   importWorldPackage: vi.fn(),
+}));
+
+vi.mock("@/api/worldDocx", () => ({
+  preparePandoc: vi.fn(),
+  getPandocStatus: vi.fn(),
+  exportWorldDocx: vi.fn(),
 }));
 
 vi.mock("@/lib/downloadBlob", () => ({
@@ -179,6 +190,11 @@ describe("WorldImportExport hub", () => {
     (exportWorldPackage as Mock).mockReset();
     (inspectWorldPackage as Mock).mockReset();
     (importWorldPackage as Mock).mockReset();
+    (preparePandoc as Mock).mockReset();
+    (preparePandoc as Mock).mockResolvedValue({ state: "ready" });
+    (getPandocStatus as Mock).mockReset();
+    (getPandocStatus as Mock).mockResolvedValue({ state: "ready" });
+    (exportWorldDocx as Mock).mockReset();
     (downloadBlob as Mock).mockReset();
     mutate.mockReset();
   });
@@ -293,6 +309,102 @@ describe("WorldImportExport hub", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       tEs("worldPackage.export.error"),
     );
+    expect(downloadBlob).not.toHaveBeenCalled();
+  });
+
+  it("shows the Word document card and exports the world as a single docx", async () => {
+    const blob = new Blob(["docx-bytes"], {
+      type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    });
+    (exportWorldDocx as Mock).mockResolvedValue(blob);
+    const user = userEvent.setup();
+    renderHub();
+
+    expect(
+      await screen.findByRole("heading", {
+        name: "Documento del mundo (Word)",
+      }),
+    ).toBeInTheDocument();
+    expect(preparePandoc).toHaveBeenCalled();
+    const button = await screen.findByRole("button", {
+      name: "Exportar mundo a Word (.docx)",
+    });
+    await waitFor(() => expect(button).toBeEnabled());
+
+    await user.click(button);
+
+    expect(exportWorldDocx).toHaveBeenCalledWith("Actual", "es");
+    await waitFor(() =>
+      expect(downloadBlob).toHaveBeenCalledWith(blob, "Actual.docx"),
+    );
+  });
+
+  it("shows the preparing state while the converter downloads and enables the button when ready", async () => {
+    let resolveStatus!: (value: { state: "ready" }) => void;
+    (preparePandoc as Mock).mockResolvedValue({ state: "downloading" });
+    (getPandocStatus as Mock).mockReturnValue(
+      new Promise((resolve) => {
+        resolveStatus = resolve;
+      }),
+    );
+    renderHub();
+
+    const preparing = await screen.findByRole("button", {
+      name: "Preparando el conversor…",
+    });
+    expect(preparing).toBeDisabled();
+    expect(
+      screen.getByText(tEs("worldPackage.docx.preparingHelp")),
+    ).toBeInTheDocument();
+
+    resolveStatus({ state: "ready" });
+
+    await waitFor(
+      () =>
+        expect(
+          screen.getByRole("button", {
+            name: "Exportar mundo a Word (.docx)",
+          }),
+        ).toBeEnabled(),
+      { timeout: 3000 },
+    );
+  });
+
+  it("shows a retryable error when the converter cannot be prepared", async () => {
+    (preparePandoc as Mock)
+      .mockResolvedValueOnce({ state: "failed" })
+      .mockResolvedValueOnce({ state: "ready" });
+    const user = userEvent.setup();
+    renderHub();
+
+    expect(
+      await screen.findByText(tEs("worldPackage.docx.prepareError")),
+    ).toBeInTheDocument();
+    const button = screen.getByRole("button", {
+      name: "Exportar mundo a Word (.docx)",
+    });
+    expect(button).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: "Reintentar" }));
+
+    await waitFor(() => expect(button).toBeEnabled());
+    expect(preparePandoc).toHaveBeenCalledTimes(2);
+  });
+
+  it("surfaces a docx export failure without downloading", async () => {
+    (exportWorldDocx as Mock).mockRejectedValue(new Error("boom"));
+    const user = userEvent.setup();
+    renderHub();
+
+    const button = await screen.findByRole("button", {
+      name: "Exportar mundo a Word (.docx)",
+    });
+    await waitFor(() => expect(button).toBeEnabled());
+    await user.click(button);
+
+    expect(
+      await screen.findByText(tEs("worldPackage.docx.error")),
+    ).toBeInTheDocument();
     expect(downloadBlob).not.toHaveBeenCalled();
   });
 

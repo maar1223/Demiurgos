@@ -112,9 +112,9 @@ Demiurgos runs on your computer and opens at `http://127.0.0.1:8000`. There is n
 
 ## Today yes, today no, and what is under evaluation
 
-**Today yes.** Wiki and editor with history and trash; entity graph and Relationships and Canon; Word, PDF, Markdown and Notion importer; Demiurgos Assistant; guided character creation; World, Ideas and Tools workshops; idea capture through your own private Telegram bot; local vault; backup and restore; export of a single entry or idea to PDF; local AI providers (Ollama, LM Studio) or compatible remote ones; Spanish and English interface; light and dark themes.
+**Today yes.** Wiki and editor with history and trash; entity graph and Relationships and Canon; Word, PDF, Markdown and Notion importer; Demiurgos Assistant; guided character creation; World, Ideas and Tools workshops; idea capture through your own private Telegram bot; local vault; backup and restore; export of a single entry or idea to PDF and DOCX; export of a whole world to a single Word document (.docx) with internal links between entries; local AI providers (Ollama, LM Studio) or compatible remote ones; Spanish and English interface; light and dark themes.
 
-**Today no.** Multi-user collaboration; game-system-specific templates; exporting a whole world (a single entry does export to PDF); remote or VPS deployment; macOS (unsupported for now) and Linux musl / Alpine.
+**Today no.** Multi-user collaboration; game-system-specific templates; exporting a whole world to PDF; remote or VPS deployment; macOS (unsupported for now) and Linux musl / Alpine.
 
 **Under evaluation.** Importer performance with thousands of notes and resource consumption: there are no public measurements yet. Extensions are prioritized by community requests, with no committed dates.
 

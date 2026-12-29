@@ -33,6 +33,7 @@ for _p in (str(_WIKI), str(_SUITE)):
 
 import api_server  # noqa: E402
 import docx_export  # noqa: E402
+import pandoc_runtime  # noqa: E402
 from ideas_bank import IdeasBank  # noqa: E402
 
 
@@ -98,6 +99,10 @@ def _stub_pandoc(
     )
     monkeypatch.setattr(docx_export, "shutil", _FakeShutil("/usr/bin/pandoc"))
     monkeypatch.setattr(docx_export, "subprocess", _FakeSubprocess(run))
+    # Routes resolve pandoc through the lazy runtime; present in tests.
+    monkeypatch.setattr(
+        pandoc_runtime, "resolve_pandoc", lambda **_kwargs: Path("/usr/bin/pandoc")
+    )
     return run
 
 
@@ -322,6 +327,7 @@ def test_export_ficha_docx_happy_path(client, monkeypatch) -> None:
     )
     _assert_docx_response(response)
     assert 'filename="00_inicio.docx"' in response.headers["content-disposition"]
+    assert _pandoc_cmd(run)[0] == "/usr/bin/pandoc"
     markdown = _pandoc_input(run)
     # Frontmatter stripped — the pandoc input is body only.
     assert "type: criatura" not in markdown
@@ -370,13 +376,19 @@ def test_export_ficha_docx_not_found_404(client) -> None:
     assert response.status_code == 404
 
 
-def test_export_ficha_docx_pandoc_missing_500(client, monkeypatch) -> None:
-    monkeypatch.setattr(docx_export, "shutil", _FakeShutil(None))
+def test_export_ficha_docx_pandoc_missing_triggers_lazy_prepare_503(
+    client, monkeypatch
+) -> None:
+    prepare = Mock(return_value={"state": "downloading"})
+    monkeypatch.setattr(pandoc_runtime, "resolve_pandoc", lambda **_kwargs: None)
+    monkeypatch.setattr(pandoc_runtime, "prepare_pandoc", prepare)
     response = client.get(
         "/api/test_mundo/export/docx", params={"path": "lore/00_inicio.md"}
     )
-    assert response.status_code == 500
-    assert "pandoc" in response.json()["detail"]
+    assert response.status_code == 503
+    detail = response.json()["detail"]
+    assert "conversor" in detail
+    prepare.assert_called_once()
 
 
 # ---------------------------------------------------------------------------

@@ -2829,9 +2829,23 @@ export const messages = {
       "Lleva el mundo completo a otra instalación o tráelo de vuelta: fichas, imágenes, historial, papelera, relaciones y conflictos.",
     "worldPackage.path2.note":
       "Mundo nuevo · nunca sobrescribe el actual",
+    "worldPackage.path3.title": "Documento del mundo (Word)",
+    "worldPackage.path3.copy":
+      "Exporta el mundo completo a un solo archivo Word: secciones Lore, Personajes y Referencias, con un bloque de conexiones navegable al final de cada ficha.",
+    "worldPackage.path3.note": "Un solo documento · conexiones internas",
     "worldPackage.export.button": "Exportar este mundo (.zip)",
     "worldPackage.export.exporting": "Exportando…",
     "worldPackage.export.error": "No se pudo exportar el mundo.",
+    "worldPackage.docx.button": "Exportar mundo a Word (.docx)",
+    "worldPackage.docx.exporting": "Exportando…",
+    "worldPackage.docx.preparing": "Preparando el conversor…",
+    "worldPackage.docx.preparingHelp":
+      "La primera vez se descarga el conversor de documentos (unos 40 MB). Puedes seguir usando Demiurgos mientras termina.",
+    "worldPackage.docx.prepareError":
+      "No se pudo preparar el conversor de documentos. Revisa la conexión e inténtalo de nuevo.",
+    "worldPackage.docx.preparingError":
+      "El conversor de documentos se está preparando. Inténtalo de nuevo en unos instantes.",
+    "worldPackage.docx.error": "No se pudo exportar el mundo a Word.",
     "worldPackage.import.button": "Importar un mundo (.zip)",
     "worldPackage.import.fileAria": "Archivo del paquete de mundo (.zip)",
     "worldPackage.import.inspecting": "Revisando paquete…",
@@ -5742,9 +5756,23 @@ export const messages = {
       "Take the complete world to another installation or bring it back: fichas, images, history, trash, relations and conflicts.",
     "worldPackage.path2.note":
       "New world · never overwrites the current one",
+    "worldPackage.path3.title": "World document (Word)",
+    "worldPackage.path3.copy":
+      "Export the complete world to a single Word file: Lore, Characters and References sections, with a navigable connections block at the end of each ficha.",
+    "worldPackage.path3.note": "One document · internal links",
     "worldPackage.export.button": "Export this world (.zip)",
     "worldPackage.export.exporting": "Exporting…",
     "worldPackage.export.error": "Could not export the world.",
+    "worldPackage.docx.button": "Export world to Word (.docx)",
+    "worldPackage.docx.exporting": "Exporting…",
+    "worldPackage.docx.preparing": "Preparing the converter…",
+    "worldPackage.docx.preparingHelp":
+      "The first time, the document converter is downloaded (about 40 MB). You can keep using Demiurgos while it finishes.",
+    "worldPackage.docx.prepareError":
+      "Could not prepare the document converter. Check the connection and try again.",
+    "worldPackage.docx.preparingError":
+      "The document converter is being prepared. Try again in a moment.",
+    "worldPackage.docx.error": "Could not export the world to Word.",
     "worldPackage.import.button": "Import a world (.zip)",
     "worldPackage.import.fileAria": "World package file (.zip)",
     "worldPackage.import.inspecting": "Inspecting package…",
