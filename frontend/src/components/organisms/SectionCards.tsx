@@ -87,6 +87,7 @@ export function SectionCards({
   onCreateCommit,
   onCreateCancel,
 }: SectionCardsProps) {
+  const { t } = useAppLanguage();
   // S5: at most one ⋯ menu open at a time — a single path value.
   const [openMenuPath, setOpenMenuPath] = useState<string | null>(null);
 
@@ -256,7 +257,7 @@ export function SectionCards({
         {backgroundIsTarget && (
           <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-xl border-2 border-dashed border-action/60 bg-action/5">
             <span className="rounded-md bg-surface/80 px-3 py-1 text-small text-action">
-              Subir un nivel
+              {t("fileTree.upOneLevel")}
             </span>
           </div>
         )}

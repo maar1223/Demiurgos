@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import ts from "typescript";
 
 /**
  * Hardcoded user-visible literal guard (UI-REQ-2/UI-REQ-7 extension).
@@ -16,9 +17,9 @@ import { describe, expect, it } from "vitest";
  * filtered out, so a legitimate literal never fails the gate. Product content
  * (`skills/`, `mundos/`, `plantillas/`, `ideas/`) is never scanned.
  *
- * Known limitation (documented, not a silent hole): the scan is line-based, so
- * a JSX text node split across multiple source lines is not detected; multi-
- * line copy is normally wrapped in `t(...)` anyway.
+ * The scan uses the TypeScript AST: JSX text nodes (single- or multi-line)
+ * and literal user-facing attributes are inspected, so copy split across lines
+ * is caught too (frontend-hygiene WU-2).
  */
 
 const APP_SOURCE = import.meta.glob("/src/**/*.{ts,tsx}", {
@@ -51,6 +52,12 @@ const UI_WORDS = new Set([
   "group", "assistant", "model", "probe", "settings", "active", "new",
   "all", "none", "copy", "show", "hide", "back", "next", "continue",
   "retry", "reload", "worlds", "workshop",
+  // Expanded after the 2026 frontend audit (frontend-hygiene S4).
+  "archivos", "personajes", "referencias", "lore", "reintentar", "editando",
+  "guardado", "carpeta", "papelera", "ficha", "fichas", "revisar", "creación",
+  "cambios", "vista", "previa", "sección", "secciones", "válida", "válidas",
+  "válido", "volver", "inicio", "aprobar", "rechazar", "imagen", "imágenes",
+  "editar", "subir", "nivel", "continuar", "taller", "mundo", "cantidad",
 ]);
 
 /** Attribute names whose literal value is user-visible copy. */
@@ -104,33 +111,35 @@ interface Offender {
 
 function scanSource(file: string, content: string): Offender[] {
   const offenders: Offender[] = [];
-  const lines = content.split("\n");
-  let inBlockComment = false;
-  lines.forEach((line, index) => {
-    const stripped = line.trim();
-    if (stripped.startsWith("/*")) inBlockComment = true;
-    if (inBlockComment) {
-      if (stripped.includes("*/")) inBlockComment = false;
-      return;
-    }
-    if (stripped.startsWith("//") || stripped.startsWith("*")) return;
+  const sourceFile = ts.createSourceFile(
+    file,
+    content,
+    ts.ScriptTarget.Latest,
+    true,
+    file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+  );
 
-    for (const match of line.matchAll(/>\s*([^<>{}]{3,}?)\s*</g)) {
-      const text = match[1].trim();
-      if (isCopy(text) && looksUserFacing(text)) {
-        offenders.push({ file, line: index + 1, kind: "jsx", text });
+  const push = (node: ts.Node, kind: string, text: string) => {
+    const { line } = sourceFile.getLineAndCharacterOfPosition(
+      node.getStart(sourceFile),
+    );
+    offenders.push({ file, line: line + 1, kind, text });
+  };
+
+  const visit = (node: ts.Node) => {
+    if (ts.isJsxText(node)) {
+      const text = node.getText(sourceFile).replace(/\s+/g, " ").trim();
+      if (isCopy(text) && looksUserFacing(text)) push(node, "jsx", text);
+    } else if (ts.isJsxAttribute(node) && USER_FACING_ATTRS.includes(node.name.getText(sourceFile))) {
+      const init = node.initializer;
+      if (init && ts.isStringLiteral(init)) {
+        const text = init.text.trim();
+        if (isCopy(text) && looksUserFacing(text)) push(node, node.name.getText(sourceFile), text);
       }
     }
-    for (const attr of USER_FACING_ATTRS) {
-      const re = new RegExp(`${attr}="([^"]{3,})"`, "g");
-      for (const match of line.matchAll(re)) {
-        const text = match[1].trim();
-        if (isCopy(text) && looksUserFacing(text)) {
-          offenders.push({ file, line: index + 1, kind: attr, text });
-        }
-      }
-    }
-  });
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
   return offenders;
 }
 

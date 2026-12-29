@@ -86,7 +86,7 @@ export function SectionCard({
           fileCount > 0 ? "text-muted" : "text-action",
         )}
       >
-        {fileCount > 0 ? `${fileCount} archivos` : t("sectionCard.emptyHint")}
+        {fileCount > 0 ? t("common.fileCount", { count: fileCount }) : t("sectionCard.emptyHint")}
       </span>
     </button>
   );

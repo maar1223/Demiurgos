@@ -151,35 +151,30 @@ export function VisionSuggestionCard({
             size="sm"
             disabled={busy || decision === "approved"}
             onClick={() => onDecision(candidateId, suggestion.id, "approve")}
-            aria-label={`Aprobar imagen ${suggestion.id}`}
+            aria-label={t("importer.vision.approveAria", { id: suggestion.id })}
             data-testid={`suggestion-approve-${suggestion.id}`}
           >
             <Icon name="check" size={14} />
-            Aprobar
+            {t("importer.vision.approve")}
           </Button>
           <Button
             variant={decision === "rejected" ? "primary" : "ghost"}
             size="sm"
             disabled={busy || decision === "rejected"}
             onClick={() => onDecision(candidateId, suggestion.id, "reject")}
-            aria-label={`Rechazar imagen ${suggestion.id}`}
+            aria-label={t("importer.vision.rejectAria", { id: suggestion.id })}
             data-testid={`suggestion-reject-${suggestion.id}`}
           >
             <Icon name="close" size={14} />
-            Rechazar
+            {t("importer.vision.reject")}
           </Button>
         </div>
       </div>
       {decision === "approved" && (
-        <p className="text-xs text-muted">
-          Imagen aprobada — la descripción se usará como texto alternativo al
-          importar.
-        </p>
+        <p className="text-xs text-muted">{t("importer.vision.approved")}</p>
       )}
       {decision === "rejected" && (
-        <p className="text-xs text-muted">
-          Imagen rechazada — no se registrará en la galería.
-        </p>
+        <p className="text-xs text-muted">{t("importer.vision.rejected")}</p>
       )}
     </li>
   );

@@ -4,6 +4,7 @@ import { searchEntities } from "@/api/graph";
 import type { SearchResult } from "@/api/types";
 import { Icon } from "@/components/atoms/Icon";
 import { cn, encodePathSegment } from "@/lib/utils";
+import { useAppLanguage } from "@/hooks/useAppLanguage";
 
 // ---------------------------------------------------------------------------
 // Module-level cache — survives across re-renders within the same page load.
@@ -80,6 +81,7 @@ interface WikiLinkProps {
  * Concurrent requests for the same target are deduplicated via a pending map.
  */
 export function WikiLink({ name, label, mundo }: WikiLinkProps) {
+  const { t } = useAppLanguage();
   const display = label ?? name;
   const key = cacheKey(mundo, name);
   const cached = resolveCache.get(key) ?? null;
@@ -156,7 +158,7 @@ export function WikiLink({ name, label, mundo }: WikiLinkProps) {
   // --- Resolving state ---
   if (entry === null) {
     return (
-      <span className="text-muted" title={`Resolviendo "${display}"…`}>
+      <span className="text-muted" title={t("wikiLink.resolving", { name: display })}>
         {display}
       </span>
     );
@@ -190,10 +192,10 @@ export function WikiLink({ name, label, mundo }: WikiLinkProps) {
           "text-xs text-action no-underline",
           "hover:bg-surface-hover transition-colors",
         )}
-        title={`Crear entidad "${display}"`}
+        title={t("wikiLink.createTitle", { name: display })}
       >
         <Icon name="plus" size={10} />
-        Crear
+        {t("wikiLink.create")}
       </Link>
     </span>
   );

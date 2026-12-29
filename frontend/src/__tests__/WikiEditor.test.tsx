@@ -2456,7 +2456,7 @@ describe("WikiEditor", () => {
     // The lazy TTL purge (GET /papelera) removed 3 expired entries — the
     // panel surfaces the count through the editor's toast.
     expect(
-      await screen.findByText("3 expired entries auto-purged (30-day TTL)."),
+      await screen.findByText(tEs("wikiEditor.autoPurged", { count: 3 })),
     ).toBeInTheDocument();
   });
 

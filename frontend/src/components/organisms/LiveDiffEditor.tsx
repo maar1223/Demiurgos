@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import { diffLines, splitLines, mergeChangedRows, type DiffRow } from "@/lib/diff";
+import { useAppLanguage } from "@/hooks/useAppLanguage";
 
 /**
  * Single grid template shared by the header row and every diff row, so the
@@ -229,6 +230,7 @@ function EditableCell({
  */
 export const LiveDiffEditor = forwardRef<LiveDiffEditorHandle, LiveDiffEditorProps>(
   function LiveDiffEditor({ original, value, onChange }, ref) {
+    const { t } = useAppLanguage();
     const rows = useMemo(
       () => mergeChangedRows(diffLines(splitLines(original), splitLines(value))),
       [original, value],
@@ -404,7 +406,7 @@ export const LiveDiffEditor = forwardRef<LiveDiffEditorHandle, LiveDiffEditorPro
             >
               <PencilIcon className="h-3.5 w-3.5 shrink-0 text-action" />
               <span className="min-w-0 overflow-hidden text-ellipsis">
-                Editado · haz clic y escribe
+                {t("diff.editHint")}
               </span>
             </div>
             <div aria-hidden="true" className="min-w-12 bg-surface-raised" />
@@ -412,7 +414,7 @@ export const LiveDiffEditor = forwardRef<LiveDiffEditorHandle, LiveDiffEditorPro
 
           {rows.length === 0 ? (
             <div className="px-4 py-8 text-center text-small text-muted">
-              Sin diferencias
+              {t("diff.noDifferences")}
             </div>
           ) : (
             visibleItems.map((item) =>
@@ -425,16 +427,16 @@ export const LiveDiffEditor = forwardRef<LiveDiffEditorHandle, LiveDiffEditorPro
                   key={`same-run-${item.start}`}
                   onClick={() => expandRun(item.start)}
                   aria-expanded={false}
-                  aria-label={`Mostrar ${item.length} líneas sin cambios`}
+                  aria-label={t("diff.showUnchangedAria", { count: item.length })}
                   className={`grid w-full cursor-pointer font-mono text-small text-left ${GRID_TEMPLATE} transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/50`}
                 >
                   <div className="min-w-12 select-none bg-diff-gutter px-2 py-0.5 text-right text-muted" />
                   <div className="min-w-0 whitespace-pre-wrap overflow-wrap-anywhere border-l-2 border-transparent px-3 py-1 text-muted">
-                    ··· {item.length} líneas sin cambios ···
+                    {t("diff.band", { count: item.length })}
                   </div>
                   <div aria-hidden="true" className="bg-edge" />
                   <div className="min-w-0 whitespace-pre-wrap overflow-wrap-anywhere border-l-2 border-transparent px-3 py-1 text-muted">
-                    ··· {item.length} líneas sin cambios ···
+                    {t("diff.band", { count: item.length })}
                   </div>
                   <div className="min-w-12 select-none bg-surface-raised px-2 py-0.5 text-right text-muted" />
                 </button>

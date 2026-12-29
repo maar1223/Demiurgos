@@ -47,6 +47,7 @@ export default function WikiHome() {
 
   return (
     <WikiHomeLayout>
+      <h1 className="sr-only">{t("wikiHome.heading")}</h1>
       {isLoading && (
         <div className="col-span-full flex items-center justify-center py-24">
           <Spinner size="lg" />

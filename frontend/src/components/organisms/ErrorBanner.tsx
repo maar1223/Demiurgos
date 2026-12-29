@@ -1,5 +1,6 @@
 import { Icon } from "@/components/atoms/Icon";
 import { Button } from "@/components/atoms/Button";
+import { useAppLanguage } from "@/hooks/useAppLanguage";
 
 interface ErrorBannerProps {
   message: string;
@@ -11,6 +12,7 @@ interface ErrorBannerProps {
  * Error banner with message and optional retry button.
  */
 export function ErrorBanner({ message, onRetry, className }: ErrorBannerProps) {
+  const { t } = useAppLanguage();
   return (
     <div
       className={`flex items-start gap-3 rounded-lg border border-status-error/30 bg-status-error/10 p-4 ${className ?? ""}`}
@@ -24,7 +26,7 @@ export function ErrorBanner({ message, onRetry, className }: ErrorBannerProps) {
       </div>
       {onRetry && (
         <Button variant="ghost" size="sm" onClick={onRetry}>
-          Reintentar
+          {t("common.retry")}
         </Button>
       )}
     </div>

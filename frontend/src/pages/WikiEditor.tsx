@@ -858,12 +858,15 @@ export default function WikiEditor() {
    * result (GET /papelera) surfaces as a toast, mirroring the move-success
    * pattern. Stable so the panel's fetch effect is not re-triggered.
    */
-  const handleTtlPurged = useCallback((count: number) => {
-    setToast({
-      message: `${count} expired entries auto-purged (30-day TTL).`,
-      kind: "success",
-    });
-  }, []);
+  const handleTtlPurged = useCallback(
+    (count: number) => {
+      setToast({
+        message: t("wikiEditor.autoPurged", { count }),
+        kind: "success",
+      });
+    },
+    [t],
+  );
 
   // Auto-clear the "Guardado ✓" feedback after a short delay
   useEffect(() => {
@@ -1294,15 +1297,15 @@ export default function WikiEditor() {
             <Icon name="error" size={32} />
           </div>
           <h2 className="font-heading text-h3 text-primary">
-            Sección no válida
+            {t("wikiEditor.invalidSection")}
           </h2>
           <p className="text-body text-muted">
-            Secciones válidas:{" "}
+            {t("wikiEditor.validSections")}{" "}
             {VALID_SECTIONS.map((s) => `"${s}"`).join(", ")}
           </p>
           <Button variant="secondary" onClick={() => navigate("/wiki")}>
             <Icon name="chevron-left" size={16} />
-            Volver al inicio
+            {t("common.backHome")}
           </Button>
         </div>
       </EditorLayout>
@@ -1377,6 +1380,11 @@ export default function WikiEditor() {
       assistantBusy={assistantBusy}
       focusMode={focusMode}
     >
+      <h1 className="sr-only">
+        {t("wikiEditor.heading", {
+          section: t(SECTION_LABELS[section as Section]),
+        })}
+      </h1>
       {/* Unified file bar — always visible so navigation never disappears:
           file name + badges (left), breadcrumb chips (middle), actions (right) */}
       <div className="sticky top-0 z-10 mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-edge bg-surface-raised px-4 py-2">
@@ -1407,12 +1415,12 @@ export default function WikiEditor() {
             {file.name}
             {isEditing && !activeFragment && (
               <span className="ml-2 rounded bg-action/10 px-2 py-0.5 text-xs text-action">
-                Editando
+                {t("wikiEditor.editing")}
               </span>
             )}
             {saveSuccess && (
               <span className="ml-2 rounded bg-status-success/10 px-2 py-0.5 text-xs text-status-success">
-                Guardado ✓
+                {t("wikiEditor.saved")}
               </span>
             )}
           </span>
@@ -1449,7 +1457,7 @@ export default function WikiEditor() {
                 }
               >
                 <Icon name="file" size={14} />
-                Nuevo archivo
+                {t("wikiEditor.newFile")}
               </Button>
               <Button
                 variant="ghost"
@@ -1462,7 +1470,7 @@ export default function WikiEditor() {
                 }
               >
                 <Icon name="folder" size={14} />
-                Nueva carpeta
+                {t("wikiEditor.newFolder")}
               </Button>
               {/* Papelera — restore / purge / empty of deleted entries.
                   Trash management is world-scoped; visible only in the
@@ -1474,7 +1482,7 @@ export default function WikiEditor() {
                 onClick={() => setTrashOpen(true)}
               >
                 <Icon name="trash" size={14} />
-                Papelera
+                {t("trash.title")}
               </Button>
             </>
           )}
@@ -1539,7 +1547,7 @@ export default function WikiEditor() {
                   >
                     <span className="flex items-center gap-2">
                       <Icon name="file" size={14} className="shrink-0 text-muted" />
-                      Exportar Ficha a PDF
+                      {t("exportPdf.title")}
                     </span>
                   </button>
                   <button
@@ -1553,7 +1561,7 @@ export default function WikiEditor() {
                   >
                     <span className="flex items-center gap-2">
                       <Icon name="file" size={14} className="shrink-0 text-muted" />
-                      Exportar Ficha a DOCX
+                      {t("wikiEditor.exportDocx")}
                     </span>
                   </button>
                   <button
@@ -1581,7 +1589,7 @@ export default function WikiEditor() {
                   >
                     <span className="flex items-center gap-2">
                       <Icon name="trash" size={14} className="shrink-0 text-muted" />
-                      Eliminar Ficha
+                      {t("wikiEditor.deleteFicha")}
                     </span>
                   </button>
                 </div>
@@ -1591,8 +1599,16 @@ export default function WikiEditor() {
           <button
             type="button"
             onClick={() => setFocusMode((prev) => !prev)}
-            title={focusMode ? "Restaurar paneles laterales" : "Modo foco: ocultar paneles"}
-            aria-label={focusMode ? "Restaurar paneles laterales" : "Modo foco: ocultar paneles"}
+            title={
+              focusMode
+                ? t("wikiEditor.restorePanels")
+                : t("wikiEditor.focusMode")
+            }
+            aria-label={
+              focusMode
+                ? t("wikiEditor.restorePanels")
+                : t("wikiEditor.focusMode")
+            }
             aria-pressed={focusMode}
             className="flex h-8 w-8 items-center justify-center rounded-md border border-edge bg-surface text-muted transition-colors hover:border-action/40 hover:text-primary"
           >
@@ -1612,7 +1628,7 @@ export default function WikiEditor() {
                   onClick={handleSave}
                   disabled={isSaving}
                 >
-                  Revisar creación
+                  {t("wikiEditor.reviewCreate")}
                 </Button>
               )}
               <Button
@@ -1621,7 +1637,7 @@ export default function WikiEditor() {
                 onClick={handleToggleEdit}
                 disabled={isSaving}
               >
-                Cancelar
+                {t("common.cancel")}
               </Button>
             </>
           )}
@@ -1635,7 +1651,7 @@ export default function WikiEditor() {
                   onClick={() => setShowPicker(true)}
                 >
                   <Icon name="image" size={14} />
-                  Imagen
+                  {t("common.image")}
                 </Button>
                 <Button
                   variant="ghost"
@@ -1644,7 +1660,7 @@ export default function WikiEditor() {
                   disabled={isSaving}
                 >
                   <Icon name="close" size={14} />
-                  Cancelar
+                  {t("common.cancel")}
                 </Button>
                 {hasChanges && (
                   <>
@@ -1654,7 +1670,7 @@ export default function WikiEditor() {
                       onClick={handleSave}
                     >
                       <Icon name="diff" size={14} />
-                      Vista previa
+                      {t("common.preview")}
                     </Button>
                     {!previewOpen && (
                       <Button
@@ -1664,7 +1680,7 @@ export default function WikiEditor() {
                         disabled={isSaving}
                       >
                         <Icon name="save" size={14} />
-                        Revisar cambios
+                        {t("wikiEditor.reviewChanges")}
                       </Button>
                     )}
                   </>
@@ -1678,7 +1694,7 @@ export default function WikiEditor() {
                   onClick={() => setShowImportModal(true)}
                 >
                   <Icon name="upload" size={14} />
-                  Importar Imagen
+                  {t("importImage.title")}
                 </Button>
                 <Button
                   variant="secondary"
@@ -1686,7 +1702,7 @@ export default function WikiEditor() {
                   onClick={handleToggleEdit}
                 >
                   <Icon name="edit" size={14} />
-                  Editar
+                  {t("common.edit")}
                 </Button>
               </>
             )}
