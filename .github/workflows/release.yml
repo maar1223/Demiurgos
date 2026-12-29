@@ -1024,6 +1024,30 @@ jobs:
                           windows: (.artifacts["windows-amd64"].sha256 // "")}
           ' version-*.json > channel/version.json
           echo "channel tree:"; find channel -maxdepth 2 -type f | sort
+      - name: Verify the signing key matches the published trust anchors (S5b)
+        env:
+          MINISIGN_PUBKEY: ${{ secrets.MINISIGN_PUBKEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${MINISIGN_PUBKEY:-}" ]; then
+            echo "FAIL: secrets.MINISIGN_PUBKEY is not set."
+            exit 1
+          fi
+          secret="$(printf '%s\n' "$MINISIGN_PUBKEY" | tail -n1)"
+          embedded="$(sed -n 's/^DEFAULT_MINISIGN_PUBKEY="\(RW[^"]*\)".*/\1/p' install.sh | head -n1)"
+          readme_pub="$(grep -m1 '^RW[0-9A-Za-z+/=]*$' README.md || true)"
+          for anchor in "$embedded" "$readme_pub"; do
+            if [ -z "$anchor" ]; then
+              echo "FAIL: a published trust anchor is missing (install.sh DEFAULT_MINISIGN_PUBKEY or README.md)."
+              exit 1
+            fi
+            if [ "$anchor" != "$secret" ]; then
+              echo "FAIL: the MINISIGN_PUBKEY secret does not match a published trust anchor."
+              echo "       Rotate the key and the published anchors together (docs/install/PUBLIC_CHANNEL_RUNBOOK.md step 4)."
+              exit 1
+            fi
+          done
+          echo "signing key matches the published trust anchors"
       - name: Sign the channel manifest (minisign; Author-owned key, S5b)
         env:
           MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
