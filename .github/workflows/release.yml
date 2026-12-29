@@ -1086,6 +1086,7 @@ jobs:
             exit 1
           fi
           keyfile="$RUNNER_TEMP/minisign-installers.key"
+          trap 'rm -f "$keyfile"' EXIT
           umask 077
           printf '%s\n' "$MINISIGN_SECRET_KEY" > "$keyfile"
           sign_file() {  # file
@@ -1100,7 +1101,6 @@ jobs:
           for cell in linux-x86_64 linux-aarch64; do
             sign_file "installer-linux/Demiurgos-Instalador-${core}-${cell}.run"
           done
-          rm -f "$keyfile"
           # fail-closed self-check: every installer the release will carry must
           # verify with the public key before its .minisig may be published.
           pubkey="$(printf '%s\n' "$MINISIGN_PUBKEY" | tail -n1)"
