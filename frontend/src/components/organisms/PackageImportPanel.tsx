@@ -126,6 +126,8 @@ export interface PackageImportPanelProps {
   currentWorld?: string | null;
   /** Visible trigger label (hub vs. onboarding wording). */
   triggerLabel: string;
+  /** Accessible name for the trigger when the visible label is only the verb. */
+  triggerAriaLabel?: string;
   /** Called with the created world name when the user opens it. */
   onOpenImported: (name: string) => void;
   /** Called once the server creates the world (before opening it). */
@@ -133,8 +135,8 @@ export interface PackageImportPanelProps {
   /** Onboarding navigates straight to the new world on success; the hub
    *  keeps a success state with an explicit "Abrir mundo importado" action. */
   autoOpenOnSuccess?: boolean;
-  /** Hub layout: render the trigger button as a grid item beside the export
-   *  button, while the review/success sections span the full row. */
+  /** Hub layout: render the panel contents where they are placed (no outer
+   *  wrapper), so the review/success sections inherit the host cell width. */
   inlineTrigger?: boolean;
 }
 
@@ -148,6 +150,7 @@ export function PackageImportPanel({
   existingWorldNames,
   currentWorld,
   triggerLabel,
+  triggerAriaLabel,
   onOpenImported,
   onImported,
   autoOpenOnSuccess = false,
@@ -277,10 +280,11 @@ export function PackageImportPanel({
             type="button"
             variant="secondary"
             className={inlineTrigger ? "w-full" : undefined}
+            aria-label={triggerAriaLabel}
             onClick={() => inputRef.current?.click()}
             disabled={inspecting || importing}
           >
-            <Icon name="upload" size={16} />
+            {!inlineTrigger && <Icon name="upload" size={16} />}
             {triggerLabel}
           </Button>
         </div>

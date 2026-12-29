@@ -203,7 +203,7 @@ describe("WorldImportExport hub", () => {
     vi.clearAllMocks();
   });
 
-  it("shows the heading, world badge, back link and both paths", () => {
+  it("shows the two artifact columns and the four actions with the world badge and back link", () => {
     renderHub();
 
     expect(
@@ -215,56 +215,73 @@ describe("WorldImportExport hub", () => {
     ).toHaveAttribute("href", "/wiki/Actual");
 
     expect(
-      screen.getByRole("heading", { name: "Importar contenido" }),
+      screen.getByRole("heading", { name: "Documentos" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("heading", { name: "Paquete de mundo (.zip)" }),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Importar contenido" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Exportar documento (.docx)" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Importar mundo" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Exportar paquete (.zip)" }),
+    ).toBeInTheDocument();
 
     expect(
-      screen.getByText(
-        "Suma fichas desde Word, PDF, Markdown o Notion. Se analiza en solo lectura y tú apruebas antes de escribir.",
-      ),
+      screen.getByText("Fichas desde Word, PDF, Markdown o Notion"),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("En este mundo · con tu aprobación"),
+      screen.getByText("El mundo entero en un Word navegable"),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(
-        "Lleva el mundo completo a otra instalación o tráelo de vuelta: fichas, imágenes, historial, papelera, relaciones y conflictos.",
-      ),
+      screen.getByText("Crea un mundo nuevo desde un paquete .zip"),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(
-        "Mundo nuevo · nunca sobrescribe el actual",
-      ),
+      screen.getByText("Copia fiel: fichas, imágenes e historial"),
     ).toBeInTheDocument();
 
     expect(
       screen.getByRole("button", { name: "Importar contenido" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Exportar este mundo (.zip)" }),
+      screen.getByRole("button", { name: "Exportar documento (.docx)" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Importar un mundo (.zip)" }),
+      screen.getByRole("button", { name: "Importar mundo (.zip)" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Exportar paquete (.zip)" }),
     ).toBeInTheDocument();
   });
 
-  it("keeps the three path actions at equal visual weight", async () => {
+  it("keeps the four hub actions at equal visual weight", async () => {
     renderHub();
 
     const importButton = screen.getByRole("button", {
       name: "Importar contenido",
     });
     const packageButton = screen.getByRole("button", {
-      name: "Exportar este mundo (.zip)",
+      name: "Exportar paquete (.zip)",
+    });
+    const importPackageButton = screen.getByRole("button", {
+      name: "Importar mundo (.zip)",
     });
     const wordButton = await screen.findByRole("button", {
-      name: "Exportar mundo a Word (.docx)",
+      name: "Exportar documento (.docx)",
     });
 
-    for (const button of [importButton, packageButton, wordButton]) {
+    for (const button of [
+      importButton,
+      packageButton,
+      importPackageButton,
+      wordButton,
+    ]) {
       expect(button.className).toContain("bg-surface-raised");
       expect(button.className).not.toContain("bg-action");
     }
@@ -293,7 +310,7 @@ describe("WorldImportExport hub", () => {
     renderHub();
 
     await user.click(
-      screen.getByRole("button", { name: "Exportar este mundo (.zip)" }),
+      screen.getByRole("button", { name: "Exportar paquete (.zip)" }),
     );
 
     expect(exportWorldPackage).toHaveBeenCalledWith("Actual");
@@ -311,7 +328,7 @@ describe("WorldImportExport hub", () => {
     );
     expect(
       await screen.findByRole("button", {
-        name: "Exportar este mundo (.zip)",
+        name: "Exportar paquete (.zip)",
       }),
     ).toBeEnabled();
   });
@@ -322,7 +339,7 @@ describe("WorldImportExport hub", () => {
     renderHub();
 
     await user.click(
-      screen.getByRole("button", { name: "Exportar este mundo (.zip)" }),
+      screen.getByRole("button", { name: "Exportar paquete (.zip)" }),
     );
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -331,7 +348,7 @@ describe("WorldImportExport hub", () => {
     expect(downloadBlob).not.toHaveBeenCalled();
   });
 
-  it("shows the Word document card and exports the world as a single docx", async () => {
+  it("shows the Documentos column Word export and exports the world as a single docx", async () => {
     const blob = new Blob(["docx-bytes"], {
       type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     });
@@ -341,12 +358,12 @@ describe("WorldImportExport hub", () => {
 
     expect(
       await screen.findByRole("heading", {
-        name: "Documento del mundo (Word)",
+        name: "Exportar documento (.docx)",
       }),
     ).toBeInTheDocument();
     expect(preparePandoc).toHaveBeenCalled();
     const button = await screen.findByRole("button", {
-      name: "Exportar mundo a Word (.docx)",
+      name: "Exportar documento (.docx)",
     });
     await waitFor(() => expect(button).toBeEnabled());
 
@@ -382,7 +399,7 @@ describe("WorldImportExport hub", () => {
       () =>
         expect(
           screen.getByRole("button", {
-            name: "Exportar mundo a Word (.docx)",
+            name: "Exportar documento (.docx)",
           }),
         ).toBeEnabled(),
       { timeout: 3000 },
@@ -400,7 +417,7 @@ describe("WorldImportExport hub", () => {
       await screen.findByText(tEs("worldPackage.docx.prepareError")),
     ).toBeInTheDocument();
     const button = screen.getByRole("button", {
-      name: "Exportar mundo a Word (.docx)",
+      name: "Exportar documento (.docx)",
     });
     expect(button).toBeDisabled();
 
@@ -416,7 +433,7 @@ describe("WorldImportExport hub", () => {
     renderHub();
 
     const button = await screen.findByRole("button", {
-      name: "Exportar mundo a Word (.docx)",
+      name: "Exportar documento (.docx)",
     });
     await waitFor(() => expect(button).toBeEnabled());
     await user.click(button);

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ApiError } from "@/api/types";
 import {
@@ -10,7 +10,7 @@ import {
 import { exportWorldPackage } from "@/api/worldPackage";
 import { Badge } from "@/components/atoms/Badge";
 import { Button } from "@/components/atoms/Button";
-import { Icon } from "@/components/atoms/Icon";
+import { Icon, type IconName } from "@/components/atoms/Icon";
 import { Spinner } from "@/components/atoms/Spinner";
 import { EmptyState } from "@/components/organisms/EmptyState";
 import { ErrorBanner } from "@/components/organisms/ErrorBanner";
@@ -38,15 +38,60 @@ function docxErrorMessage(cause: unknown, t: TFunction): string {
 }
 
 /**
- * World import/export hub (`/wiki/:mundo/import-export`) — the single in-app
- * entry for the world-scoped processes:
+ * One matrix cell: direction icon, action title, one-line descriptor and the
+ * action itself. Every cell of the import/export matrix has the same weight,
+ * so no action reads as more important than another.
+ */
+function ActionTile({
+  icon,
+  direction,
+  title,
+  copy,
+  children,
+}: {
+  /** Artifact the cell works with (document vs. package). */
+  icon: IconName;
+  /** Direction of the action: enters Demiurgos (`in`) or leaves it (`out`). */
+  direction: "in" | "out";
+  title: string;
+  copy: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex flex-1 flex-col rounded-xl border border-edge bg-surface-raised p-5">
+      <div className="flex items-start gap-3">
+        <span
+          aria-hidden
+          className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-action/10 text-action"
+        >
+          <Icon name={icon} size={18} />
+          <span className="absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full border border-edge bg-surface-raised text-action">
+            <Icon name={direction === "in" ? "upload" : "download"} size={10} />
+          </span>
+        </span>
+        <div className="min-w-0">
+          <h3 className="font-heading text-body text-primary">{title}</h3>
+          <p className="mt-1 text-small text-muted">{copy}</p>
+        </div>
+      </div>
+      <div className="mt-4 flex flex-1 flex-col justify-end">
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * World import/export hub (`/wiki/:mundo/import-export`) — a 2x2 matrix of
+ * equal-weight actions: columns group by artifact family (documentos vs.
+ * paquete de mundo), rows by direction (importar above, exportar below).
  *
- * 1. Importar contenido — the existing analyze → review → approve importer.
- * 2. Paquete de mundo (.zip) — export the complete world, or import a package
- *    as a NEW world (never overwriting the current one).
- * 3. Documento del mundo (Word) — one navigable `.docx` of the complete world
- *    (world-docx-export). Opening the hub requests the lazy pandoc converter
- *    download in the background and polls until it is ready.
+ * - Documentos: import content (analyze → review → approve) and export the
+ *   world as one navigable `.docx` (world-docx-export). Opening the hub
+ *   requests the lazy pandoc converter download in the background and polls
+ *   until it is ready.
+ * - Paquete de mundo (.zip): import a package as a NEW world (never
+ *   overwriting the current one) and export the world as a faithful copy.
  */
 export default function WorldImportExport() {
   const { t, language } = useAppLanguage();
@@ -178,191 +223,153 @@ export default function WorldImportExport() {
                 {t("importer.worldBadge", { mundo })}
               </Badge>
             </div>
-            <p className="mt-2 text-body text-muted">
-              {t("worldPackage.hub.subtitle")}
-            </p>
           </div>
 
-          <div className="col-span-full grid grid-cols-1 gap-4 tablet:grid-cols-2 desktop:grid-cols-3">
-            <section className="flex flex-col rounded-xl border border-edge bg-surface-raised p-5">
-              <div className="flex items-start gap-3">
-                <span
-                  aria-hidden
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-action/10 text-action"
+          <div className="col-span-full grid grid-cols-1 gap-6 tablet:grid-cols-2 desktop:grid-cols-2">
+            <section
+              aria-labelledby="world-documents-group"
+              className="flex flex-col"
+            >
+              <h2
+                id="world-documents-group"
+                className="text-xs font-medium uppercase tracking-wide text-muted"
+              >
+                {t("worldPackage.documents.groupTitle")}
+              </h2>
+              <div className="mt-3 flex flex-1 flex-col gap-3">
+                <ActionTile
+                  icon="file"
+                  direction="in"
+                  title={t("worldPackage.content.title")}
+                  copy={t("worldPackage.content.copy")}
                 >
-                  <Icon name="upload" size={18} />
-                </span>
-                <div className="min-w-0">
-                  <h2 className="font-heading text-h4 text-primary">
-                    {t("worldPackage.path1.title")}
-                  </h2>
-                  <p className="mt-2 text-small text-muted">
-                    {t("worldPackage.path1.copy")}
-                  </p>
-                </div>
-              </div>
-              <div className="mt-3">
-                <Badge
-                  variant="default"
-                  className="border-edge bg-surface text-muted"
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="w-full"
+                    aria-label={t("worldPackage.content.buttonAria")}
+                    onClick={() =>
+                      navigate(`/wiki/${encodeURIComponent(mundo)}/importer`)
+                    }
+                  >
+                    {t("worldPackage.content.button")}
+                  </Button>
+                </ActionTile>
+
+                <ActionTile
+                  icon="file"
+                  direction="out"
+                  title={t("worldPackage.docx.title")}
+                  copy={t("worldPackage.docx.copy")}
                 >
-                  {t("worldPackage.path1.note")}
-                </Badge>
-              </div>
-              <div className="mt-5 flex flex-1 items-end border-t border-edge pt-4">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="w-full"
-                  onClick={() =>
-                    navigate(
-                      `/wiki/${encodeURIComponent(mundo)}/importer`,
-                    )
-                  }
-                >
-                  <Icon name="upload" size={16} />
-                  {t("worldPackage.path1.button")}
-                </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="w-full"
+                    onClick={() => void handleExportDocx()}
+                    disabled={docxExporting || pandocState !== "ready"}
+                    aria-busy={
+                      docxExporting || pandocState === "downloading"
+                    }
+                    aria-label={
+                      docxExporting || pandocState === "downloading"
+                        ? undefined
+                        : t("worldPackage.docx.buttonAria")
+                    }
+                  >
+                    {docxExporting && <Spinner size="sm" />}
+                    {docxExporting
+                      ? t("worldPackage.docx.exporting")
+                      : pandocState === "downloading"
+                        ? t("worldPackage.docx.preparing")
+                        : t("worldPackage.docx.button")}
+                  </Button>
+
+                  {pandocState === "downloading" && (
+                    <p role="status" className="mt-3 text-small text-muted">
+                      {t("worldPackage.docx.preparingHelp")}
+                    </p>
+                  )}
+
+                  {pandocState === "failed" && (
+                    <ErrorBanner
+                      className="mt-3"
+                      message={t("worldPackage.docx.prepareError")}
+                      onRetry={() => setPrepareAttempt((value) => value + 1)}
+                    />
+                  )}
+
+                  {docxError && (
+                    <ErrorBanner
+                      className="mt-3"
+                      message={docxError}
+                      onRetry={() => void handleExportDocx()}
+                    />
+                  )}
+                </ActionTile>
               </div>
             </section>
 
-            <section className="flex flex-col rounded-xl border border-edge bg-surface-raised p-5">
-              <div className="flex items-start gap-3">
-                <span
-                  aria-hidden
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-action/10 text-action"
+            <section
+              aria-labelledby="world-package-group"
+              className="flex flex-col"
+            >
+              <h2
+                id="world-package-group"
+                className="text-xs font-medium uppercase tracking-wide text-muted"
+              >
+                {t("worldPackage.package.groupTitle")}
+              </h2>
+              <div className="mt-3 flex flex-1 flex-col gap-3">
+                <ActionTile
+                  icon="package"
+                  direction="in"
+                  title={t("worldPackage.import.title")}
+                  copy={t("worldPackage.import.copy")}
                 >
-                  <Icon name="package" size={18} />
-                </span>
-                <div className="min-w-0">
-                  <h2 className="font-heading text-h4 text-primary">
-                    {t("worldPackage.path2.title")}
-                  </h2>
-                  <p className="mt-2 text-small text-muted">
-                    {t("worldPackage.path2.copy")}
-                  </p>
-                </div>
-              </div>
-              <div className="mt-3">
-                <Badge
-                  variant="default"
-                  className="border-edge bg-surface text-muted"
-                >
-                  {t("worldPackage.path2.note")}
-                </Badge>
-              </div>
+                  <PackageImportPanel
+                    inlineTrigger
+                    existingWorldNames={worlds.map((candidate) => candidate.name)}
+                    currentWorld={mundo}
+                    triggerLabel={t("worldPackage.import.button")}
+                    triggerAriaLabel={t("worldPackage.import.buttonAria")}
+                    onImported={() => {
+                      void mutate();
+                    }}
+                    onOpenImported={handleOpenImported}
+                  />
+                </ActionTile>
 
-              <div className="mt-5 flex flex-1 flex-col justify-end border-t border-edge pt-4">
-                <div className="grid grid-cols-1 gap-3 desktop:grid-cols-2">
+                <ActionTile
+                  icon="package"
+                  direction="out"
+                  title={t("worldPackage.export.title")}
+                  copy={t("worldPackage.export.copy")}
+                >
                   <Button
                     type="button"
                     variant="secondary"
                     className="w-full"
                     onClick={() => void handleExport()}
                     disabled={exporting}
+                    aria-label={
+                      exporting ? undefined : t("worldPackage.export.buttonAria")
+                    }
                   >
-                    {exporting ? (
-                      <Spinner size="sm" />
-                    ) : (
-                      <Icon name="download" size={16} />
-                    )}
+                    {exporting && <Spinner size="sm" />}
                     {exporting
                       ? t("worldPackage.export.exporting")
                       : t("worldPackage.export.button")}
                   </Button>
 
-                  <PackageImportPanel
-                    inlineTrigger
-                    existingWorldNames={worlds.map((candidate) => candidate.name)}
-                    currentWorld={mundo}
-                    triggerLabel={t("worldPackage.import.button")}
-                    onImported={() => {
-                      void mutate();
-                    }}
-                    onOpenImported={handleOpenImported}
-                  />
-                </div>
-
-                {exportError && (
-                  <ErrorBanner
-                    className="mt-3"
-                    message={exportError}
-                    onRetry={() => void handleExport()}
-                  />
-                )}
-              </div>
-            </section>
-
-            <section className="flex flex-col rounded-xl border border-edge bg-surface-raised p-5">
-              <div className="flex items-start gap-3">
-                <span
-                  aria-hidden
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-action/10 text-action"
-                >
-                  <Icon name="file" size={18} />
-                </span>
-                <div className="min-w-0">
-                  <h2 className="font-heading text-h4 text-primary">
-                    {t("worldPackage.path3.title")}
-                  </h2>
-                  <p className="mt-2 text-small text-muted">
-                    {t("worldPackage.path3.copy")}
-                  </p>
-                </div>
-              </div>
-              <div className="mt-3">
-                <Badge
-                  variant="default"
-                  className="border-edge bg-surface text-muted"
-                >
-                  {t("worldPackage.path3.note")}
-                </Badge>
-              </div>
-
-              <div className="mt-5 flex flex-1 flex-col justify-end border-t border-edge pt-4">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="w-full"
-                  onClick={() => void handleExportDocx()}
-                  disabled={docxExporting || pandocState !== "ready"}
-                  aria-busy={
-                    docxExporting || pandocState === "downloading"
-                  }
-                >
-                  {docxExporting ? (
-                    <Spinner size="sm" />
-                  ) : (
-                    <Icon name="download" size={16} />
+                  {exportError && (
+                    <ErrorBanner
+                      className="mt-3"
+                      message={exportError}
+                      onRetry={() => void handleExport()}
+                    />
                   )}
-                  {docxExporting
-                    ? t("worldPackage.docx.exporting")
-                    : pandocState === "downloading"
-                      ? t("worldPackage.docx.preparing")
-                      : t("worldPackage.docx.button")}
-                </Button>
-
-                {pandocState === "downloading" && (
-                  <p role="status" className="mt-3 text-small text-muted">
-                    {t("worldPackage.docx.preparingHelp")}
-                  </p>
-                )}
-
-                {pandocState === "failed" && (
-                  <ErrorBanner
-                    className="mt-3"
-                    message={t("worldPackage.docx.prepareError")}
-                    onRetry={() => setPrepareAttempt((value) => value + 1)}
-                  />
-                )}
-
-                {docxError && (
-                  <ErrorBanner
-                    className="mt-3"
-                    message={docxError}
-                    onRetry={() => void handleExportDocx()}
-                  />
-                )}
+                </ActionTile>
               </div>
             </section>
           </div>
