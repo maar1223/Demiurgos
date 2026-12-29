@@ -10,8 +10,11 @@ repo rejects files over 100 MB). Docs point Windows users at that asset.
 
 from __future__ import annotations
 
+import shutil
+import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 
 _HERE = Path(__file__).resolve().parent
@@ -182,6 +185,24 @@ def test_release_workflow_builds_and_publishes_the_official_exe():
     assert "Demiurgos-Instalador.exe.sha256" in publish_text
 
 
+def test_publish_signs_the_exe_and_uploads_its_minisig():
+    """The .exe is minisign-signed (Author key) and its .minisig ships as a
+    release asset for both the versioned name and the stable alias."""
+    data = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    steps = data["jobs"]["publish"]["steps"]
+    text = "\n".join(f"{step.get('name', '')}\n{step.get('run', '')}" for step in steps)
+    assert "Sign the installers with minisign" in text
+    assert 'exe="installer/Demiurgos-Instalador-${core}.exe"' in text
+    assert 'sign_file "$exe"' in text
+    # fail-closed: a signature that does not verify aborts the publish.
+    assert "installer signature self-check failed" in text
+    # the .minisig ships for the versioned asset and the stable alias.
+    assert 'installer_sig="installer/Demiurgos-Instalador-${core}.exe.minisig"' in text
+    assert 'test -f "$installer_sig"' in text
+    assert '"../${installer_sig}"' in text
+    assert "Demiurgos-Instalador.exe.minisig" in text
+
+
 def test_release_workflow_rejects_an_unstamped_installer_exe():
     # The version resource is an invariant of the published installer: a build
     # that loses it must fail the release job instead of shipping 0.0.0.0.
@@ -201,3 +222,88 @@ def test_docs_point_windows_users_to_the_versioned_release_exe():
         assert "Demiurgos-Instalador-<versi" in text, name
         assert "releases/latest/download/Demiurgos-Instalador.exe" not in text, name
         assert "install.ps1 | iex" not in text, name
+
+
+def test_readme_publishes_the_signing_key_and_honest_bootstrap_note():
+    """S2/S3: the pubkey is a second channel in the README, and the channel
+    one-liner is documented as verify-before-trust, not an already-verified path."""
+    pubkey = "RWQ3C9oZP5+p/ClFZOUCjPwsoPVsQyEblu82WCi0A9nEN5caSMR0K0iE"
+    es = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    en = (REPO_ROOT / "README.en.md").read_text(encoding="utf-8")
+    for text in (es, en):
+        assert pubkey in text
+        assert "minisign -Vm" in text
+    # The channel one-liner is no longer presented as an already-verified path.
+    assert "confías en HTTPS" in es
+    assert "trust HTTPS" in en
+
+
+def test_signing_pubkey_is_identical_across_all_trust_anchors():
+    """Every published trust anchor carries the same public key, so a key
+    rotation that updates one carrier but not the others fails this gate."""
+    pubkey = "RWQ3C9oZP5+p/ClFZOUCjPwsoPVsQyEblu82WCi0A9nEN5caSMR0K0iE"
+    anchors = (
+        "install.sh",
+        "install.ps1",
+        "scripts/lib/verify_checksum.sh",
+        "scripts/lib/verify_checksum.ps1",
+        "README.md",
+        "README.en.md",
+    )
+    for name in anchors:
+        text = (REPO_ROOT / name).read_text(encoding="utf-8")
+        assert pubkey in text, f"trust anchor {name} does not carry the signing public key"
+
+
+def test_installer_signing_roundtrip_fail_closed_and_alias_rename(tmp_path):
+    """The .minisig contract the publish job relies on: sign -> verify -> a
+    tampered binary fails closed -> a byte-identical stable-alias copy still
+    verifies (the workflow copies the versioned binary and its .minisig)."""
+    if shutil.which("minisign") is None:
+        pytest.skip("minisign is not installed")
+    exe = tmp_path / "Demiurgos-Instalador-9.9.9.exe"
+    exe.write_bytes(b"fake installer payload\n" * 256)
+    key = tmp_path / "t.key"
+    pub = tmp_path / "t.pub"
+    subprocess.run(
+        ["minisign", "-G", "-W", "-s", str(key), "-p", str(pub)],
+        check=True, capture_output=True, timeout=30,
+    )
+    pubkey = pub.read_text(encoding="utf-8").strip().splitlines()[-1]
+    subprocess.run(
+        ["minisign", "-Sm", str(exe), "-s", str(key)],
+        check=True, capture_output=True, timeout=30,
+    )
+    assert (tmp_path / "Demiurgos-Instalador-9.9.9.exe.minisig").is_file()
+    ok = subprocess.run(
+        ["minisign", "-Vm", str(exe), "-P", pubkey], capture_output=True, timeout=30,
+    )
+    assert ok.returncode == 0, ok.stderr
+    # stable-alias copy: byte-identical file + .minisig under a new name
+    alias = tmp_path / "Demiurgos-Instalador.exe"
+    shutil.copy(exe, alias)
+    shutil.copy(
+        tmp_path / "Demiurgos-Instalador-9.9.9.exe.minisig",
+        tmp_path / "Demiurgos-Instalador.exe.minisig",
+    )
+    ok_alias = subprocess.run(
+        ["minisign", "-Vm", str(alias), "-P", pubkey], capture_output=True, timeout=30,
+    )
+    assert ok_alias.returncode == 0, ok_alias.stderr
+    # tamper -> fail closed
+    alias.write_bytes(alias.read_bytes() + b"TAMPERED")
+    bad = subprocess.run(
+        ["minisign", "-Vm", str(alias), "-P", pubkey], capture_output=True, timeout=30,
+    )
+    assert bad.returncode != 0
+
+
+def test_publish_verifies_the_signing_key_matches_the_trust_anchors():
+    """R4-2: the publish job refuses to sign when the secret public key does not
+    match the published anchors (install.sh embed + README second channel)."""
+    data = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    steps = data["jobs"]["publish"]["steps"]
+    text = "\n".join(f"{s.get('name', '')}\n{s.get('run', '')}" for s in steps)
+    assert "Verify the signing key matches the published trust anchors" in text
+    assert "DEFAULT_MINISIGN_PUBKEY" in text
+    assert "does not match a published trust anchor" in text

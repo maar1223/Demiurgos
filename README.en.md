@@ -140,6 +140,29 @@ The Windows and Linux installers and the channel script are public and readable:
 | Linux 64-bit (x86_64 or ARM64), glibc 2.28 or newer | Yes |
 | macOS (unsupported for now), Linux musl / Alpine | No |
 
+### Verifying signatures (optional, recommended)
+
+The `.exe` and `.run` installers, in addition to the SHA-256, are published
+**signed with [Minisign](https://jedisct1.github.io/minisign/)**. The Author's
+public key is:
+
+```text
+RWQ3C9oZP5+p/ClFZOUCjPwsoPVsQyEblu82WCi0A9nEN5caSMR0K0iE
+```
+
+It is published here, in the source repository, **independently of the download
+channel**: if the channel were ever compromised, it could not change this key
+without the difference being visible. To verify an installer:
+
+```bash
+# Download the binary and its signature (.minisig) from the releases page, then:
+minisign -Vm Demiurgos-Instalador-<version>-linux-x86_64.run \
+  -P "RWQ3C9oZP5+p/ClFZOUCjPwsoPVsQyEblu82WCi0A9nEN5caSMR0K0iE"
+```
+
+It must print `Signature and comment signature verified`. If it does not verify,
+**do not run the file**: it may have been altered in transit.
+
 ### 1. Prepare `git` and `minisign` (channel path only)
 
 **Windows and Linux** do not need this step with their installer: the `.exe` and `.run` include everything. The channel path (below) does need `git` and `minisign`.
@@ -167,7 +190,7 @@ They are also listed on the [latest release](https://github.com/maar1223/demiurg
 
 [Download Demiurgos for Windows](https://demiurgos.app/en/install/)
 
-It is a single `.exe` file (about 335 MB) with everything included: no internet is needed during the install. Double-click it, follow the wizard and watch the real extraction progress. At the end, Windows asks for a single administrator prompt to enable long paths. It is not Authenticode-signed yet: it is normal for Windows or the browser to warn; choose "Keep" or "More info → Run anyway". The published SHA-256 ships next to the download (`Demiurgos-Instalador-<version>.exe.sha256`).
+It is a single `.exe` file (about 335 MB) with everything included: no internet is needed during the install. Double-click it, follow the wizard and watch the real extraction progress. At the end, Windows asks for a single administrator prompt to enable long paths. It is not Authenticode-signed yet: it is normal for Windows or the browser to warn; choose "Keep" or "More info → Run anyway". It is **Minisign-signed** by the Author: `Demiurgos-Instalador-<version>.exe.minisig` is published beside the SHA-256, and you can verify it as explained above.
 
 **Linux 64-bit** — download and run the official installer:
 
@@ -180,7 +203,7 @@ chmod +x Demiurgos-Instalador-<version>-linux-x86_64.run
 ./Demiurgos-Instalador-<version>-linux-x86_64.run
 ```
 
-On ARM64 use `Demiurgos-Instalador-<version>-linux-aarch64.run`. It installs into `~/.demiurgos` (or the folder you set with `DEMIURGOS_HOME`) and creates the applications menu entry and the desktop shortcut. Like the `.exe`, it has no code signature yet: verify the published SHA-256 (`Demiurgos-Instalador-<version>-linux-x86_64.run.sha256`) if you want to check it by hand.
+On ARM64 use `Demiurgos-Instalador-<version>-linux-aarch64.run`. It installs into `~/.demiurgos` (or the folder you set with `DEMIURGOS_HOME`) and creates the applications menu entry and the desktop shortcut. Like the `.exe`, it has no platform code signature, but it is **Minisign-signed** by the Author: `Demiurgos-Instalador-<version>-linux-x86_64.run.minisig` is published beside the SHA-256, and you can verify it as explained above.
 
 **Channel path (advanced Linux/Windows)**
 
@@ -188,7 +211,12 @@ On ARM64 use `Demiurgos-Instalador-<version>-linux-aarch64.run`. It installs int
 curl -fsSL https://raw.githubusercontent.com/maar1223/demiurgos-releases/main/install.sh | bash
 ```
 
-The channel installer verifies signatures and checksums before running anything. It takes a few minutes depending on your connection; do not close the window. On Linux it needs `git` and `minisign`; the `.run` file needs neither.
+> The one-liner is convenience: it runs `install.sh` **before** verifying it, so
+> for that first file you trust HTTPS and the channel. To verify before running,
+> download `install.sh`, check its SHA-256 against the signed manifest
+> (`SHA256SUMS` + `SHA256SUMS.minisig`), and only then run it.
+
+The channel installer verifies the signatures and checksums of everything else before running anything. It takes a few minutes depending on your connection; do not close the window. On Linux it needs `git` and `minisign`; the `.run` file needs neither.
 
 ### 3. Open Demiurgos
 

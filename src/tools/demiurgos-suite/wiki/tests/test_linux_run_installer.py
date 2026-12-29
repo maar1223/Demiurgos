@@ -109,6 +109,19 @@ def test_release_workflow_builds_and_publishes_the_linux_run_installer():
     assert ".sha256" in publish_text
 
 
+def test_publish_signs_each_run_and_uploads_its_minisig():
+    """Each .run is minisign-signed and its .minisig ships as a release asset."""
+    data = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    steps = data["jobs"]["publish"]["steps"]
+    text = "\n".join(f"{step.get('name', '')}\n{step.get('run', '')}" for step in steps)
+    assert 'sign_file "installer-linux/Demiurgos-Instalador-${core}-${cell}.run"' in text
+    assert 'linux_sig="installer-linux/Demiurgos-Instalador-${core}-${cell}.run.minisig"' in text
+    assert 'test -f "$linux_sig"' in text
+    assert 'cp "$linux_sig" "installer-linux/${linux_alias}.minisig"' in text
+    assert '"../${linux_sig}"' in text
+    assert '"../installer-linux/${linux_alias}.minisig"' in text
+
+
 def test_docs_offer_the_linux_run_installer():
     for name in ("README.md", "README.en.md", "docs/install/ONE_SCREEN_GUIDE.md"):
         text = (REPO_ROOT / name).read_text(encoding="utf-8")

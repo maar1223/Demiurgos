@@ -8,7 +8,7 @@ Si eres un usuario nuevo, empieza por **[README.md](README.md)**: tiene la insta
 
 ## 1. Estado de la instalación
 
-> ✅ **La instalación oficial ya está disponible**, en un solo comando desde el canal público firmado. Linux / macOS: `curl -fsSL https://raw.githubusercontent.com/maar1223/demiurgos-releases/main/install.sh | bash`; Windows (PowerShell): `irm https://raw.githubusercontent.com/maar1223/demiurgos-releases/main/install.ps1 | iex`. También puedes arrancar Demiurgos desde el repositorio: clonar → crear `venv` → `npm install` → launchers (ver sección 4). `install.sh` sin flags instala la app web; el stack CLI de desarrollo (Hermes, Engram y las skills narrativas) es opt-in con `bash install.sh --with-cli-stack`.
+> ✅ **La instalación oficial ya está disponible**. Los instaladores `.exe` (Windows) y `.run` (Linux) se descargan desde la página de instalación y se publican firmados con Minisign (clave pública en `README.md`). Ruta por canal: Linux: `curl -fsSL https://raw.githubusercontent.com/maar1223/demiurgos-releases/main/install.sh | bash`; Windows (PowerShell): `irm https://raw.githubusercontent.com/maar1223/demiurgos-releases/main/install.ps1 | iex`. El one-liner ejecuta el script antes de verificarlo (confías en HTTPS y en el canal para ese primer archivo); para verificar antes de ejecutar, seguí el camino documentado en `README.md`. También puedes arrancar Demiurgos desde el repositorio: clonar → crear `venv` → `npm install` → launchers (ver sección 4). `install.sh` sin flags instala la app web; el stack CLI de desarrollo (Hermes, Engram y las skills narrativas) es opt-in con `bash install.sh --with-cli-stack`.
 
 ---
 
