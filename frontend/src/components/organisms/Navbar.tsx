@@ -238,6 +238,7 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
     // (`/taller-mundo/:mundo/relaciones-canon/:tab?`), so the highlight must
     // survive leaving the workshop shell instead of going blank there.
     if (
+      pathname === "/wiki" ||
       pathname.startsWith("/wiki/") ||
       pathname === ROUTES.TALLER_MUNDO ||
       pathname.startsWith(`${ROUTES.TALLER_MUNDO}/`)

@@ -519,4 +519,10 @@ describe("Navbar", () => {
     await waitFor(() => expect(getOnboardingStatus).toHaveBeenCalled());
     expect(screen.queryByTestId("config-status-pill")).not.toBeInTheDocument();
   });
+  it("marks Taller de Mundo current on the bare /wiki world picker (frontend-hygiene S8)", () => {
+    renderNavbar({ worlds }, "/wiki");
+    const link = screen.getAllByRole("button", { name: "Taller de Mundo" })[0];
+    expect(link).toHaveAttribute("aria-current", "page");
+  });
+
 });
