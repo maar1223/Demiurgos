@@ -845,8 +845,11 @@ function ChatScreen({
   const handleLightbulb = useCallback(() => {
     const prompt = mundo
       ? filePath
-        ? t("assistant.lightbulb.withFile", { section, filePath })
-        : t("assistant.lightbulb.inSection", { section })
+        ? t("assistant.lightbulb.withFile", {
+            section: section ?? "",
+            filePath,
+          })
+        : t("assistant.lightbulb.inSection", { section: section ?? "" })
       : t("assistant.lightbulb.global");
     sendMessage(prompt);
   }, [mundo, section, filePath, sendMessage, t]);

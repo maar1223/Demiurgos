@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Icon, type IconName } from "@/components/atoms/Icon";
@@ -24,6 +24,7 @@ import { useLocalDevAuth } from "@/hooks/useLocalDevAuth";
 import { useCurrentWorld } from "@/hooks/useCurrentWorld";
 import { useTheme } from "@/hooks/useTheme";
 import { useAppLanguage } from "@/hooks/useAppLanguage";
+import { useMenuNavigation } from "@/hooks/useMenuNavigation";
 import { setCurrentWorld } from "@/lib/currentWorld";
 
 interface NavbarProps {
@@ -85,6 +86,17 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
   const [profileOpen, setProfileOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
   const avatarRef = useRef<HTMLButtonElement>(null);
+  const profileMenuId = useId();
+  const {
+    handleTriggerKeyDown: handleProfileTriggerKeyDown,
+    handleMenuKeyDown: handleProfileMenuKeyDown,
+  } = useMenuNavigation({
+    open: profileOpen,
+    onOpenChange: setProfileOpen,
+    triggerRef: avatarRef,
+    menuRef: profileRef,
+    itemSelector: 'button:not([disabled]), a[href]',
+  });
   const [sessionActionLoading, setSessionActionLoading] = useState(false);
   const [sessionActionError, setSessionActionError] = useState<string | null>(null);
   const [systemAction, setSystemAction] = useState<"restart" | "shutdown" | "logout" | null>(null);
@@ -667,7 +679,11 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
             type="button"
             ref={avatarRef}
             onClick={handleAvatarClick}
+            onKeyDown={handleProfileTriggerKeyDown}
             aria-label={t("nav.profileAria")}
+            aria-haspopup="dialog"
+            aria-expanded={profileOpen}
+            aria-controls={profileMenuId}
             className="flex h-8 w-8 items-center justify-center rounded-full bg-surface-raised text-icon-muted transition-colors hover:bg-surface-hover hover:text-primary"
           >
             <Icon name="avatar" size={18} />
@@ -677,6 +693,9 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
           <button
             type="button"
             onClick={() => setMobileMenuOpen((prev) => !prev)}
+            aria-label={mobileMenuOpen ? t("nav.mobileClose") : t("nav.mobileOpen")}
+            aria-expanded={mobileMenuOpen}
+            aria-controls="nav-mobile-menu"
             className="flex items-center justify-center rounded-lg p-1.5 text-icon-muted hover:bg-surface-hover md:hidden"
           >
             <Icon name={mobileMenuOpen ? "close" : "menu"} size={20} />
@@ -687,8 +706,10 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
       {profileOpen && (
         <div
           ref={profileRef}
+          id={profileMenuId}
           role="dialog"
           aria-label={t("nav.profileAria")}
+          onKeyDown={handleProfileMenuKeyDown}
           className="absolute right-4 top-16 z-50 w-72 rounded-lg border border-edge bg-surface-raised p-4 shadow-xl"
         >
           <div className="flex items-center justify-between gap-3">
@@ -830,7 +851,7 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
 
       {/* Mobile nav menu */}
       {mobileMenuOpen && (
-        <div className="border-t border-edge bg-surface-raised md:hidden">
+        <div id="nav-mobile-menu" className="border-t border-edge bg-surface-raised md:hidden">
           <nav aria-label={t("nav.mobileAria")} className="flex flex-col gap-1 px-4 py-3">
             {navLinks.map((link) => {
               const isActive = activePath === link.to;

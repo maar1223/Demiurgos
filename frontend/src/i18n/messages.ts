@@ -2954,6 +2954,9 @@ export const messages = {
     "wikiLink.resolving": "Resolviendo \"{name}\"…",
     "wikiEditor.focusMode": "Modo foco: ocultar paneles",
     "wikiEditor.restorePanels": "Restaurar paneles laterales",
+    "worldSelector.listAria": "Mundos disponibles",
+    "nav.mobileOpen": "Abrir menú",
+    "nav.mobileClose": "Cerrar menú",
   },
   en: {
     "document.title": "Demiurgos — Wiki",
@@ -5877,6 +5880,9 @@ export const messages = {
     "wikiLink.resolving": "Resolving \"{name}\"…",
     "wikiEditor.focusMode": "Focus mode: hide panels",
     "wikiEditor.restorePanels": "Restore side panels",
+    "worldSelector.listAria": "Available worlds",
+    "nav.mobileOpen": "Open menu",
+    "nav.mobileClose": "Close menu",
   },
 } as const;
 

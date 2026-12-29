@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { WorldSelector } from "@/components/molecules/WorldSelector";
@@ -191,5 +191,24 @@ describe("WorldSelector", () => {
     await user.keyboard(" ");
     expect(onRequestCreate).toHaveBeenCalledTimes(2);
     expect(onWorldChange).not.toHaveBeenCalled();
+  });
+  it("keyboard: ArrowDown opens and roves focus; Escape closes and restores focus to the trigger", async () => {
+    const user = userEvent.setup();
+    renderSelector();
+    const trigger = screen.getByRole("button", { name: "Mundos" });
+    trigger.focus();
+    await user.keyboard("{ArrowDown}");
+    await waitFor(() => {
+      expect(screen.getAllByRole("option")[0]).toHaveFocus();
+    });
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getAllByRole("option")[1]).toHaveFocus();
+    await user.keyboard("{End}");
+    expect(screen.getAllByRole("option")[1]).toHaveFocus();
+    await user.keyboard("{Home}");
+    expect(screen.getAllByRole("option")[0]).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("option")).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
   });
 });

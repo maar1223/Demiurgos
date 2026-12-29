@@ -2595,7 +2595,7 @@ export default function IdeasWorkshop() {
 
   const rightPanel = (
     <div className="flex h-full flex-col">
-      <TabBar onTabChange={setSidebarTab} />
+      <TabBar onTabChange={setSidebarTab} secondaryLabelKey="tab.contexto" />
       {sidebarTab === "asistente" ? (
         <AIAssistantSidebar onBusyChange={setAssistantBusy} />
       ) : (
