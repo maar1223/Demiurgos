@@ -14,6 +14,7 @@ import { reloadPage } from "@/lib/reloadPage";
 import type { WorldInfo } from "@/api/types";
 import { NAV_LINKS, ROUTES, type NavLink } from "@/lib/constants";
 import { useLocalDevAuth } from "@/hooks/useLocalDevAuth";
+import { useAccountAvatar } from "@/hooks/useAccountAvatar";
 
 import { useCurrentWorld } from "@/hooks/useCurrentWorld";
 import { useTheme } from "@/hooks/useTheme";
@@ -43,6 +44,9 @@ interface NavbarProps {
  * "¿Cambiar a {nombre}?" handoff.
  */
 export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: NavbarProps) {
+  // Optional, purely cosmetic account avatar (account-avatar): any failure
+  // (no session, vault off) degrades to null and the generic icon stays.
+  const accountAvatar = useAccountAvatar(true);
   const navigate = useNavigate();
   const { t } = useAppLanguage();
   /** Localized nav label. */
@@ -661,9 +665,18 @@ export function Navbar({ worlds: worldsProp, currentWorld, onWorldChange }: Navb
             aria-haspopup="dialog"
             aria-expanded={profileOpen}
             aria-controls={profileMenuId}
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-surface-raised text-icon-muted transition-colors hover:bg-surface-hover hover:text-primary"
+            className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full bg-surface-raised text-icon-muted transition-colors hover:bg-surface-hover hover:text-primary"
           >
-            <Icon name="avatar" size={18} />
+            {accountAvatar ? (
+              <img
+                src={accountAvatar}
+                alt=""
+                data-testid="nav-avatar-image"
+                className="h-full w-full rounded-full object-cover"
+              />
+            ) : (
+              <Icon name="avatar" size={18} />
+            )}
           </button>
 
           {/* Mobile menu toggle */}

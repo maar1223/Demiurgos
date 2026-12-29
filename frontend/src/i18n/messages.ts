@@ -585,6 +585,16 @@ export const messages = {
       "Sesión local no iniciada. Iníciala desde el menú de tu perfil para editar y configurar el perfil.",
     "profile.cuenta.localDisabled":
       "Autenticación local desactivada. Activa DEMIURGOS_AUTH_MODE=local-dev en .env para probar la edición.",
+    "profile.avatar.label": "Avatar",
+    "profile.avatar.hint":
+      "Imagen opcional de tu cuenta. Se muestra en círculo en la barra superior.",
+    "profile.avatar.choose": "Elegir imagen",
+    "profile.avatar.remove": "Quitar",
+    "profile.avatar.saving": "Guardando…",
+    "profile.avatar.preview": "Vista previa del avatar",
+    "profile.avatar.error.invalid": "El archivo no es una imagen válida.",
+    "profile.avatar.error.tooLarge": "La imagen es demasiado grande (máximo 5 MB).",
+    "profile.avatar.error.save": "No se pudo guardar el avatar.",
     "profile.cuenta.manageCredentials": "Gestionar credenciales",
     "profile.cuenta.credentialsAria": "Gestión de credenciales",
     "profile.cuenta.credentialsIntro":
@@ -3527,6 +3537,16 @@ export const messages = {
       "Local session not started. Start it from your profile menu to edit and configure the profile.",
     "profile.cuenta.localDisabled":
       "Local authentication is disabled. Enable DEMIURGOS_AUTH_MODE=local-dev in .env to try editing.",
+    "profile.avatar.label": "Avatar",
+    "profile.avatar.hint":
+      "Optional image for your account. Shown circular in the top bar.",
+    "profile.avatar.choose": "Choose image",
+    "profile.avatar.remove": "Remove",
+    "profile.avatar.saving": "Saving…",
+    "profile.avatar.preview": "Avatar preview",
+    "profile.avatar.error.invalid": "The file is not a valid image.",
+    "profile.avatar.error.tooLarge": "The image is too large (5 MB max).",
+    "profile.avatar.error.save": "Could not save the avatar.",
     "profile.cuenta.manageCredentials": "Manage credentials",
     "profile.cuenta.credentialsAria": "Credential management",
     "profile.cuenta.credentialsIntro":

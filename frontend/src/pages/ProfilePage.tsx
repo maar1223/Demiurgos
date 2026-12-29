@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Badge } from "@/components/atoms/Badge";
 import { Button } from "@/components/atoms/Button";
@@ -43,6 +43,12 @@ import {
 import { useWorlds } from "@/hooks/useWorlds";
 import { useLocalDevAuth } from "@/hooks/useLocalDevAuth";
 import { useRecoveryWordsUnlock } from "@/hooks/useRecoveryWordsUnlock";
+import { removeAccountAvatar, setAccountAvatar } from "@/api/avatar";
+import {
+  notifyAccountAvatarChanged,
+  useAccountAvatar,
+} from "@/hooks/useAccountAvatar";
+import { AvatarImageError, prepareAvatarDataUrl } from "@/lib/avatarImage";
 import { useAuthSession } from "@/hooks/useAuthSession";
 import type {
   ApiError,
@@ -118,6 +124,121 @@ const CREDENTIAL_PANELS: { id: CredentialPanel; labelKey: MessageKey }[] = [
   { id: "words", labelKey: "profile.cuenta.panel.words" },
   { id: "reauth", labelKey: "profile.cuenta.panel.reauth" },
 ];
+
+/**
+ * Optional account avatar (account-avatar): circular preview of a small
+ * (<=128x128) image, purely cosmetic. Lives inside the credentials session
+ * card; without an avatar the account behaves exactly as before.
+ */
+function CuentaAvatarRow() {
+  const { t } = useAppLanguage();
+  const avatar = useAccountAvatar(true);
+  const [busy, setBusy] = useState(false);
+  const [errorKey, setErrorKey] = useState<MessageKey | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setErrorKey(null);
+    setBusy(true);
+    try {
+      const dataUrl = await prepareAvatarDataUrl(file);
+      const result = await setAccountAvatar(dataUrl);
+      notifyAccountAvatarChanged(result.avatar);
+    } catch (cause) {
+      if (cause instanceof AvatarImageError) {
+        setErrorKey(
+          cause.code === "too-large"
+            ? "profile.avatar.error.tooLarge"
+            : cause.code === "invalid"
+              ? "profile.avatar.error.invalid"
+              : "profile.avatar.error.save",
+        );
+      } else {
+        setErrorKey("profile.avatar.error.save");
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRemove = async () => {
+    setErrorKey(null);
+    setBusy(true);
+    try {
+      await removeAccountAvatar();
+      notifyAccountAvatarChanged(null);
+    } catch {
+      setErrorKey("profile.avatar.error.save");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-2 border-t border-edge py-2">
+      <div className="flex items-center gap-3">
+        <span
+          role="img"
+          aria-label={t("profile.avatar.preview")}
+          className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface-hover text-icon-muted"
+        >
+          {avatar ? (
+            <img
+              src={avatar}
+              alt=""
+              data-testid="cuenta-avatar-image"
+              className="h-full w-full rounded-full object-cover"
+            />
+          ) : (
+            <Icon name="avatar" size={18} />
+          )}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-small text-primary">{t("profile.avatar.label")}</p>
+          <p className="text-small text-muted">{t("profile.avatar.hint")}</p>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={busy}
+            onClick={() => inputRef.current?.click()}
+          >
+            {busy ? t("profile.avatar.saving") : t("profile.avatar.choose")}
+          </Button>
+          {avatar && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={busy}
+              onClick={() => void handleRemove()}
+            >
+              {t("profile.avatar.remove")}
+            </Button>
+          )}
+        </div>
+        <input
+          ref={inputRef}
+          type="file"
+          accept="image/*"
+          className="sr-only"
+          aria-label={t("profile.avatar.choose")}
+          onChange={(event) => void handleFile(event)}
+        />
+      </div>
+      {errorKey && (
+        <p role="alert" className="mt-2 text-small text-status-error">
+          {t(errorKey)}
+        </p>
+      )}
+    </div>
+  );
+}
 
 const CREDENTIALS_REGION_ID = "cuenta-credentials-region";
 const SENSITIVE_REGION_ID = "cuenta-sensitive-region";
@@ -213,7 +334,9 @@ function CuentaSection({
 
         {vaultStatus?.mode === "credentials" ? (
           vaultStatus.authenticated ? (
-            <dl className="mt-2 text-small">
+            <>
+              <CuentaAvatarRow />
+              <dl className="mt-2 text-small">
               <div className="flex items-baseline justify-between gap-3 border-t border-edge py-2">
                 <dt className="text-muted">{t("profile.cuenta.account")}</dt>
                 <dd className="text-right">
@@ -253,7 +376,8 @@ function CuentaSection({
                     : "—"}
                 </dd>
               </div>
-            </dl>
+              </dl>
+            </>
           ) : (
             <p className="mt-3 text-small text-muted">
               {t("profile.cuenta.noActiveSession")}

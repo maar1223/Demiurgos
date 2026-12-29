@@ -12,6 +12,8 @@ import { tEs } from "@/__tests__/i18nTestUtils";
 import type { WorldInfo } from "@/api/types";
 import { useLocalDevAuth } from "@/hooks/useLocalDevAuth";
 import { getAuthStatus, logoutSession } from "@/api/wiki";
+import { getAccountAvatar } from "@/api/avatar";
+import { notifyAccountAvatarChanged } from "@/hooks/useAccountAvatar";
 import type { Mock } from "vitest";
 
 vi.mock("@/hooks/useLocalDevAuth", () => ({
@@ -27,6 +29,10 @@ vi.mock("@/api/wiki", () => ({
 vi.mock("@/api/onboarding", () => ({
   getOnboardingStatus: vi.fn(),
   getReadiness: vi.fn(),
+}));
+
+vi.mock("@/api/avatar", () => ({
+  getAccountAvatar: vi.fn(),
 }));
 
 import { getOnboardingStatus, getReadiness } from "@/api/onboarding";
@@ -119,6 +125,8 @@ describe("Navbar", () => {
     (getOnboardingStatus as Mock).mockResolvedValue({ completed: false });
     (getReadiness as Mock).mockReset();
     (getReadiness as Mock).mockResolvedValue({ cards: {} });
+    (getAccountAvatar as Mock).mockReset();
+    (getAccountAvatar as Mock).mockResolvedValue({ avatar: null });
   });
 
   afterEach(() => {
@@ -267,6 +275,49 @@ describe("Navbar", () => {
       "/perfil?tab=reporte",
     );
     expect(screen.queryByRole("dialog", { name: "Perfil" })).not.toBeInTheDocument();
+  });
+
+  it("shows the account avatar in the avatar button when one is set", async () => {
+    (getAccountAvatar as Mock).mockResolvedValue({
+      avatar: "data:image/webp;base64,AAAA",
+    });
+    renderNavbar({ worlds });
+
+    const image = await screen.findByTestId("nav-avatar-image");
+    expect(image).toHaveAttribute("src", "data:image/webp;base64,AAAA");
+    expect(image).toHaveClass("rounded-full");
+    // The accessible name of the trigger stays "Perfil".
+    expect(
+      screen.getByRole("button", { name: "Perfil" }),
+    ).toContainElement(image);
+  });
+
+  it("keeps the generic avatar icon when no avatar is set", async () => {
+    renderNavbar({ worlds });
+
+    await waitFor(() => expect(getAccountAvatar).toHaveBeenCalled());
+    expect(screen.queryByTestId("nav-avatar-image")).not.toBeInTheDocument();
+  });
+
+  it("repaints the avatar button when the account avatar changes", async () => {
+    renderNavbar({ worlds });
+    await waitFor(() => expect(getAccountAvatar).toHaveBeenCalled());
+    expect(screen.queryByTestId("nav-avatar-image")).not.toBeInTheDocument();
+
+    act(() => {
+      notifyAccountAvatarChanged("data:image/webp;base64,BBBB");
+    });
+    expect(await screen.findByTestId("nav-avatar-image")).toHaveAttribute(
+      "src",
+      "data:image/webp;base64,BBBB",
+    );
+
+    act(() => {
+      notifyAccountAvatarChanged(null);
+    });
+    await waitFor(() =>
+      expect(screen.queryByTestId("nav-avatar-image")).not.toBeInTheDocument(),
+    );
   });
 
   it("world selector opens and reports the selection via onWorldChange after confirming", async () => {

@@ -117,6 +117,12 @@ export interface VaultConfig {
   env_override: boolean;
 }
 
+/** Response of GET/PUT/DELETE /api/auth/avatar — the optional account avatar
+ *  as a compact square WebP data URL, or null when none is set. */
+export interface AccountAvatarResponse {
+  avatar: string | null;
+}
+
 /** Result of POST /api/auth/vault/enable. When activation created a new
  *  account, `words` carries the recovery words in plaintext EXACTLY once. */
 export interface VaultEnableResult {
