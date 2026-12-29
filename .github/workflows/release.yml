@@ -1073,6 +1073,44 @@ jobs:
           minisign -Vm SHA256SUMS -P "$pubkey" >/dev/null \
             || { echo "FAIL: self-check signature verification failed"; exit 1; }
           echo "manifest signed: SHA256SUMS.minisig ($(wc -l < SHA256SUMS) entries)"
+      - name: Sign the installers with minisign (Author-owned key, S5b)
+        env:
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+          MINISIGN_PUBKEY: ${{ secrets.MINISIGN_PUBKEY }}
+          MINISIGN_KEY_PASSWORD: ${{ secrets.MINISIGN_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          core="${GITHUB_REF_NAME#v}"
+          if [ -z "${MINISIGN_SECRET_KEY:-}" ] || [ -z "${MINISIGN_PUBKEY:-}" ]; then
+            echo "FAIL: secrets.MINISIGN_SECRET_KEY / MINISIGN_PUBKEY are not set."
+            exit 1
+          fi
+          keyfile="$RUNNER_TEMP/minisign-installers.key"
+          umask 077
+          printf '%s\n' "$MINISIGN_SECRET_KEY" > "$keyfile"
+          sign_file() {  # file
+            if [ -n "${MINISIGN_KEY_PASSWORD:-}" ]; then
+              printf '%s\n' "$MINISIGN_KEY_PASSWORD" | minisign -Sm "$1" -s "$keyfile"
+            else
+              minisign -Sm "$1" -s "$keyfile"
+            fi
+          }
+          exe="installer/Demiurgos-Instalador-${core}.exe"
+          sign_file "$exe"
+          for cell in linux-x86_64 linux-aarch64; do
+            sign_file "installer-linux/Demiurgos-Instalador-${core}-${cell}.run"
+          done
+          rm -f "$keyfile"
+          # fail-closed self-check: every installer the release will carry must
+          # verify with the public key before its .minisig may be published.
+          pubkey="$(printf '%s\n' "$MINISIGN_PUBKEY" | tail -n1)"
+          for f in "$exe" \
+                   "installer-linux/Demiurgos-Instalador-${core}-linux-x86_64.run" \
+                   "installer-linux/Demiurgos-Instalador-${core}-linux-aarch64.run"; do
+            minisign -Vm "$f" -P "$pubkey" >/dev/null \
+              || { echo "FAIL: installer signature self-check failed for $f"; exit 1; }
+          done
+          echo "installers signed: ${exe} (+2 .run)"
       - name: Push the channel tree to the branch
         run: |
           set -euo pipefail
@@ -1109,9 +1147,12 @@ jobs:
           # website and docs; the versioned copy carries the pinned hash.
           installer_exe="installer/Demiurgos-Instalador-${core}.exe"
           installer_sha="installer/Demiurgos-Instalador-${core}.exe.sha256"
+          installer_sig="installer/Demiurgos-Instalador-${core}.exe.minisig"
           test -f "$installer_exe"
           test -f "$installer_sha"
+          test -f "$installer_sig"
           cp "$installer_exe" installer/Demiurgos-Instalador.exe
+          cp "$installer_sig" installer/Demiurgos-Instalador.exe.minisig
           installer_hash="$(awk '{print $1}' "$installer_sha")"
           printf '%s  Demiurgos-Instalador.exe\n' "$installer_hash" > installer/Demiurgos-Instalador.exe.sha256
           # Linux single-file installers: the versioned asset name is what the
@@ -1123,14 +1164,18 @@ jobs:
           for cell in linux-x86_64 linux-aarch64; do
             linux_run="installer-linux/Demiurgos-Instalador-${core}-${cell}.run"
             linux_sha="installer-linux/Demiurgos-Instalador-${core}-${cell}.run.sha256"
+            linux_sig="installer-linux/Demiurgos-Instalador-${core}-${cell}.run.minisig"
             test -f "$linux_run"
             test -f "$linux_sha"
+            test -f "$linux_sig"
             linux_hash="$(awk '{print $1}' "$linux_sha")"
             linux_alias="Demiurgos-Instalador-${cell}.run"
             cp "$linux_run" "installer-linux/${linux_alias}"
+            cp "$linux_sig" "installer-linux/${linux_alias}.minisig"
             printf '%s  %s\n' "$linux_hash" "$linux_alias" > "installer-linux/${linux_alias}.sha256"
-            linux_assets+=("../${linux_run}" "../${linux_sha}"
-              "../installer-linux/${linux_alias}" "../installer-linux/${linux_alias}.sha256")
+            linux_assets+=("../${linux_run}" "../${linux_sha}" "../${linux_sig}"
+              "../installer-linux/${linux_alias}" "../installer-linux/${linux_alias}.sha256"
+              "../installer-linux/${linux_alias}.minisig")
           done
           cd channel
           # The official Windows and Linux installers live in the release
@@ -1141,8 +1186,9 @@ jobs:
             scripts/install-demiurgos.sh scripts/install-demiurgos.ps1 \
             scripts/lib/verify_checksum.sh scripts/lib/verify_checksum.ps1 \
             install.sh install.ps1 install.cmd \
-            "../${installer_exe}" "../${installer_sha}" \
+            "../${installer_exe}" "../${installer_sha}" "../${installer_sig}" \
             "../installer/Demiurgos-Instalador.exe" "../installer/Demiurgos-Instalador.exe.sha256" \
+            "../installer/Demiurgos-Instalador.exe.minisig" \
             "${linux_assets[@]}" \
             $prerelease_flag \
             --title "Demiurgos ${tag}" \

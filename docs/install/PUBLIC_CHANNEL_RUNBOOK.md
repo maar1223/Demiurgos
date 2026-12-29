@@ -20,6 +20,10 @@
   coincide con la privada guardada en `MINISIGN_SECRET_KEY`. El consumidor
   verifica la firma *fail-closed*: si la clave pública no coincide con la que
   firmó, la instalación se rechaza (a propósito).
+- Los instaladores `.exe` y `.run` también se publican **firmados con Minisign**:
+  el job `publish` firma cada binario y sube su `.minisig` como asset del release
+  (paso «Sign the installers» en `release.yml`). La clave pública para
+  verificarlos está en `README.md` / `README.en.md`.
 
 ## 1. Crear el canal público
 
@@ -74,10 +78,14 @@ La clave va en **cuatro** archivos:
 - `scripts/lib/verify_checksum.sh` (variable `DEFAULT_MINISIGN_PUBKEY`)
 - `scripts/lib/verify_checksum.ps1` (variable `$DefaultMinisignPubkey`)
 
+Además, la misma clave está publicada como **segundo canal** en `README.md` y
+`README.en.md` (sección «Verificación de firmas»), para que un compromiso del
+repo `demiurgos-releases` no pueda reemplazarla en silencio.
+
 La clave pública embebida **debe** coincidir con la privada guardada en
 `secrets.MINISIGN_SECRET_KEY`. Si en algún momento rotas la clave de firma
 (`minisign -G`, paso 2), re-embebe la clave pública correspondiente en esos
-cuatro archivos.
+cuatro archivos **y** en `README.md` / `README.en.md`.
 
 > `scripts/install-demiurgos.sh` **no** lleva la clave: usa `verify_minisig` de
 > `scripts/lib/verify_checksum.sh`. El seam `MINISIGN_PUBKEY` (variable de
