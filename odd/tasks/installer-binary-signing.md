@@ -71,6 +71,14 @@ Estrategia: ask-on-risk. Test runner: `pytest src/tools/demiurgos-suite/wiki/tes
   linaje `review-8a0408aa79c1e66c`). Quedan pendientes como trabajo posterior:
   chequeo de consistencia pubkey secret vs README (R4-2) y tests de comportamiento
   (R3), ninguno bloqueante.
+- **L6** (follow-up R4-2 + R3): commit `5c95696`. Añadido el paso «Verify the
+  signing key matches the published trust anchors» al job `publish` (falla si el
+  secret `MINISIGN_PUBKEY` no coincide con `install.sh`/`README.md`), un test de
+  consistencia de la pubkey entre los 6 anclas y un test de comportamiento
+  (sign → verify → tamper fail-closed → alias-copy verifica). Revisión nativa
+  (1 lente, risk) → **approved**, 0 hallazgos, autoridad quemada (linaje
+  `review-c93e059ca7c9978c`). No quedan follow-ups pendientes de este feature.
+
 
 
 
