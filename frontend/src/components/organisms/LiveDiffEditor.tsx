@@ -147,6 +147,7 @@ function EditableCell({
   onSplitLine,
   onJoinLines,
 }: EditableCellProps) {
+  const { t } = useAppLanguage();
   const taRef = useRef<HTMLTextAreaElement | null>(null);
 
   // Auto-resize the textarea to its content so wrapped lines grow the cell
@@ -181,7 +182,7 @@ function EditableCell({
         register(lineNumber, el);
       }}
       value={text}
-      aria-label={`Editar línea ${lineNumber}`}
+      aria-label={t("diff.editLineAria", { line: lineNumber })}
       onChange={(e) => onLineChange(lineNumber, e.target.value)}
       onFocus={() => onCellFocus(lineNumber)}
       onKeyDown={(e) => {

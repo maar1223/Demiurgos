@@ -482,7 +482,7 @@ describe("WikiEditor", () => {
     expect(
       screen.getByRole("heading", { name: "cap2.md" }),
     ).toBeInTheDocument();
-    const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+    const breadcrumb = screen.getByRole("navigation", { name: tEs("breadcrumb.aria") });
     expect(within(breadcrumb).getByText("capitulos")).toBeInTheDocument();
     // The selected folder stays highlighted in the tree.
     const nodeButton = tree.getByText("capitulos").closest("button");
@@ -514,7 +514,7 @@ describe("WikiEditor", () => {
 
     // Breadcrumb shows mundo and section names — scoped to the nav so the
     // invisible measurement layer (sibling of the nav) cannot match
-    const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+    const breadcrumb = screen.getByRole("navigation", { name: tEs("breadcrumb.aria") });
     expect(within(breadcrumb).getByText("lore")).toBeInTheDocument();
   });
 
@@ -528,7 +528,7 @@ describe("WikiEditor", () => {
 
     renderWikiEditor(["/wiki/Vibrantes/lore/capitulos/cap1.md"]);
 
-    const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+    const breadcrumb = screen.getByRole("navigation", { name: tEs("breadcrumb.aria") });
     expect(within(breadcrumb).getByText("lore")).toBeInTheDocument();
     // "capitulos" and "cap1.md" appear both in breadcrumb AND in the
     // file tree sidebar — scope to the breadcrumb nav for exact assertions
@@ -652,7 +652,7 @@ describe("WikiEditor", () => {
 
     // Click on 'lore' breadcrumb segment — this navigates back
     // to the section root, which triggers a re-render
-    const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+    const breadcrumb = screen.getByRole("navigation", { name: tEs("breadcrumb.aria") });
     const loreButton = within(breadcrumb).getByText("lore");
     await user.click(loreButton);
 
@@ -676,7 +676,7 @@ describe("WikiEditor", () => {
 
     // The world chip lives inside the breadcrumb nav — scope the query to it
     // (the hoisted Navbar world selector, if present, cannot match).
-    const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+    const breadcrumb = screen.getByRole("navigation", { name: tEs("breadcrumb.aria") });
     await user.click(within(breadcrumb).getByRole("button", { name: "Vibrantes" }));
 
     expect(screen.getByTestId("world-page")).toBeInTheDocument();

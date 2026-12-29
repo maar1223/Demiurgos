@@ -5,6 +5,8 @@ import {
   startLocalDevSession,
 } from "@/api/wiki";
 import type { LocalDevSessionStatus } from "@/api/types";
+import { translate } from "@/i18n/messages";
+import { readCachedLanguage } from "@/hooks/useAppLocale";
 
 /**
  * Loads local development auth only while the profile control is open.
@@ -27,7 +29,13 @@ export function useLocalDevAuth(isOpen: boolean) {
       })
       .catch((cause: unknown) => {
         if (active) {
-          setError(cause instanceof Error ? cause : new Error("No se pudo consultar la sesión local"));
+          setError(
+            cause instanceof Error
+              ? cause
+              : new Error(
+                  translate(readCachedLanguage(), "nav.session.local.error.fetch"),
+                ),
+          );
         }
       })
       .finally(() => {

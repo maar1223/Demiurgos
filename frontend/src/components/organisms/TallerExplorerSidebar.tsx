@@ -117,8 +117,8 @@ export function TallerExplorerSidebar({
             {!world && (
               <p className="text-small text-muted">
                 {worlds.length > 0
-                  ? "Elige un mundo para poder activar versiones."
-                  : "No hay mundos disponibles; puedes ver publicaciones pero no activar."}
+                  ? t("tallerExplorer.pickWorld")
+                  : t("tallerExplorer.noWorlds")}
               </p>
             )}
             <MethodologyLibrary

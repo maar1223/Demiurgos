@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { credentialsLogin, getAuthStatus } from "@/api/wiki";
 import { ApiError, type AuthSessionStatus } from "@/api/types";
 import { reloadPage } from "@/lib/reloadPage";
+import { translate } from "@/i18n/messages";
+import { readCachedLanguage } from "@/hooks/useAppLocale";
 
 export interface CredentialsAuthState {
   /** True only in credentials mode (DEMIURGOS_AUTH_MODE=credentials). */
@@ -78,19 +80,23 @@ export function useCredentialsAuth(enabled: boolean): CredentialsAuthState {
         reloadPage();
       } catch (cause) {
         if (cause instanceof ApiError && cause.status === 422) {
-          setLoginError("Ingresa tu contraseña para continuar.");
+          setLoginError(
+            translate(readCachedLanguage(), "login.error.passwordRequired"),
+          );
         } else if (
           cause instanceof ApiError &&
           cause.status === 401 &&
           cause.detail?.includes("No account configured")
         ) {
           setNoAccount(true);
-          setLoginError("Todavía no hay una cuenta configurada en esta instalación.");
+          setLoginError(
+            translate(readCachedLanguage(), "login.error.noAccount"),
+          );
         } else {
           setLoginError(
             cause instanceof Error
               ? cause.message
-              : "No se pudo iniciar sesión",
+              : translate(readCachedLanguage(), "login.error.local"),
           );
         }
       } finally {

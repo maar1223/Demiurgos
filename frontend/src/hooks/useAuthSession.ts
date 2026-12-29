@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { getAuthStatus } from "@/api/wiki";
 import type { AuthSessionStatus } from "@/api/types";
+import { translate } from "@/i18n/messages";
+import { readCachedLanguage } from "@/hooks/useAppLocale";
 
 /**
  * Loads the unified mode-aware session status (GET /api/auth/session/status)
@@ -32,7 +34,9 @@ export function useAuthSession(active: boolean) {
           setError(
             cause instanceof Error
               ? cause
-              : new Error("No se pudo consultar la sesión"),
+              : new Error(
+                  translate(readCachedLanguage(), "nav.session.error.fetch"),
+                ),
           );
         }
       })
