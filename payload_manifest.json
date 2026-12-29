@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated_by": "scripts/derive_payload_manifest.py",
-  "source_commit": "fdcbb36",
+  "source_commit": "40c644f",
   "entrypoints": [
     "src/tools/demiurgos-suite/wiki/api_server.py",
     "src/tools/demiurgos-suite/wiki/idea_capture_ui.py",
@@ -150,6 +150,7 @@
     "src/tools/demiurgos-suite/wiki/onboarding.py",
     "src/tools/demiurgos-suite/wiki/operations_ring.py",
     "src/tools/demiurgos-suite/wiki/order_manifest.py",
+    "src/tools/demiurgos-suite/wiki/pandoc_runtime.py",
     "src/tools/demiurgos-suite/wiki/readiness.py",
     "src/tools/demiurgos-suite/wiki/relation_candidates.py",
     "src/tools/demiurgos-suite/wiki/relation_curation.py",
@@ -178,6 +179,7 @@
     "src/tools/demiurgos-suite/wiki/warmup_gateway.py",
     "src/tools/demiurgos-suite/wiki/wordlists/eff_large_wordlist.txt",
     "src/tools/demiurgos-suite/wiki/world_authority.py",
+    "src/tools/demiurgos-suite/wiki/world_docx_export.py",
     "src/tools/demiurgos-suite/wiki/world_package.py",
     "src/tools/demiurgos-suite/wiki/world_recycle_bin.py",
     "src/tools/idea_capture/__init__.py",
@@ -289,6 +291,7 @@
     "string",
     "subprocess",
     "sys",
+    "tarfile",
     "tempfile",
     "threading",
     "time",

@@ -131,6 +131,7 @@ def _convert_markdown_to_docx(
     *,
     resolve_image: Callable[[str], Path | None],
     resource_paths: list[Path] | None = None,
+    pandoc_path: str | None = None,
 ) -> bytes:
     """Convert GFM markdown to DOCX bytes via a pandoc subprocess.
 
@@ -144,15 +145,21 @@ def _convert_markdown_to_docx(
     - ``resource_paths`` are passed to pandoc as ``--resource-path`` dirs so
       any remaining relative references still resolve.
 
-    Invokes ``pandoc -f gfm -t docx`` with an args list (never ``shell=True``)
-    after a ``shutil.which`` pre-check, with a 30s timeout.
+    Invokes ``pandoc -f gfm -t docx`` with an args list (never ``shell=True``).
+    When ``pandoc_path`` is provided (the route's lazy-provisioning resolver)
+    that executable is used directly; otherwise pandoc is looked up on PATH
+    after a ``shutil.which`` pre-check. A 30s timeout guards the conversion.
 
     Raises RuntimeError when pandoc is not installed or the conversion fails.
     """
-    if shutil.which("pandoc") is None:
-        raise RuntimeError("pandoc not installed: DOCX conversion unavailable")
     preprocessed = _preprocess_markdown(markdown, resolve_image)
-    cmd = ["pandoc", "-f", "gfm", "-t", "docx"]
+    if pandoc_path is None:
+        if shutil.which("pandoc") is None:
+            raise RuntimeError("pandoc not installed: DOCX conversion unavailable")
+        executable = "pandoc"
+    else:
+        executable = pandoc_path
+    cmd = [executable, "-f", "gfm", "-t", "docx"]
     for rp in resource_paths or []:
         # POSIX-separated resource path (as_posix): pandoc parses
         # --resource-path as a path list and backslashes are not separators
