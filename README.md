@@ -112,9 +112,9 @@ Demiurgos corre en tu equipo y se abre en `http://127.0.0.1:8000`. No hay una cu
 
 ## Hoy sí, hoy no y qué está en evaluación
 
-**Hoy sí.** Wiki y editor con historial y papelera; grafo de entidades y Relaciones y Canon; importador de Word, PDF, Markdown y Notion; Asistente de Demiurgos; creación guiada de personajes; talleres de Mundo, Ideas y Herramientas; captura de ideas por tu bot privado de Telegram; bóveda local; respaldo y restauración; exportación de una ficha o idea a PDF; proveedores de IA locales (Ollama, LM Studio) o remotos compatibles; interfaz en español e inglés; tema claro y oscuro.
+**Hoy sí.** Wiki y editor con historial y papelera; grafo de entidades y Relaciones y Canon; importador de Word, PDF, Markdown y Notion; Asistente de Demiurgos; creación guiada de personajes; talleres de Mundo, Ideas y Herramientas; captura de ideas por tu bot privado de Telegram; bóveda local; respaldo y restauración; exportación de una ficha o idea a PDF y a DOCX; exportación de un mundo entero a un solo documento Word (.docx) con conexiones internas entre fichas; proveedores de IA locales (Ollama, LM Studio) o remotos compatibles; interfaz en español e inglés; tema claro y oscuro.
 
-**Hoy no.** Colaboración multiusuario; plantillas específicas por sistema de juego; exportación de un mundo entero (la ficha individual sí se exporta a PDF); despliegue remoto o en VPS; macOS (por ahora sin soporte) y Linux musl / Alpine.
+**Hoy no.** Colaboración multiusuario; plantillas específicas por sistema de juego; exportación de un mundo entero a PDF; despliegue remoto o en VPS; macOS (por ahora sin soporte) y Linux musl / Alpine.
 
 **En evaluación.** Rendimiento del importador con miles de notas y consumo de recursos: todavía no hay mediciones públicas. Las extensiones se priorizan según las peticiones de la comunidad, sin fechas comprometidas.
 
